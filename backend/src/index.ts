@@ -478,7 +478,8 @@ export default app;
 // Node.js server (only when not on Vercel)
 if (!process.env.VERCEL) {
   const { serve } = await import('@hono/node-server');
-  serve({ fetch: app.fetch, port: 3002 }, () => {
+  const { listenHost } = await import('./listen-host.js');
+  serve({ fetch: app.fetch, port: 3002, hostname: listenHost(process.env) }, () => {
     console.log('Kozy API running on http://localhost:3002');
   });
 }
