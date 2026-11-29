@@ -23,6 +23,7 @@ When `CLERK_SECRET_KEY` is **NOT** set:
 - Authentication bypassed or uses local SQLite
 - Default test account: `user@user.com` / `user`
 - User sessions managed via simple JWT or session tokens
+- **Local only:** without the key the API listens on `127.0.0.1` (`HOST` is ignored) and the Vite dev and preview servers do too, even with `--host`. To reach them from another machine, set `CLERK_SECRET_KEY` in the environment of both processes, or use an SSH tunnel
 
 ---
 
