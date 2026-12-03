@@ -53,7 +53,20 @@ export async function migrateCleaning() {
   if (!cleanerCols.includes('planning_due')) await db.execute('ALTER TABLE cleaner ADD COLUMN planning_due TEXT');
   // planning_week_sent: the Sunday this cleaner last got the weekly planning (replaces the per-owner
   // user_settings key 'cleaner_planning_week_sent', which one cleaner's send used up for all).
-  if (!cleanerCols.includes('planning_week_sent')) await db.execute('ALTER TABLE cleaner ADD COLUMN planning_week_sent TEXT');
+  // Copy that key onto each of the owner's cleaners when the column appears, so a deploy on Sunday
+  // evening does not send the week again. Idempotent: a non-null week is left as it is, and a later
+  // run does not enter here, so a cleaner added afterwards is not stamped with the old week.
+  if (!cleanerCols.includes('planning_week_sent')) {
+    await db.execute('ALTER TABLE cleaner ADD COLUMN planning_week_sent TEXT');
+    await db.execute(`UPDATE cleaner SET planning_week_sent = (
+        SELECT value FROM user_settings WHERE user_id = cleaner.owner_id AND key = 'cleaner_planning_week_sent'
+      )
+      WHERE planning_week_sent IS NULL AND owner_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM user_settings
+          WHERE user_id = cleaner.owner_id AND key = 'cleaner_planning_week_sent' AND value IS NOT NULL
+        )`);
+  }
   // planning_daily_checked: the day the 08:00 daily planning pass last looked at this cleaner (sent or not).
   if (!cleanerCols.includes('planning_daily_checked')) await db.execute('ALTER TABLE cleaner ADD COLUMN planning_daily_checked TEXT');
   // The dates a cleaner was last told, per flat (PlanSnapshot JSON), written with every planning queued.

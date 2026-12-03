@@ -79,9 +79,11 @@ test('daily planning: top-up to 3 dates per flat, and a date beyond 30 days ente
   await db.execute(`INSERT INTO cleaning_task (property_id, date, status, assigned_to) VALUES
     (3, '2026-12-05', 'pending', 7), (3, '2027-01-20', 'pending', 7), (3, '2027-02-10', 'pending', 7), (3, '2027-03-01', 'pending', 7)`);
   const lina = async () => (await db.execute("SELECT body FROM cleaner_message WHERE cleaner_id = 7 ORDER BY id")).rows.map((r: any) => String(r.body));
-  // Never told anything: the full list, topped up to 3 dates.
-  assert.equal(await dailyPlannings('u1', paris('2026-12-04', '08:10'), 'dry_run', null), 1);
-  assert.deepEqual(await lina(), ['Bonjour,\nVilla : 5 déc, 20 janv, 10 févr']);
+  // Never told anything: the plan is recorded (topped up to 3) and nothing is sent. Sunday / send-now tells her.
+  assert.equal(await dailyPlannings('u1', paris('2026-12-04', '08:10'), 'dry_run', null), 0);
+  assert.deepEqual(await lina(), []);
+  const seeded = (await db.execute('SELECT plan_json FROM cleaner_plan_sent WHERE cleaner_id = 7')).rows[0] as any;
+  assert.deepEqual(JSON.parse(seeded.plan_json), [{ label: 'Villa', dates: ['2026-12-05', '2027-01-20', '2027-02-10'] }]);
   // 5 déc passes: the top-up now reaches 1 mars, the only new thing she hears.
   assert.equal(await dailyPlannings('u1', paris('2026-12-07', '08:10'), 'dry_run', null), 1);
   assert.equal((await lina()).at(-1), 'Bonjour,\nVilla : 1 mars ajouté');

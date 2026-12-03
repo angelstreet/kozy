@@ -247,7 +247,10 @@ export async function runCleaning(userId: string, now = new Date()) {
 
 /**
  * Plannings and evening reminders for one owner's cleaners; returns how many messages were written.
- * Sunday 19:00: every cleaner gets the next 3 weeks, once: the week stamp is per cleaner (cleaner.planning_week_sent).
+ * Sunday 19:00: every cleaner with dates to show gets the next 3 weeks, once. The week stamp
+ * (cleaner.planning_week_sent) is written in the same transaction as that message, and not before:
+ * a failed insert is retried, and a cleaner with nothing to show is left unstamped so a booking
+ * later the same Sunday still goes out.
  */
 export async function sendPlannings(userId: string, now: Date, mode: CleanerMode, testPhone: string | null): Promise<number> {
   const { date: today, hour, weekday } = parisClock(now);
@@ -264,13 +267,11 @@ export async function sendPlannings(userId: string, now: Date, mode: CleanerMode
     const weekly = sunday && r.planning_week_sent !== today; // this cleaner's Sunday planning, not sent yet
     const force = weekly || due === 'force'; // Sunday, or the owner's "send now"
     if (!force && !(due === 'now' || (due === 'evening' && hour >= SEND_HOUR))) continue;
-    await db.execute({
-      sql: `UPDATE cleaner SET planning_due = NULL${weekly ? ', planning_week_sent = ?' : ''} WHERE id = ?`,
-      args: weekly ? [today, r.id] : [r.id],
-    });
     if (mode === 'off') continue;
     const c: Cleaner = { id: Number(r.id), name: String(r.name), phone: r.phone ?? null, language: r.language ?? null };
     const flats = await planFlats(userId, c, from, to);
+    // No dates yet: do not stamp the week (and do not clear planning_due). Later ticks send nothing
+    // until a date exists, then one planning — an empty cleaner is not texted every ten minutes.
     if (!flats.length) continue;
     const planning = planningMessage(flats, langOf(c));
     // The pack counter ("9/12") stays in the app; the owner writes it in the message himself (2026-11-10).
@@ -280,14 +281,24 @@ export async function sendPlannings(userId: string, now: Date, mode: CleanerMode
       args: [userId, c.id, `${mode}:%`],
     })).rows[0] as any;
     // A change that leaves the planning as it was (e.g. guest count on a flat) sends nothing; Sunday always sends.
-    if (!force && String(last?.body ?? '').replace(COUNTER, '') === planning) continue;
+    if (!force && String(last?.body ?? '').replace(COUNTER, '') === planning) {
+      await db.execute({ sql: 'UPDATE cleaner SET planning_due = NULL WHERE id = ?', args: [c.id] });
+      continue;
+    }
     const phone = testPhone || c.phone;
     const status = mode === 'dry_run' ? 'dry_run' : phone ? 'queued' : 'no_phone';
     // Redirected messages are headed with the cleaner's name when sent (outbox); the stored body stays clean.
-    await db.execute({
-      sql: `INSERT INTO cleaner_message (user_id, cleaner_id, kind, dedupe_key, phone, body, status) VALUES (?, ?, 'planning', ?, ?, ?, ?)`,
-      args: [userId, c.id, `${mode}:planning:${c.id}:${now.getTime()}`, phone, body, status],
-    });
+    // The week is stamped only once this insert is stored. One transaction: a failure rolls both back.
+    await db.batch([
+      {
+        sql: `INSERT INTO cleaner_message (user_id, cleaner_id, kind, dedupe_key, phone, body, status) VALUES (?, ?, 'planning', ?, ?, ?, ?)`,
+        args: [userId, c.id, `${mode}:planning:${c.id}:${now.getTime()}`, phone, body, status],
+      },
+      {
+        sql: `UPDATE cleaner SET planning_due = NULL${weekly ? ', planning_week_sent = ?' : ''} WHERE id = ?`,
+        args: weekly ? [today, c.id] : [c.id],
+      },
+    ], 'write');
     await saveSnapshot(c.id, mode, flats, to, today, now);
     messages++;
   }
@@ -324,7 +335,8 @@ export async function sendPlannings(userId: string, now: Date, mode: CleanerMode
  * Daily planning (from DAILY_HOUR, once a day per cleaner): her plan over today + DAILY_HORIZON_DAYS against what she
  * was last told (cleaner_plan_sent). Same: nothing. Changed: the delta (or the full list, planMode 'full').
  * Skipped for a cleaner who already had a planning queued today, and on Sunday (the weekly comes at 19:00).
- * Never told anything yet (under this mode): the full list.
+ * Nothing stored yet (under this mode): record the current plan and send nothing. Right after deploy that
+ * is every cleaner, and they already have this week's planning; a new cleaner hears hers on Sunday or send-now.
  */
 export async function dailyPlannings(
   userId: string, now: Date, mode: CleanerMode, testPhone: string | null, planMode: DailyPlanMode = DAILY_PLAN_MODE,
@@ -345,15 +357,13 @@ export async function dailyPlannings(
     const last = await lastSnapshot(c.id, mode);
     if (last && parisClock(new Date(last.sentAt)).date === today) continue; // already had a planning today
     const flats = await planFlats(userId, c, today, to);
-    let body: string;
     if (!last) {
-      if (!flats.length) continue;
-      body = planningMessage(flats, langOf(c));
-    } else {
-      const delta = planDelta(last.plan, snapshotOf(flats), to, today);
-      if (!delta.length) continue;
-      body = planMode === 'full' && flats.length ? planningMessage(flats, langOf(c)) : deltaMessage(delta, langOf(c));
+      await saveSnapshot(c.id, mode, flats, to, today, now);
+      continue;
     }
+    const delta = planDelta(last.plan, snapshotOf(flats), to, today);
+    if (!delta.length) continue;
+    const body = planMode === 'full' && flats.length ? planningMessage(flats, langOf(c)) : deltaMessage(delta, langOf(c));
     const phone = testPhone || c.phone;
     const status = mode === 'dry_run' ? 'dry_run' : phone ? 'queued' : 'no_phone';
     const res = await db.execute({
