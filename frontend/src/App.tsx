@@ -11,6 +11,8 @@ import Payments from '@/pages/owner/Payments';
 import Messages from '@/pages/owner/Messages';
 import AddProperty from '@/pages/owner/AddProperty';
 import EditProperty from '@/pages/owner/EditProperty';
+import BookingDetails from '@/pages/owner/BookingDetails';
+import EditBooking from '@/pages/owner/EditBooking';
 import Schedule from '@/pages/cleaner/Schedule';
 import Shopping from '@/pages/cleaner/Shopping';
 import Task from '@/pages/cleaner/Task';
@@ -39,6 +41,8 @@ function AppRoutes() {
         {role === 'owner' && <>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/calendar" element={null} />
+          <Route path="/booking/:id" element={<BookingDetails />} />
+          <Route path="/booking/:id/edit" element={<EditBooking />} />
           <Route path="/properties" element={<Properties />} />
           <Route path="/messages" element={<Messages />} />
           <Route path="/more" element={<More />} />

@@ -25,15 +25,19 @@ Smoobu and Airbnb columns come from their public help pages, not from using the 
 
 Bugs first. All four were seen on screen and traced in the code.
 
+**The calendar keeps its old style** (owner, 29 December 2026). The grid, the timeline, the look and
+colours of the bars, the calendar/timeline toggle and the span picker stay. Only the bugs below are
+fixed; the calendar mockup is not followed.
+
 | # | Change | Where | Done when |
 |---|---|---|---|
-| 1 | The booking card always shows 5 guests, 16:00, 12:00 and 730.41, and its two buttons do nothing. Use the real booking; keep both buttons: View more opens the full reservation, Edit booking comes with step 3. | `Calendar.tsx`, `BookingPopover` | Two different bookings show their own guests, times and price |
+| 1 | The booking card always shows 5 guests, 16:00, 12:00 and 730.41, and its two buttons do nothing. Use the real booking; keep both buttons: View more opens the full reservation, Edit booking opens the form of step 3. | `BookingCard.tsx`, opened from the calendar and Today | Two different bookings show their own guests, times and price |
 | 2 | Results multiplies nights by the property's `rate`, which is the **cleaning** rate. Use the booking `price`. | `Analytics.tsx`, `rateMap` | The month total matches Today |
-| 3 | Timeline day names are one day ahead: a Monday-first list is read with `getDay()`, which starts on Sunday. | `Calendar.tsx`, `shortDayNames[day.getDay()]` | 29 December 2026 reads Tuesday |
-| 4 | "Direct booking" contains "booking", so direct stays and owner blocks look like Booking.com. Check `direct` first; show blocks in hatched grey. | `bookingActivityUtils.ts`, `normalizeSource` | Four distinct looks: Airbnb, Booking.com, direct, blocked |
+| 3 | Timeline day names are one day ahead: a Monday-first list is read with `getDay()`, which starts on Sunday. | `Calendar.tsx`, `mondayIndex` | 29 December 2026 reads Tuesday |
+| 4 | "Direct booking" contains "booking", so direct stays and owner blocks look like Booking.com. Check `direct` first; show blocks in hatched grey, everything else in its old colour. | `bookingActivityUtils.ts`, `normalizeSource` | Four distinct looks: Airbnb, Booking.com, direct, blocked |
 | 5 | Arrivals and departures on Today cannot be tapped. Open the booking card. | `Dashboard.tsx`, `EventRow` | One tap from Today to a booking |
 | 6 | Today says nothing about cleaning. Show progress and open reports from `/api/cleaning/activity`. | `Dashboard.tsx` | An open report shows on Today |
-| 7 | White names on calendar bars measure 2.0 to 2.6 contrast (4.5 needed). Use dark text on tinted bars; add a Today button; fix the dark number on today's green circle. | `Calendar.tsx` | 4.5 or more, light and dark |
+| 7 | Today button always visible; fix the dark number on today's green circle. The bars keep their old look, so their white names stay at 2.0 to 2.6 contrast (4.5 is the usual minimum). | `Calendar.tsx` | Today is one tap away; its number is readable, light and dark |
 | 8 | Finish the French text (More, Results, property form), drop "Structured like Airbnb", hide the empty Quality tab, replace the 1 x 1 app icon. | `More.tsx`, `Analytics.tsx`, `EditProperty.tsx`, `public/` | No English left in French mode; icon correct on the home screen |
 
 Item 2 changes a money figure, so it ships alone with a test and a review.
@@ -47,7 +51,8 @@ the exact text first. See PLAN Phase 2.
 
 ## Step 3: bookings and blocked dates
 
-Edit booking opens a form (times, guests, phone, note). A "+" on the calendar adds a booking or
+Edit booking opens a form (times, guests, phone, note), shows old and new values, then updates Smoobu.
+Bookings from a calendar link (iCal) cannot be edited. A "+" on the calendar adds a booking or
 blocks dates. Needs new write routes to Smoobu, with a
 confirmation showing the property and dates. See PLAN Phase 3.
 
@@ -77,8 +82,8 @@ No change ships if it drops a row below. Tick each row in light and dark, at 390
 | Today | Arrivals, departures, upcoming when the day is empty | Rows open the booking |
 | Today | Automatic messages card (mode, next message), property status | Same |
 | Calendar | Previous, next, back to today | Today button always visible |
-| Calendar | By-property timeline: 1 week, 2 weeks, 1 month | Phone: becomes the Week view |
-| Calendar | Calendar: 1 week, 3 weeks, 1 month, 3 months | Phone: Week, 3 weeks and, new, Month |
+| Calendar | By-property timeline: 1 week, 2 weeks, 1 month | Same; the phone keeps 1 week, as before |
+| Calendar | Calendar: 1 week, 3 weeks, 1 month, 3 months | Same; the phone has 1 week, 3 weeks and, new, 1 month |
 | Calendar | Property filter; platform filter and search | Last two also on the phone |
 | Calendar | Choices remembered after reload | Same |
 | Booking card | Guests, nights, dates, times, payout, View more, Edit booking | Real values, working buttons |
