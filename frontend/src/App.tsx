@@ -8,6 +8,7 @@ import Properties from '@/pages/owner/Properties';
 import More from '@/pages/owner/More';
 import Cleaners from '@/pages/owner/Cleaners';
 import Payments from '@/pages/owner/Payments';
+import Pricing from '@/pages/owner/Pricing';
 import Messages from '@/pages/owner/Messages';
 import AddProperty from '@/pages/owner/AddProperty';
 import EditProperty from '@/pages/owner/EditProperty';
@@ -48,6 +49,7 @@ function AppRoutes() {
           <Route path="/more" element={<More />} />
           <Route path="/cleaners" element={<Cleaners />} />
           <Route path="/payments" element={<Payments />} />
+          <Route path="/pricing" element={<Pricing />} />
           <Route path="/cleaning/:id" element={<CleaningReport />} />
           <Route path="/checklist" element={<ChecklistEditor />} />
           <Route path="/add-property" element={<AddProperty />} />

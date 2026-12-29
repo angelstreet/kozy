@@ -14,6 +14,7 @@ import messagingRoutes from './routes/messaging.js';
 import cleaningRoutes from './routes/cleaning.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
+import pricingRoutes from './routes/pricing.js';
 
 type Variables = {
   userId: string;
@@ -33,7 +34,7 @@ app.use('/api/*', async (c, next) => {
   if (path.startsWith('/api/external/') || path.startsWith('/api/invite/') ||
       path.startsWith('/api/dev/') ||
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
-      path === '/api/messaging/run' || path === '/api/messaging/webhook' ||
+      path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' ||
       path.startsWith('/api/cleaning/cron/') || path.startsWith('/api/s/')) {
     return next();
   }
@@ -57,6 +58,7 @@ app.route('', messagingRoutes);
 app.route('', cleaningRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
+app.route('', pricingRoutes);
 
 // Local auth login (bypasses Clerk)
 app.post('/api/auth/login', async (c) => {
@@ -344,6 +346,13 @@ app.put('/api/properties/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.json();
   const { name, address, checkout_time, checkin_time, cleaning_mins, rate, sunday_rate, color, ical_airbnb, ical_booking, purchase_price, travaux, monthly_charges, monthly_revenue, credit_mensuel, smoobu_apartment_id } = body;
+  // Another Smoobu apartment: the prices stored for the old one no longer describe this property.
+  const before = (await db.execute({ sql: 'SELECT smoobu_apartment_id FROM property WHERE id = ?', args: [id] })).rows[0] as any;
+  if (before && String(before.smoobu_apartment_id ?? '') !== String(smoobu_apartment_id ?? '')) {
+    const { forgetShadow } = await import('./pricing/shadow.js');
+    const { parisClock } = await import('./cleaning/engine.js');
+    await forgetShadow([id], parisClock(new Date()).date, true);
+  }
   await db.execute({
     sql: `UPDATE property SET name=?, address=?, checkout_time=?, checkin_time=?, cleaning_mins=?, rate=?, sunday_rate=?, color=?, ical_airbnb=?, ical_booking=?, purchase_price=?, travaux=?, monthly_charges=?, monthly_revenue=?, credit_mensuel=?, smoobu_apartment_id=? WHERE id=?`,
     args: [name, address, checkout_time, checkin_time, cleaning_mins, rate, sunday_rate, color, ical_airbnb || null, ical_booking || null, purchase_price ?? null, travaux ?? 0, monthly_charges ?? 0, monthly_revenue ?? 0, credit_mensuel ?? 0, smoobu_apartment_id ?? null, id],
@@ -370,6 +379,8 @@ app.delete('/api/properties/:id', async (c) => {
   await db.execute({ sql: 'DELETE FROM shopping_request WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM cleaning_task WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM booking WHERE property_id = ?', args: [id] });
+  const { dropPricing } = await import('./pricing/shadow.js');
+  await dropPricing(id);
   await db.execute({ sql: 'DELETE FROM property WHERE id = ?', args: [id] });
   return c.json({ ok: true });
 });

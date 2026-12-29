@@ -179,6 +179,9 @@ export async function migrate() {
   const { migrateCleaning } = await import('./migrations/add_cleaning.js');
   await migrateCleaning();
 
+  const { migratePricing } = await import('./migrations/add_pricing.js');
+  await migratePricing();
+
   // Add status column to booking table
   const bookingCols = await db.execute("PRAGMA table_info(booking)");
   const bookingColNames = bookingCols.rows.map((c: any) => c[1] || c.name);

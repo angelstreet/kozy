@@ -13,6 +13,9 @@ const handler = async (req: Request) => {
   return handle(app)(req);
 };
 
+// One pricing snapshot reads Smoobu (20 s at most) then PriceLabs twice (12 s each).
+export const maxDuration = 60;
+
 export const GET = handler;
 export const POST = handler;
 export const PUT = handler;

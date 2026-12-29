@@ -1,0 +1,63 @@
+import db from '../db.js';
+
+/**
+ * Kozy's own prices, in shadow mode (computed and shown, never sent).
+ * - pricing_settings: the owner's usual, lowest and highest price for a property.
+ * - pricing_snapshot: one row per property × day it was computed × night. Keeps, side by side, the price shown
+ *   in Smoobu, Kozy's price, PriceLabs' price and the market around, so the comparison survives the end of the
+ *   PriceLabs subscription.
+ * - user.pricelabs_api_key_encrypted: the owner's PriceLabs key, encrypted like the Smoobu one.
+ */
+export async function migratePricing() {
+  await db.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS pricing_settings (
+      property_id INTEGER PRIMARY KEY,
+      base_price INTEGER NOT NULL,
+      min_price INTEGER NOT NULL,
+      max_price INTEGER NOT NULL,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS pricing_snapshot (
+      property_id INTEGER NOT NULL,
+      snapshot_date TEXT NOT NULL,
+      stay_date TEXT NOT NULL,
+      available INTEGER NOT NULL,
+      smoobu_price REAL,
+      smoobu_min_stay INTEGER,
+      kozy_price INTEGER NOT NULL,
+      kozy_raw INTEGER NOT NULL,
+      kozy_reasons TEXT NOT NULL DEFAULT '',
+      pricelabs_price REAL,
+      pricelabs_raw REAL,
+      pricelabs_min_stay INTEGER,
+      pricelabs_demand TEXT,
+      market_p25 REAL,
+      market_p50 REAL,
+      market_p75 REAL,
+      market_p90 REAL,
+      PRIMARY KEY (property_id, snapshot_date, stay_date)
+    );
+    CREATE TABLE IF NOT EXISTS pricing_run (
+      property_id INTEGER NOT NULL,
+      snapshot_date TEXT NOT NULL,
+      rails_source TEXT NOT NULL,
+      base_price INTEGER NOT NULL,
+      min_price INTEGER NOT NULL,
+      max_price INTEGER NOT NULL,
+      pricelabs TEXT NOT NULL,
+      history_nights INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (property_id, snapshot_date)
+    );
+  `);
+  // PriceLabs' own lowest / usual / highest, as last read: kept so that a day when PriceLabs is silent prices the same way.
+  await db.execute(`CREATE TABLE IF NOT EXISTS pricelabs_rails (
+    property_id INTEGER PRIMARY KEY, base_price INTEGER NOT NULL, min_price INTEGER NOT NULL, max_price INTEGER NOT NULL)`);
+  const cols = (await db.execute('PRAGMA table_info(user)')).rows.map((c: any) => c[1] || c.name);
+  if (!cols.includes('pricelabs_api_key_encrypted')) {
+    // Two first starts at once: the second finds the column already there.
+    await db.execute('ALTER TABLE user ADD COLUMN pricelabs_api_key_encrypted TEXT').catch((e) => {
+      if (!/duplicate column/i.test(String(e?.message))) throw e;
+    });
+  }
+}

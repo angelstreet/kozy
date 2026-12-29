@@ -106,12 +106,20 @@ New keys (`usr_live_…` + secret) sign every request: base64 HMAC-SHA256 over
 
 PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
 
-- [ ] Shadow mode: Kozy computes a daily price + min stay per property for 365 days and shows
-      it next to the current Smoobu rate (`GET /api/rates`). Nothing pushed.
-- [ ] Inputs: own history (ADR, occupancy by month and weekday), booking pace vs same date last
-      year, lead time, season, school holidays (zones A/C), events (Disneyland, Marseille / Aix),
-      gap nights, last-minute discounts, min/max guardrails per property.
-- [ ] Compare 4–6 weeks: Kozy vs PriceLabs recommendations vs what actually books.
+- [x] Shadow mode (2026-12-29): the Prices page (`/pricing`, from More) shows Kozy's price for the next 365
+      nights next to the current Smoobu rate (`GET /api/rates`), the PriceLabs price (pushed and before the
+      owner's limits) and the market median. Nothing pushed: no write to Smoobu or PriceLabs
+      (`backend/src/pricing/`, `GET /api/properties/:id/pricing`). Price only, no min stay yet.
+- [x] Inputs, first set (`pricing/engine.ts`): month and weekend shape from the home's own booked nights,
+      lead time, French public holidays, gap nights, busy fortnight, lowest / usual / highest per property
+      (the owner's, else PriceLabs', else from the prices in Smoobu). The level comes from those three
+      values, not from past booking amounts (they include cleaning and channel differences).
+- [ ] Inputs still missing: booking pace vs same date last year, school holidays (zones A/C), events
+      (Disneyland, Marseille / Aix), min stay.
+- [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
+      openclaw (`scripts/openclaw/kozy-pricing-run.sh` → `POST /api/pricing/run`), so the PriceLabs and
+      market figures stay after PriceLabs is cancelled. PriceLabs key: per owner, encrypted, read only.
+- [ ] Compare 4–6 weeks: Kozy vs PriceLabs recommendations vs what actually books (a report on the snapshots).
 - [ ] Push via `POST /api/rates` (price + min stay), owner switch per property, daily job, audit log.
 - [ ] Cancel PriceLabs once Kozy prices have matched or beaten it for a full month.
 - [ ] Clean up PriceLabs meanwhile: 7 listings tracked, only 3 push (duplicates of the Airbnb
@@ -147,7 +155,7 @@ Mockup first, then build, in light and dark, mobile first (owner rules: `web-ui-
       favicon.svg, PWA 192/512 + maskable, apple-touch-icon, `Logo.tsx`.
 - [ ] Audit every owner screen (dashboard, calendar, properties, analytics, cleaners, payments, settings) and the cleaner screens.
 - [ ] Design tokens + one component set (shadcn/ui is already in the stack); icons with labels, one primary action per screen.
-- [ ] New screens: Inbox (Phase 2), Pricing (Phase 4), ROI (Phase 5).
+- [ ] New screens: Inbox (Phase 2), ROI (Phase 5). Pricing (Phase 4) is done.
 - [ ] Remove debug/screenshot scripts and PNGs from the repo root.
 
 ## Security
