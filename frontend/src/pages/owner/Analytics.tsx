@@ -20,6 +20,7 @@ import {
   QualityMetric,
   RevenueHistogramRow,
 } from '@/components/analytics/types';
+import { demoKey } from '@/demo/mode';
 
 type BookingRecord = StayRecord & {
   id?: number;
@@ -40,9 +41,9 @@ type PaymentRecord = {
 };
 
 const STORAGE_KEYS = {
-  tab: 'kozy_analytics_tab',
-  period: 'kozy_analytics_period',
-  propertyId: 'kozy_analytics_property_id',
+  tab: demoKey('kozy_analytics_tab'),
+  period: demoKey('kozy_analytics_period'),
+  propertyId: demoKey('kozy_analytics_property_id'),
 } as const;
 
 /** No source sends guest reviews yet. Set from the data once one does: the Quality tab then shows again. */

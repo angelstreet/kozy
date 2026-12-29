@@ -157,3 +157,22 @@ test('the demo has no way out', async () => {
   const { outsideFetch } = await vite.ssrLoadModule('/src/demo/outside.ts');
   await assert.rejects(outsideFetch('https://example.com/calendar.ics'), /does not reach/);
 });
+
+test('a real invite or planning link leaves the demo, a demo one opens it', async () => {
+  const mode = await vite.ssrLoadModule('/src/demo/mode.ts');
+  const g = globalThis as any;
+  const open = (path: string) => {
+    g.window = { location: { href: `http://demo.invalid${path}` }, addEventListener: () => {}, history: { replaceState: () => {} } };
+    mode.enterFromAddress();
+    return mode.isDemo();
+  };
+  try {
+    as('owner');
+    assert.equal(open('/calendar'), true);
+    assert.equal(open('/invite/0123456789abcdef'), false);
+    assert.equal(open('/calendar'), false);
+    assert.equal(open(`/s/${mode.DEMO_TOKEN_PREFIX}00ff`), true);
+    assert.equal(open('/s/0123456789abcdef'), false);
+    assert.equal(open('/?demo=1'), true);
+  } finally { delete g.window; }
+});

@@ -7,6 +7,7 @@ import RichText from '@/components/assistant/RichText';
 import { applyEvent, compare, errorText, readEvents, saveError, saveRequest, toHistory, toolLabel, type Item, type ProposalItem } from '@/components/assistant/chat';
 import { useApp } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { demoKey } from '@/demo/mode';
 
 const MAX_LENGTH = 4000;
 const IDEAS: [string, string][] = [
@@ -69,7 +70,7 @@ export default function Assistant() {
       </div>
     );
   }
-  return <Chat key={userId ?? ''} storageKey={`kozy_assistant:${userId ?? ''}`} fr={fr} onSettings={() => setSettings(true)} />;
+  return <Chat key={userId ?? ''} storageKey={demoKey(`kozy_assistant:${userId ?? ''}`)} fr={fr} onSettings={() => setSettings(true)} />;
 }
 
 function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean; onSettings: () => void }) {

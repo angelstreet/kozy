@@ -111,7 +111,7 @@ export async function seedDemo(db: Database, call: Call) {
 
 type Insert = (table: string, row: Record<string, SqlValue>) => number;
 
-/** The last six months of cleanings, one per departure, paid up to last month. */
+/** The last six months of cleanings, one per departure, paid up to last month, three days after. */
 function cleanings(insert: Insert, stays: Reservation[], homes: number[], cleaners: number[], today: string) {
   for (const r of stays) {
     if (r.departure >= today || daysBetween(r.departure, today) > 180) continue;
@@ -123,8 +123,9 @@ function cleanings(insert: Insert, stays: Reservation[], homes: number[], cleane
       property_id: homes[h], date: r.departure, status: 'done', assigned_to: cleaners[h], rate, booking_ref: String(r.id), start_time: '11:00',
       started_at: `${r.departure} 09:${minute}:00`, finished_at: `${r.departure} 11:${minute}:00`,
     });
-    const paid = r.departure.slice(0, 7) < today.slice(0, 7);
-    insert('payment', { cleaner_id: cleaners[h], task_id: task, amount: rate, paid: paid ? 1 : 0, paid_at: paid ? `${addDays(r.departure, 3)} 09:00:00` : null });
+    const payday = addDays(r.departure, 3);
+    const paid = r.departure.slice(0, 7) < today.slice(0, 7) && payday < today;
+    insert('payment', { cleaner_id: cleaners[h], task_id: task, amount: rate, paid: paid ? 1 : 0, paid_at: paid ? `${payday} 09:00:00` : null });
   }
 }
 

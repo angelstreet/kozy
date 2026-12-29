@@ -5,7 +5,7 @@ import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
 import app from 'virtual:kozy-backend';
 import { API_BASE } from '@/apiBase';
 import { today } from './dates';
-import { DEMO_OWNER, demoSession, setDemoSession } from './mode';
+import { DEMO_OWNER, demoSession, forgetChoices, setDemoSession } from './mode';
 import { useDatabase } from './node/libsql';
 import { seedDemo } from './seed';
 import { connectSmoobu } from './smoobu';
@@ -14,10 +14,13 @@ import * as store from './store';
 /** Raise it when the made-up data changes: everyone's demo then starts again from the new one. */
 const VERSION = 1;
 
+const INVITED = 'demo-invite-';
+
 let SQL: Awaited<ReturnType<typeof initSqlJs>>;
 let db: Database;
 let savedStamp: string | null = null;
 let savedChanges = 0;
+let madeOn = '';
 
 const changes = () => Number(db.exec('SELECT total_changes()')[0].values[0][0]);
 
@@ -32,9 +35,17 @@ function open(bytes?: Uint8Array) {
 async function save() {
   if (changes() === savedChanges) return;
   const next = crypto.randomUUID();
-  await store.save({ version: VERSION, day: today(), stamp: next, bytes: db.export() });
+  await store.save({ version: VERSION, day: madeOn, stamp: next, bytes: db.export() });
   savedStamp = store.stamp();
   savedChanges = changes();
+}
+
+/** Someone who joined by an invite is unknown to data made again since: they become the usual cleaner. */
+function lostInvite() {
+  const user = demoSession()?.userId;
+  if (!user?.startsWith(INVITED) || db.exec('SELECT 1 FROM cleaner WHERE clerk_user_id = ?', [user]).length) return false;
+  setDemoSession('cleaner');
+  return true;
 }
 
 const usable = (s?: store.Saved) => (s && s.version === VERSION && s.day === today() ? s : null);
@@ -67,14 +78,17 @@ async function scheduledJobs(path: string) {
 /** One request from the page. */
 export function handle(path: string, init: RequestInit = {}): Promise<Response> {
   return store.inTurn(async () => {
+    const reload = () => { window.location.reload(); return new Promise<Response>(() => {}); };
+    if (madeOn !== today()) return reload(); // left open since yesterday
     if (store.stamp() !== savedStamp) { // another tab changed something, or started the demo again
       const saved = usable(await store.load());
-      if (!saved) { window.location.reload(); return new Promise<Response>(() => {}); }
+      if (!saved) return reload();
       open(saved.bytes);
       savedStamp = saved.stamp;
+      if (lostInvite()) return reload();
     }
     const invite = path.match(/^\/invite\/(\w+)/)?.[1];
-    const user = invite ? `demo-invite-${invite}` : demoSession()?.userId ?? DEMO_OWNER; // an invite is for someone new
+    const user = invite ? `${INVITED}${invite}` : demoSession()?.userId ?? DEMO_OWNER; // an invite is for someone new
     const res = await ask(user, path, init);
     if (res.ok && init.method && init.method !== 'GET') {
       await scheduledJobs(path).catch((e) => console.error(e));
@@ -91,10 +105,13 @@ export async function openDemoData(wasmBinary: ArrayBuffer) {
   await store.inTurn(async () => {
     const saved = usable(await store.load());
     open(saved?.bytes);
-    if (saved) { savedStamp = saved.stamp; return; }
+    madeOn = today();
+    if (saved) { savedStamp = saved.stamp; lostInvite(); return; }
+    forgetChoices();
     await seedDemo(db, call);
     await scheduledJobs('');
     await save();
+    lostInvite();
   });
 }
 

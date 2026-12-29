@@ -24,6 +24,8 @@ in the API shows up in the demo without extra work. It is downloaded only when t
   and refuses every other address. A new outside service needs a pretend one in `outside.ts`.
 - The chat assistant has no AI there: `assistant.ts` recognises a few questions and never uses a key.
 - **A new Node module or SDK in the backend** needs a stand-in in `demo-backend.ts`; the build stops for a Node module without one.
+- **What a page remembers in the browser** (filters, tabs, the chat) goes through `demoKey()` from `mode.ts`, so that the demo's homes
+  never filter the real calendar.
 - **The data starts again each day**, so that there is always a cleaning today. Raise `VERSION` in `server.ts` when you change the
   made-up data.
 - `src/demo/demo.test.ts` (part of `npm test`) makes every screen's calls as both sides.
