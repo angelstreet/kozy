@@ -1,0 +1,59 @@
+# UI plan: Kozy next to Smoobu and Airbnb (phone first)
+
+Review of 29 December 2026, on a local copy with invented bookings at 390 x 844. Feeds
+[GOAL-06](goals/GOAL-06-interface.md). Nothing here is built yet. New screens wait for the owner's
+approval of the mockups.
+
+## Verdict
+
+Not at the same level yet. Kozy is clear on a phone and has strong cleaning tools. It cannot do
+four daily host jobs: read and answer a guest, add a booking, block dates, change a price.
+
+| Job | Kozy | Smoobu app | Airbnb app |
+|---|---|---|---|
+| See the calendar | Yes | Yes | Yes |
+| Open a booking | Partly: the card shows made-up values | Yes | Yes |
+| Read and answer guests | No: only automatic messages and quick replies | Yes | Yes |
+| Block dates | No | Yes | Yes |
+| Change prices | No | Not confirmed | Yes |
+| Automatic messages | Yes | Yes | Yes |
+| Cleaning team | Yes: checklists, photos, reports, stock | Not checked | Not checked |
+
+Smoobu and Airbnb columns come from their public help pages, not from using the apps.
+
+## Step 1: easy wins (data already in the app)
+
+Bugs first. All four were seen on screen and traced in the code.
+
+| # | Change | Where | Done when |
+|---|---|---|---|
+| 1 | The booking card always shows 5 guests, 16:00, 12:00 and 730.41, and its two buttons do nothing. Use the real booking; remove or connect the buttons. | `Calendar.tsx`, `BookingPopover` | Two different bookings show their own guests, times and price |
+| 2 | Results multiplies nights by the property's `rate`, which is the **cleaning** rate. Use the booking `price`. | `Analytics.tsx`, `rateMap` | The month total matches Today |
+| 3 | Timeline day names are one day ahead: a Monday-first list is read with `getDay()`, which starts on Sunday. | `Calendar.tsx`, `shortDayNames[day.getDay()]` | 29 December 2026 reads Tuesday |
+| 4 | "Direct booking" contains "booking", so direct stays and owner blocks look like Booking.com. Check `direct` first; show blocks in hatched grey. | `bookingActivityUtils.ts`, `normalizeSource` | Four distinct looks: Airbnb, Booking.com, direct, blocked |
+| 5 | Arrivals and departures on Today cannot be tapped. Open the booking card. | `Dashboard.tsx`, `EventRow` | One tap from Today to a booking |
+| 6 | Today says nothing about cleaning. Show progress and open reports from `/api/cleaning/activity`. | `Dashboard.tsx` | An open report shows on Today |
+| 7 | White names on calendar bars measure 2.0 to 2.6 contrast (4.5 needed). Use dark text on tinted bars; add a Today button; fix the dark number on today's green circle. | `Calendar.tsx` | 4.5 or more, light and dark |
+| 8 | Finish the French text (More, Results, property form), drop "Structured like Airbnb", hide the empty Quality tab, replace the 1 x 1 app icon. | `More.tsx`, `Analytics.tsx`, `EditProperty.tsx`, `public/` | No English left in French mode; icon correct on the home screen |
+
+Item 2 changes a money figure, so it ships alone with a test and a review.
+
+## Step 2: inbox
+
+Messages opens on conversations, unanswered first. Automatic messages move behind the settings icon.
+Needs a new read route for the guest thread (Smoobu messages API) and a send route. Every send shows
+the exact text first. See PLAN Phase 2.
+
+## Step 3: bookings and blocked dates
+
+A "+" on the calendar adds a booking or blocks dates. Needs new write routes to Smoobu, with a
+confirmation showing the property and dates. See PLAN Phase 3.
+
+## Step 4: prices
+
+Tap a free night to see and change its price and minimum stay. Needs rates routes, and a decision on
+who sets prices while PriceLabs still pushes them. See PLAN Phase 4.
+
+## Not reviewed
+
+Cleaner screens, tablet and desktop widths of the app, and the live site.
