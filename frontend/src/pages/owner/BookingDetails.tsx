@@ -12,7 +12,7 @@ export interface BookingDetail extends BookingRecord {
 }
 
 /** Loads one booking; `error` is true when it does not exist, is not the owner's, or cannot be read. */
-export function useBooking(id: string | undefined) {
+export function useBooking(id: string | undefined, saves = 0) {
   const [booking, setBooking] = useState<BookingDetail | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useBooking(id: string | undefined) {
       .then(b => { if (current) setBooking(b); })
       .catch(() => { if (current) setError(true); });
     return () => { current = false; };
-  }, [id]);
+  }, [id, saves]);
   return { booking, error };
 }
 
@@ -64,10 +64,10 @@ const CLEANING = {
 
 export default function BookingDetails() {
   const { id } = useParams<{ id: string }>();
-  const { lang } = useApp();
+  const { lang, saves } = useApp();
   const fr = lang === 'fr';
   const saved = Boolean((useLocation().state as { saved?: boolean } | null)?.saved);
-  const { booking, error } = useBooking(id);
+  const { booking, error } = useBooking(id, saves);
   return (
     <BookingPage title={fr ? 'Réservation' : 'Reservation'} booking={booking} error={error} fr={fr}>
       {booking && <Details b={booking} fr={fr} saved={saved} />}

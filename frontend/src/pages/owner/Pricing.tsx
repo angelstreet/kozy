@@ -34,7 +34,7 @@ const ERRORS: Record<string, [string, string]> = {
 };
 
 export default function Pricing() {
-  const { lang } = useApp();
+  const { lang, saves } = useApp();
   const fr = lang === 'fr';
   const tr = (en: string, f: string) => (fr ? f : en);
   const locale = fr ? 'fr-FR' : 'en-GB';
@@ -90,7 +90,7 @@ export default function Pricing() {
     setFee('');
     setRailsState('idle');
     load(propertyId);
-  }, [propertyId, load]);
+  }, [propertyId, load, saves]);
 
   const { wrongRails, wrongFee, send } = data ? settingsToSave({ rails, fee }, data)
     : { wrongRails: [] as Array<keyof PricingData['rails']>, wrongFee: false, send: null };

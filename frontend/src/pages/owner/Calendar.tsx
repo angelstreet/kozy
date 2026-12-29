@@ -492,7 +492,7 @@ function WeekGrid({
 
 export default function Calendar() {
   const savedPrefs = readCalendarPrefs();
-  const { lang } = useApp();
+  const { lang, saves } = useApp();
   const { properties, loading, isEmpty } = useProperties();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [currentDate, setCurrentDate] = useState(() => savedPrefs.currentDate ? new Date(savedPrefs.currentDate) : new Date());
@@ -593,7 +593,7 @@ export default function Calendar() {
   }, []);
   useEffect(() => {
     if (!isEmpty && visible) loadBookings();
-  }, [isEmpty, visible, loadBookings]);
+  }, [isEmpty, visible, loadBookings, saves]);
 
   // Smoobu is single source of truth — no deduplication needed.
   // Filter bookings by selected properties and search

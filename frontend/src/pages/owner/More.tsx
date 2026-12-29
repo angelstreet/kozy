@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Building2, Check, ChevronDown, ChevronRight, ClipboardList, Github, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { Building2, Check, ChevronDown, ChevronRight, ClipboardList, Github, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
@@ -105,7 +105,6 @@ export default function More() {
 
   const links = [
     { to: '/properties', icon: Building2, tone: '', title: t('properties', lang), detail: fr ? 'Vos logements et leurs réglages' : 'Your homes and their settings' },
-    { to: '/assistant', icon: Bot, tone: '', title: t('assistant', lang), detail: fr ? 'Questions et changements, avec votre clé IA' : 'Questions and changes, with your AI key' },
     { to: '/pricing', icon: Tag, tone: '', title: fr ? 'Prix' : 'Prices', detail: fr ? 'Les prix Kozy, à côté des prix du jour' : 'Kozy’s prices, next to today’s' },
     { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et ses messages' : 'Your team and their messages' },
     { to: '/checklist', icon: ClipboardList, tone: 'bg-info-tint text-info', title: fr ? 'Liste de ménage' : 'Checklist', detail: fr ? 'Étapes, photos et stock' : 'Steps, photos and stock' },
