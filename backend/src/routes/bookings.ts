@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import db from '../db.js';
-import { loadCredentials } from '../messaging/engine.js';
+import { loadCredentials } from '../messaging/access.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 
 const app = new Hono<{ Variables: { userId: string } }>();

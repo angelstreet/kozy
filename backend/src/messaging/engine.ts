@@ -1,7 +1,8 @@
 import db from '../db.js';
 import { decryptApiKey, encryptApiKey } from '../encryption.js';
-import { parseSmoobuCredentials, smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
+import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { fetchSmoobuBookings, type SmoobuReservation } from '../smoobu-sync.js';
+import { loadCredentials, ownedReservation, requireCredentials, resolveBookingId } from './access.js';
 import {
   isDue, langFor, render, sendAtFor, skipReason,
   type BookingForMessaging, type Lang, type MessageTemplate,
@@ -85,11 +86,6 @@ export async function savePlaceholder(userId: string, apartmentId: number, key: 
   });
 }
 
-export async function loadCredentials(userId: string): Promise<SmoobuCredentials | null> {
-  const row = (await db.execute({ sql: 'SELECT smoobu_api_key_encrypted FROM user WHERE id = ?', args: [userId] })).rows[0] as any;
-  return row?.smoobu_api_key_encrypted ? parseSmoobuCredentials(decryptApiKey(row.smoobu_api_key_encrypted)) : null;
-}
-
 export interface PlannedMessage {
   bookingId: number;
   templateKey: string;
@@ -140,20 +136,19 @@ export function planMessages(
 /**
  * Quick reply: render template `key` for one booking (guest language, apartment placeholders).
  * Sends it through Smoobu only when `send` is true; logged like automatic messages.
+ * `ref` is a Smoobu reservation id; for a preview it may also be a Kozy booking id.
  */
-export async function replyToBooking(userId: string, bookingId: number, key: string, send: boolean) {
-  const creds = await loadCredentials(userId);
-  if (!creds) throw new Error('Smoobu API key not configured');
+export async function replyToBooking(userId: string, ref: string, key: string, send: boolean) {
+  const creds = await requireCredentials(userId);
   const template = (await loadTemplates(userId)).find((t) => t.key === key);
   if (!template) throw new Error(`No template ${key}`);
-  const res = await smoobuFetch(creds, `/api/reservations/${bookingId}`);
-  if (!res.ok) throw new Error(`Smoobu booking ${bookingId}: ${res.status}`);
-  const b = toMessagingBooking(await res.json());
+  const bookingId = send ? Number(ref) : await resolveBookingId(userId, creds, ref);
+  const b = toMessagingBooking((await ownedReservation(userId, creds, bookingId)).reservation);
   const lang = langFor(b);
   const ph = (await loadPlaceholders(userId)).get(`${b.apartmentId}:${lang}`) || {};
   const body = render(template.body[lang], b, lang, ph, DEFAULT_TIMES);
   const subject = template.subject[lang] ? render(template.subject[lang]!, b, lang, ph, DEFAULT_TIMES) : null;
-  if (!send) return { bookingId, key, lang, channel: b.channel, guestName: b.guestName, sent: false, body };
+  if (!send) return { bookingId, key, lang, channel: b.channel, guestName: b.guestName, sent: false, subject, body };
 
   const out = await smoobuFetch(creds, `/api/reservations/${bookingId}/messages/send-message-to-guest`, {
     method: 'POST',
