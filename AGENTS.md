@@ -63,6 +63,9 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/db.ts` and `migrations/`: schema. Migrations run at startup, so each must be safe to run again.
 - `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, everyone is `dev-user`.
 - `frontend/src/App.tsx`: pages and routes. `pages/owner/` and `pages/cleaner/` are the two roles.
+- `frontend/src/demo/`: the demo (`?demo=1` host, `?demo=cleaner`). It runs the real `backend/src` in the browser on made-up data. See
+  [docs/DEMO.md](docs/DEMO.md), above all when the backend starts using a new Node module or outside service.
+- `frontend/src/clerk.ts`: `clerkEnabled`. Use it instead of reading the key: it is false in the demo.
 - `frontend/src/i18n/`: texts in English and French. Always change both files.
 - `api/index.ts` and `vercel.json`: production entry point. `scripts/openclaw/`: the owner's own scheduled jobs.
 
@@ -81,4 +84,4 @@ Settings are described in `backend/.env.example` and `frontend/.env.example`.
 ## More
 
 [Product](docs/PRD.md) (the original plan, partly outdated) · [Goals](docs/goals/README.md) ·
-[Sign-in](docs/AUTHENTICATION.md) · [Integration API](docs/api.md) · [ClawBox](docs/CLAWBOX-INTEGRATION.md)
+[Sign-in](docs/AUTHENTICATION.md) · [Integration API](docs/api.md) · [Demo](docs/DEMO.md) · [ClawBox](docs/CLAWBOX-INTEGRATION.md)

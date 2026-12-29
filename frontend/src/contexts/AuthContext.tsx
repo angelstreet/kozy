@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { API_BASE } from '@/apiBase';
+import { clerkEnabled } from '@/clerk';
+import { demoSession, isDemo, leaveDemo, openDemo } from '@/demo/mode';
 
 type Role = 'owner' | 'cleaner' | null;
 interface AuthCtx {
@@ -20,7 +22,7 @@ let clerkAuth: any = null;
 try {
   // Only use Clerk if available and configured
   const clerkMod = await import('@clerk/clerk-react');
-  if ((import.meta as any).env?.VITE_CLERK_PUBLISHABLE_KEY) {
+  if (clerkEnabled) {
     clerkAuth = clerkMod;
   }
 } catch {}
@@ -30,7 +32,21 @@ try {
  * cleaner invite, 'owner' otherwise. No role picker, no switch. Without Clerk (local dev) the legacy logins below.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
+  if (isDemo()) return <DemoAuthProvider>{children}</DemoAuthProvider>;
   return clerkAuth ? <ClerkAuthProvider>{children}</ClerkAuthProvider> : <LocalAuthProvider>{children}</LocalAuthProvider>;
+}
+
+/** The demo: host or cleaner as chosen, both on the made-up data. */
+function DemoAuthProvider({ children }: { children: ReactNode }) {
+  const { role, userId } = demoSession()!;
+  const [cleanerId, setCleanerId] = useState<number | null>(null);
+  useEffect(() => {
+    if (role === 'cleaner') fetch(`${API_BASE}/me`).then((r) => r.json()).then((d) => setCleanerId(d.cleanerId ?? null)).catch(() => {});
+  }, [role]);
+  const value: AuthCtx = {
+    role, userId, cleanerId, login: async () => false, logout: leaveDemo, setRole: (r) => { if (r) openDemo(r); }, isLoaded: true,
+  };
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 function ClerkAuthProvider({ children }: { children: ReactNode }) {

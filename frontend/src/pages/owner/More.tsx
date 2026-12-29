@@ -5,6 +5,7 @@ import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import FormField from '@/components/FormField';
+import { isDemo } from '@/demo/mode';
 
 interface SyncResult { synced?: number; totalEnriched?: number; error?: string }
 
@@ -137,9 +138,9 @@ export default function More() {
                 <p className="text-sm text-muted">
                   {fr ? 'Synchronise vos réservations avec toutes les informations des voyageurs.' : 'Syncs your bookings with full guest details.'}
                 </p>
-                <FormField label={fr ? 'Clé API Smoobu' : 'Smoobu API key'} type="password" autoComplete="off" value={key} onValue={setKey}
-                  placeholder={keyExists ? (fr ? 'Enregistrée. Saisir pour remplacer' : 'Saved. Type to replace') : 'usr_live_...'} />
-                <FormField label={fr ? 'Secret API Smoobu' : 'Smoobu API secret'} type="password" autoComplete="off" value={secret} onValue={setSecret}
+                <FormField label={fr ? 'Clé API Smoobu' : 'Smoobu API key'} type="password" autoComplete="off" value={key} onValue={setKey} disabled={isDemo()}
+                  placeholder={isDemo() ? (fr ? 'Inutile dans la démo' : 'Not needed in the demo') : keyExists ? (fr ? 'Enregistrée. Saisir pour remplacer' : 'Saved. Type to replace') : 'usr_live_...'} />
+                <FormField label={fr ? 'Secret API Smoobu' : 'Smoobu API secret'} type="password" autoComplete="off" value={secret} onValue={setSecret} disabled={isDemo()}
                   placeholder={fr ? 'Affiché une seule fois' : 'Shown only once'}
                   hint={fr
                     ? 'Smoobu : Settings → Developers → API keys. Le secret s’affiche à la création de la clé et sert à signer les requêtes (HMAC).'
