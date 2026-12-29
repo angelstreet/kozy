@@ -8,6 +8,7 @@ import { seedCleanerTestData } from './seed.js';
 import { fetchAndParseIcal, syncPropertyIcal } from './ical-sync.js';
 import { syncSmoobuData, syncSmoobuBookings } from './smoobu-sync.js';
 import { syncProperty } from './unified-sync.js';
+import { lastSmoobuSync, markSmoobuSync } from './smoobu-auto-sync.js';
 import { clerkAuth, optionalUserId } from './clerk-middleware.js';
 import integrationRoutes from './routes/integration.js';
 import messagingRoutes from './routes/messaging.js';
@@ -633,6 +634,9 @@ app.post('/api/smoobu-sync', async (c) => {
     }
   }
 
+  // The Sync button counts as a sync when every home came through Smoobu.
+  if (userId && results.length && results.every((r) => r.source === 'smoobu')) await markSmoobuSync(userId);
+
   return c.json({
     synced: results.length,
     totalEnriched: totalCreated + totalUpdated, // For backward compatibility with frontend
@@ -833,7 +837,8 @@ app.get('/api/settings/smoobu-key-exists', async (c) => {
     args: [userId]
   });
   const hasKey = result.rows[0] && (result.rows[0] as any).smoobu_api_key_encrypted !== null;
-  return c.json({ exists: hasKey });
+  // automatic: without a scheduler secret, nothing can call the hourly sync.
+  return c.json({ exists: hasKey, lastSync: await lastSmoobuSync(userId), automatic: Boolean(process.env.MESSAGING_CRON_SECRET) });
 });
 
 app.get('/api/settings/smoobu-key', async (c) => {

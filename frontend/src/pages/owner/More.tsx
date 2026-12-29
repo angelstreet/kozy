@@ -48,11 +48,15 @@ export default function More() {
   const [errorMessage, setErrorMessage] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
+  const [lastSync, setLastSync] = useState<string | null>(null);
+  const [automatic, setAutomatic] = useState(false);
 
   // The key itself is never sent back (it is encrypted): we only learn whether one is saved.
+  const loadStatus = () => apiFetch('/settings/smoobu-key-exists').then(r => r.json())
+    .then(d => { setKeyExists(Boolean(d.exists)); setLastSync(d.lastSync ?? null); setAutomatic(Boolean(d.automatic)); return d; });
+
   useEffect(() => {
-    apiFetch('/settings/smoobu-key-exists').then(r => r.json())
-      .then(d => { setKeyExists(Boolean(d.exists)); setOpen(!d.exists); })
+    loadStatus().then(d => setOpen(!d.exists))
       .catch(e => console.error('Failed to load settings:', e))
       .finally(() => setLoading(false));
   }, []);
@@ -89,6 +93,7 @@ export default function More() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Sync failed');
       setSyncResult(data);
+      await loadStatus();
     } catch (e: any) {
       setSyncResult({ error: e.message });
     }
@@ -164,7 +169,9 @@ export default function More() {
                   <p className="font-semibold mb-1">{fr ? 'Comment ça marche' : 'How it works'}</p>
                   <ul className="text-muted space-y-1 list-disc pl-4">
                     <li>{fr ? 'Avec une clé Smoobu, les champs iCal des logements sont masqués.' : 'With a Smoobu key, the iCal fields of your properties are hidden.'}</li>
-                    <li>{fr ? 'Les réservations se synchronisent toutes seules, avec les informations des voyageurs.' : 'Bookings sync automatically, with full guest details.'}</li>
+                    <li>{automatic
+                      ? (fr ? 'Les réservations des logements liés à Smoobu se synchronisent toutes seules, environ toutes les heures, avec les informations des voyageurs.' : 'Bookings of homes linked to Smoobu sync by themselves about every hour, with full guest details.')
+                      : (fr ? 'La synchronisation automatique n’est pas configurée sur ce serveur.' : 'Automatic sync is not set up on this server.')}</li>
                     <li>{fr ? 'Touchez « Synchroniser » pour lancer une synchronisation tout de suite.' : 'Tap “Sync” to start a sync right away.'}</li>
                   </ul>
                 </div>
@@ -176,7 +183,9 @@ export default function More() {
             <div>
               <button type="button" className={ROW} disabled={syncing} onClick={syncBookings}>
                 <RowContent icon={RefreshCw} title={syncing ? (fr ? 'Synchronisation…' : 'Syncing…') : (fr ? 'Synchroniser' : 'Sync')}
-                  detail={fr ? 'Toutes les réservations' : 'All bookings'}
+                  detail={lastSync
+                    ? `${fr ? 'Dernière synchronisation : ' : 'Last sync: '}${new Date(lastSync).toLocaleString(fr ? 'fr-FR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`
+                    : (fr ? 'Pas encore synchronisé' : 'Not synced yet')}
                   end={syncing ? <Loader2 size={20} className="animate-spin text-muted flex-none" aria-hidden /> : chevron} />
               </button>
               <div aria-live="polite">
