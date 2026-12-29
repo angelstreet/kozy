@@ -78,7 +78,7 @@ ShoppingRequest: id, property_id, cleaner_id, items (text), status (pending|reso
 ```
 kozy/
 ├── README.md
-├── LICENSE (MIT)
+├── LICENSE (AGPL-3.0-only)
 ├── docs/
 │   ├── PRD.md
 │   └── mockups/

@@ -65,7 +65,7 @@ kozy/
 ├── backend/           # API server
 ├── docs/              # PRD, mockups
 ├── tests/             # Test suites
-├── LICENSE            # MIT
+├── LICENSE            # AGPL-3.0-only
 └── README.md
 ```
 
@@ -79,4 +79,8 @@ This is an open-source project. PRs welcome!
 
 ## License
 
-MIT
+Copyright (C) 2026 angelstreet
+
+Kozy is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+
+You may use, modify, and self-host it, including commercially. If you distribute Kozy, or let users interact with a modified version over a network, you must offer those users the complete corresponding source code under the same license.
