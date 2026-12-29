@@ -11,7 +11,7 @@ const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 function ClerkLogin() {
   const { lang, setLang, dark, toggleDark } = useApp();
   return (
-    <div className="min-h-screen flex items-center justify-center bg-page p-4">
+    <div className="min-h-screen flex items-center justify-center bg-page p-4 overflow-x-hidden">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-6 scale-150"><Logo /></div>
         <div className="flex justify-center">
