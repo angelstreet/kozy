@@ -25,10 +25,10 @@ When a user asks to install or try Kozy, this is all of it. Do not ask them for 
 4. Optional demo data, only if the user wants it: `npm run seed`. It refuses to run if there is already a home or a cleaner, or a remote database.
 5. Tell the user to open **http://localhost:3002/kozy/** (the `/kozy/` part is required). There is no sign-in.
 
-Known limits of a local install without Clerk:
-- The cleaner's planning does not load ("Could not load your planning"): it needs a Clerk account linked by an invite.
-- After signing out, sign back in as the owner with `owner@example.com` / `user`.
-- `/api/messaging/preview` answers 500 until a Smoobu key is entered. The app shows "Connect Smoobu" instead.
+To see the cleaner's view with the demo data: use the two arrows at the top of the app, or sign out and sign in with
+`cleaner@example.com` / `user` (the owner is `owner@example.com` / `user`). These logins only exist without Clerk.
+
+`/api/messaging/preview` answers 500 until a Smoobu key is entered: expected, the app shows "Connect Smoobu" instead.
 
 To put it online for real use: [docs/DEPLOY.md](docs/DEPLOY.md).
 

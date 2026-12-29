@@ -29,6 +29,8 @@ export async function seedCleanerTestData(): Promise<{ ok: boolean; message: str
     });
     CLEANER_ID = Number(ins.lastInsertRowid);
   }
+  // The account the app uses for the cleaner's view when there is no Clerk (frontend AuthContext).
+  await db.execute({ sql: "UPDATE cleaner SET clerk_user_id = 'dev-cleaner' WHERE id = ?", args: [CLEANER_ID] });
 
   // Find properties by position (first two by ID)
   const propRows = await db.execute('SELECT id, rate FROM property ORDER BY id ASC LIMIT 2');

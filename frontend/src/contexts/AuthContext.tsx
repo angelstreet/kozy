@@ -71,82 +71,29 @@ function LocalAuthProvider({ children }: { children: ReactNode }) {
     return null;
   });
 
-  const [userId, setUserId] = useState<string | null>(() => localStorage.getItem('kozy_user_id'));
-
-  // cleanerId: maps the logged-in local cleaner user to a DB cleaner record
-  // In local dev: cleaner@example.com maps to cleaner id=2 (after seed)
-  const [cleanerId, setCleanerId] = useState<number | null>(() => {
-    const saved = localStorage.getItem('kozy_cleaner_id');
-    return saved ? Number(saved) : null;
-  });
-
+  // The API reads this id from the X-Local-User-Id header (see api.ts). 'dev-cleaner' is the demo cleaner of `npm run seed`.
   const setRole = (r: Role) => {
-    setRoleState(r);
-    if (r) localStorage.setItem('kozy_role', r);
-    else localStorage.removeItem('kozy_role');
-    // Auto-set cleanerId when switching to cleaner role in local dev
-    if (r === 'cleaner') {
-      // Try dynamic lookup, fall back to cached value
-      fetch(`${API_BASE}/cleaners/by-email?email=cleaner%40example.com`)
-        .then(res => res.ok ? res.json() : null)
-        .then(data => { if (data?.id) { setCleanerId(data.id); localStorage.setItem('kozy_cleaner_id', String(data.id)); } })
-        .catch(() => {});
+    if (r) {
+      localStorage.setItem('kozy_role', r);
+      localStorage.setItem('kozy_user_id', r === 'cleaner' ? 'dev-cleaner' : 'dev-user');
     } else {
-      setCleanerId(null);
-      localStorage.removeItem('kozy_cleaner_id');
+      localStorage.removeItem('kozy_role');
+      localStorage.removeItem('kozy_user_id');
     }
-  };
-
-  const lookupCleanerId = async (email: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/cleaners/by-email?email=${encodeURIComponent(email)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.id) { setCleanerId(data.id); localStorage.setItem('kozy_cleaner_id', String(data.id)); }
-      }
-    } catch {}
+    setRoleState(r);
   };
 
   const login = async (u: string, p: string) => {
-    const ul = u.toLowerCase().trim();
-    const pl = p.toLowerCase().trim();
-    
-    // Hardcoded test accounts
-    if (ul === 'owner@example.com' && pl === 'user') { 
-      localStorage.setItem('kozy_user_id', 'dev-user');
-      setRole('owner'); 
-      setCleanerId(null); 
-      localStorage.removeItem('kozy_cleaner_id'); 
-      return true; 
-    }
-    if (ul === 'cleaner@example.com' && pl === 'user') { 
-      setRole('cleaner'); 
-      lookupCleanerId('cleaner@example.com'); 
-      return true; 
-    }
-    
-    // Check API for user credentials
-    try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: ul, password: pl })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem('kozy_user_id', data.userId);
-        setRole('owner');
-        return true;
-      }
-    } catch {}
-    
-    return false;
+    const r = ({ 'owner@example.com': 'owner', 'cleaner@example.com': 'cleaner' } as const)[u.toLowerCase().trim()];
+    if (!r || p.trim() !== 'user') return false;
+    setRole(r);
+    return true;
   };
 
   const logout = () => setRole(null);
 
   return (
-    <AuthContext.Provider value={{ role, userId, cleanerId, login, logout, setRole, isLoaded: true }}>
+    <AuthContext.Provider value={{ role, userId: role === 'cleaner' ? 'dev-cleaner' : 'dev-user', cleanerId: null, login, logout, setRole, isLoaded: true }}>
       {children}
     </AuthContext.Provider>
   );
