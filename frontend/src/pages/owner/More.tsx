@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Building2, Check, ChevronDown, ChevronRight, ClipboardList, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { Bot, Building2, Check, ChevronDown, ChevronRight, ClipboardList, Github, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import FormField from '@/components/FormField';
 import { isDemo } from '@/demo/mode';
+import { REPO_URL } from '@/lib/repo';
 
 interface SyncResult { synced?: number; totalEnriched?: number; error?: string }
 
@@ -197,6 +198,12 @@ export default function More() {
           )}
         </div>
       </section>
+
+      {/* The sidebar carries this link on large screens. */}
+      <a href={REPO_URL} target="_blank" rel="noreferrer" className="lg:hidden flex items-center justify-center gap-2 h-11 text-sm text-muted hover:text-ink">
+        <Github size={20} strokeWidth={1.75} aria-hidden />
+        GitHub
+      </a>
     </div>
   );
 }

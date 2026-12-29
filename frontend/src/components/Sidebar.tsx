@@ -1,9 +1,11 @@
 import { NavLink } from 'react-router-dom';
+import { Github } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import { ownerNav, cleanerNav } from './navItems';
 import Logo from './Logo';
+import { REPO_URL } from '@/lib/repo';
 
 export default function Sidebar() {
   const { role } = useAuth();
@@ -25,6 +27,12 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
+      <div className="px-2 xl:px-3 pb-3">
+        <a href={REPO_URL} target="_blank" rel="noreferrer" title="GitHub" aria-label="GitHub" className="flex items-center gap-3 h-11 px-3 rounded-xl text-sm text-muted hover:bg-soft hover:text-ink">
+          <Github size={20} strokeWidth={1.75} aria-hidden />
+          <span className="hidden xl:block">GitHub</span>
+        </a>
+      </div>
     </aside>
   );
 }
