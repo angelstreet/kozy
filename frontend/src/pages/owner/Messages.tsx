@@ -9,14 +9,16 @@ type Tab = (typeof TABS)[number];
 
 /**
  * /messages (Guests), /messages?tab=automatic, and /messages?booking=<id> for one conversation, where id is a
- * Kozy booking id or "smoobu-<Smoobu id>".
+ * Kozy booking id or "smoobu-<Smoobu id>". /messages?tab=automatic&booking=<Smoobu id>&template=<key> opens that
+ * planned message.
  */
 export default function Messages() {
   const { lang } = useApp();
   const fr = lang === 'fr';
   const [params, setParams] = useSearchParams();
-  const booking = params.get('booking');
-  const tab: Tab = !booking && params.get('tab') === 'automatic' ? 'automatic' : 'guests';
+  const tab: Tab = params.get('tab') === 'automatic' ? 'automatic' : 'guests';
+  const booking = tab === 'guests' ? params.get('booking') : null;
+  const planned = params.get('template') ? `${params.get('booking')}:${params.get('template')}` : '';
   const buttons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
   const choose = (t: Tab) => setParams(t === 'automatic' ? { tab: t } : {});
@@ -46,7 +48,7 @@ export default function Messages() {
         </div>
       </div>
       <div role="tabpanel" id="messages-panel" aria-labelledby={`tab-${tab}`}>
-        {tab === 'automatic' ? <AutomaticTab fr={fr} /> : <GuestsTab fr={fr} bookingRef={booking} onOpen={open} onClose={close} />}
+        {tab === 'automatic' ? <AutomaticTab fr={fr} planned={planned} /> : <GuestsTab fr={fr} bookingRef={booking} onOpen={open} onClose={close} />}
       </div>
     </div>
   );

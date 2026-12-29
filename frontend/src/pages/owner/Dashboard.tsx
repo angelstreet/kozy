@@ -234,7 +234,7 @@ export default function Dashboard() {
 
         <div className="space-y-5">
           <Section title={fr ? 'Messages automatiques' : 'Automatic messages'}>
-            <Row to="/messages" icon={MessageSquare} tone="bg-info-tint text-info" end={ready ? modeBadge : undefined}
+            <Row to={next ? `/messages?tab=automatic&booking=${next.bookingId}&template=${next.templateKey}` : '/messages?tab=automatic'} icon={MessageSquare} tone="bg-info-tint text-info" end={ready ? modeBadge : undefined}
               title={next
                 ? shortName(next.guestName)
                 : ready ? (fr ? 'Aucun message prévu' : 'No message planned') : 'Messages'}

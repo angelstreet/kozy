@@ -16,6 +16,7 @@ const { encryptApiKey } = await import('../encryption.js');
 const { clerkAuth } = await import('../clerk-middleware.js');
 const { default: routes } = await import('../routes/messaging.js');
 const { clearInboxCache, htmlToText, needsReply } = await import('./inbox.js');
+const { previewMessages } = await import('./engine.js');
 
 await initDB();
 await migrate();
@@ -73,7 +74,10 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
       ],
     });
   }
-  if (url.pathname === '/api/reservations') return json({ bookings: reservations.filter((r) => r.apartment.id === Number(url.searchParams.get('apartmentId'))) });
+  if (url.pathname === '/api/reservations') {
+    const apartment = url.searchParams.get('apartmentId'); // the message planner lists the whole account
+    return json({ bookings: reservations.filter((r) => !apartment || r.apartment.id === Number(apartment)) });
+  }
   const m = /^\/api\/reservations\/(\d+)(\/messages)?$/.exec(url.pathname)!;
   const r = mine && reservations.find((x) => x.id === Number(m[1]));
   if (!r) return json({ status: 404 }, 404);
@@ -123,6 +127,34 @@ test('conversations: an automatic message after a guest question does not count 
   const { body } = await call('owner-a', 'GET', '/conversations');
   assert.equal(body.conversations.find((c: any) => c.bookingId === 7001).needsReply, true);
   assert.equal(needsReply([{ id: 1, from: 'host', text: 'Hello' }], ['Hello']), false);
+});
+
+test('conversations: a conversation to answer previews the guest question, not the automatic message after it', async () => {
+  messages[7001] = [
+    { id: 11, subject: '', message: 'Where do I park?', type: 1 },
+    { id: 12, subject: '', message: 'Thanks', type: 2 },
+  ];
+  await db.execute(`INSERT INTO message_log (user_id, smoobu_booking_id, template_key, mode, status, body)
+    VALUES ('owner-a', 7001, 'checkin', 'live', 'sent', 'Thanks')`);
+  const { body } = await call('owner-a', 'GET', '/conversations');
+  const c = body.conversations.find((x: any) => x.bookingId === 7001);
+  assert.deepEqual([c.lastMessage, c.needsReply], ['Where do I park?', true]);
+});
+
+test('preview: a sent message is no longer coming up, a tested one is marked', async () => {
+  await db.execute(`INSERT INTO message_template (user_id, key, name, anchor, offset_days, send_time, body_fr, body_en)
+    VALUES ('owner-a', 'pre_arrival', 'Before arrival', 'arrival', -1, '18:00', 'Bonjour', 'Hello')`);
+  const planned = async () => (await previewMessages('owner-a', 7, new Date('2026-12-28T12:00:00Z'))).messages
+    .map((m) => [m.bookingId, m.tested]).sort();
+  try {
+    assert.deepEqual(await planned(), [[7001, false], [7003, false], [7009, false]]);
+    await db.execute(`INSERT INTO message_log (user_id, smoobu_booking_id, template_key, mode, status) VALUES
+      ('owner-a', 7001, 'pre_arrival', 'live', 'sent'), ('owner-a', 7003, 'pre_arrival', 'dry_run', 'dry_run'),
+      ('owner-b', 7003, 'pre_arrival', 'live', 'sent')`);
+    assert.deepEqual(await planned(), [[7003, true], [7009, false]]);
+  } finally {
+    await db.execute("DELETE FROM message_template WHERE key = 'pre_arrival'");
+  }
 });
 
 test('conversations: no Smoobu key, refused key, rate limit and outage each have a code', async () => {
