@@ -292,6 +292,77 @@ test('the pace comes from the booking days read in Smoobu; without them the pric
 const stay = (from: string, price: number, ref: string) => ({ sql: 'INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, ?)',
   args: [ref, from, new Date(Date.parse(from) + DAY).toISOString().slice(0, 10), price] });
 
+const line = (id: number, from: string, nights: number, price: number, booked: string, over: object = {}) => ({ id, type: 'reservation', 'reference-id': `REF${id}`,
+  arrival: from, departure: new Date(Date.parse(from) + nights * DAY).toISOString().slice(0, 10), price, 'created-at': `${booked} 10:00`, apartment: { id: 77 },
+  'guest-name': 'Invented Guest', email: 'guest@example.com', phone: '+33600000001', ...over });
+/** Last year, every night sold and known to the table; the nights around the 90th from now, a year before, booked on `booked`. */
+const lastYear = async (booked: (d: string) => string) => {
+  const nights = span(plus(-364), plus(-1));
+  await db.batch(nights.map((d, i) => stay(d, 100, `REF${i + 1}`)), 'write');
+  return nights.map((d, i) => line(i + 1, d, 1, 100, booked(d)));
+};
+const fiveBefore = (d: string) => new Date(Date.parse(d) - 5 * DAY).toISOString().slice(0, 10);
+const upcoming = span(plus(60), plus(120)).filter((_, i) => i % 3);
+const night90 = async () => (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body.nights[90];
+
+test('stays that only Smoobu knows count for the pace, faster or slower than last year', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const past = await lastYear(fiveBefore);
+  reservations = [...past, ...upcoming.map((d, i) => line(1001 + i, d, 1, 100, plus(-1)))];
+  closed = new Set(upcoming);
+  assert.ok((await night90()).reasons.includes('ahead'));
+  assert.equal(calls.filter((c) => c.url.pathname === '/api/reservations' && c.url.searchParams.get('page') === '1').length, 2); // one read per build
+
+  // What is kept says nothing about the guests, and serves when Smoobu goes silent.
+  const kept = String((await db.execute('SELECT history FROM pricing_booking_history')).rows[0].history);
+  assert.ok(kept.includes('REF1001') && !/Invented|example\.com|\+336/.test(kept));
+  reservations = 'down';
+  assert.ok((await night90()).reasons.includes('ahead'));
+
+  // Kept by an older version, without the stays: the table alone, as before.
+  const { stays: _, ...old } = JSON.parse(kept);
+  await db.execute({ sql: 'UPDATE pricing_booking_history SET history = ?', args: [JSON.stringify(old)] });
+  const { status, body } = await req('owner', 'GET', '/api/properties/1/pricing?refresh=1');
+  assert.deepEqual([status, body.booking_days, body.nights.some((n: any) => n.reasons.includes('ahead'))], [200, true, false]);
+
+  // Last year everything was booked by this day; this year one night in five.
+  const few = span(plus(60), plus(120)).filter((_, i) => i % 5 === 0 && i !== 30);
+  reservations = [...past.map((r) => ({ ...r, 'created-at': `${plus(-500)} 10:00` })), ...few.map((d, i) => line(1001 + i, d, 1, 100, plus(-1)))];
+  closed = new Set(few);
+  assert.ok((await night90()).reasons.includes('behind'));
+});
+
+test('blocks and long lets that only Smoobu knows hold their nights: no sale, no busy fortnight', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const past = await lastYear(fiveBefore);
+  closed = new Set(upcoming);
+  for (const [price, over] of [[100, { 'is-blocked-booking': true }], [0, {}]] as const) {
+    reservations = [...past, ...upcoming.map((d, i) => line(1001 + i, d, 1, price, plus(-1), over))];
+    const { reasons } = await night90();
+    assert.ok(!reasons.includes('ahead') && !reasons.includes('busy'), reasons.join());
+  }
+  // Two paid lets of 32 and 31 nights, one on each side of the only free night.
+  closed = new Set(span(plus(58), plus(121)).filter((d) => d !== plus(90)));
+  reservations = [...past, line(1001, plus(58), 32, 3000, plus(-1)), line(1002, plus(91), 31, 3000, plus(-1))];
+  const { reasons } = await night90();
+  assert.ok(!reasons.includes('ahead') && !reasons.includes('busy'), reasons.join());
+});
+
+test('a reservation both in the table and in Smoobu counts once; one that only Smoobu has is added, whatever the table holds', async () => {
+  const nights = async () => (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body.history_nights;
+  // An empty table first: Smoobu is read all the same.
+  reservations = [line(1, plus(-10), 2, 200, plus(-30))];
+  assert.equal(await nights(), 2);
+  // The table's line stands for its reference, also when Smoobu now says other dates.
+  await db.batch([stay(plus(-20), 100, 'REF1')], 'write');
+  assert.equal(await nights(), 1);
+  reservations = [...reservations, line(2, plus(-15), 3, 300, plus(-30))];
+  assert.equal(await nights(), 4);
+  // Cancelled in our table but live in Smoobu: it was made again.
+  await db.execute("UPDATE booking SET status = 'cancelled'");
+  assert.equal(await nights(), 5);
+});
+
 test('Smoobu hanging on the booking days: the prices come out within the deadline, are marked, and are done again', async () => {
   await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' });
   await db.batch(span(plus(-60), plus(-1)).map((d, i) => stay(d, 100, `REF${i}`)), 'write');
