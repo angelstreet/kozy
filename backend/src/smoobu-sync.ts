@@ -147,7 +147,8 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
   const live = new Map<string, LiveStay>();
   for (let page = 1, pages = 1; page <= pages; page++) {
     if (page > MAX_PAGES) throw new Error('Smoobu reservations: too many pages');
-    const query = new URLSearchParams({ arrivalFrom: from, arrivalTo: to, apartmentId: String(apartment), showCancellation: 'true',
+    // `from`/`to`, not `arrivalFrom`/`arrivalTo`: without `from`, Smoobu only answers with stays from today on.
+    const query = new URLSearchParams({ from, to, apartmentId: String(apartment), showCancellation: 'true',
       pageSize: '100', page: String(page) });
     const res = await smoobuFetch(creds, `/api/reservations?${query}`, { signal });
     if (!res.ok) throw new Error(`Smoobu API error: ${res.status} ${res.statusText}`);

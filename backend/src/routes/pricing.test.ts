@@ -414,6 +414,9 @@ test('a stay Smoobu calls cancelled is left out, even when our table still has i
   const { body } = await req('owner', 'GET', '/api/properties/1/pricing');
   assert.equal(body.history_nights, 100);
   assert.ok(calls.filter((c) => c.url.pathname === '/api/reservations').every((c) => c.url.searchParams.get('showCancellation') === 'true'));
+  // Asked with `from`: with only `arrivalFrom`, Smoobu leaves out every stay that ended before today.
+  const asked = calls.filter((c) => c.url.pathname === '/api/reservations').map((c) => c.url.searchParams);
+  assert.ok(asked.length && asked.every((q) => q.get('from')! < plus(-700) && q.get('to')! > plus(300) && !q.has('arrivalFrom')));
 });
 
 test('an owner block that was lifted is no stay, and no lost demand either', async () => {
