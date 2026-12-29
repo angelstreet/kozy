@@ -1,3 +1,5 @@
+import { SignIn } from '@clerk/clerk-react';
+import { dark as clerkDark } from '@clerk/themes';
 import { Moon, Sun } from 'lucide-react';
 import Logo from '@/components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,15 +10,12 @@ const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 function ClerkLogin() {
   const { lang, setLang, dark, toggleDark } = useApp();
-  // Dynamic import to avoid crash when Clerk not configured
-  const { SignIn } = require('@clerk/clerk-react');
-  const { dark: clerkDark } = require('@clerk/themes');
   return (
-    <div className="min-h-screen flex items-center justify-center bg-page p-4">
+    <div className="min-h-screen flex items-center justify-center bg-page p-4 overflow-x-hidden">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-6 scale-150"><Logo /></div>
         <div className="flex justify-center">
-          <SignIn routing="hash" appearance={{ baseTheme: clerkDark, elements: { rootBox: 'w-full', card: 'shadow-none border' } }} />
+          <SignIn routing="hash" appearance={{ baseTheme: dark ? clerkDark : undefined, elements: { rootBox: 'w-full', card: 'shadow-none border' } }} />
         </div>
         <div className="flex justify-center gap-4 mt-4 text-sm">
           <button onClick={() => setLang(lang === 'en' ? 'fr' : 'en')} className="text-accent">{lang === 'en' ? 'FR' : 'EN'}</button>
