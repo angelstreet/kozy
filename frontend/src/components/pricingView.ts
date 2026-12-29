@@ -11,8 +11,12 @@ export interface PricingNight {
 export interface Rails { base: number; min: number; max: number }
 export interface Pricing {
   snapshot_date: string; rails: Rails; rails_source: 'saved' | 'pricelabs' | 'smoobu';
-  pricelabs: 'connected' | 'missing' | 'not_listed' | 'error'; history_nights: number; nights: PricingNight[];
+  /** partial = no market today; stale = read earlier today; refused = PriceLabs refuses the key. */
+  pricelabs: 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error'; history_nights: number; nights: PricingNight[];
 }
+
+/** PriceLabs figures are there to show (today's, or the ones read earlier today). */
+export const showsPriceLabs = (state: Pricing['pricelabs']) => state === 'connected' || state === 'partial' || state === 'stale';
 
 const average = (values: Array<number | null>): number | null => {
   const known = values.filter((v): v is number => typeof v === 'number');

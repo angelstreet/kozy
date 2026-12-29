@@ -3,7 +3,7 @@ import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { nightsOf, priceNights, railsFromPrices, shapeOf, type Rails, type Reason } from './engine.js';
-import { findListing, listingPrices, listings, marketPrices, type MarketNight, type PriceLabsNight } from './pricelabs.js';
+import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
 // Shadow mode: Kozy's price for each of the next 365 nights, next to the price shown in Smoobu, PriceLabs'
 // price and the market. Computed once a day per property and kept. Nothing is ever sent to Smoobu from here.
@@ -17,8 +17,14 @@ export class ShadowError extends Error {
   constructor(public code: ShadowErrorCode, public status: 409 | 502) { super(code); }
 }
 
-/** connected = prices read; missing = no key saved; not_listed = the key does not know this property; error = no answer. */
-export type PriceLabsState = 'connected' | 'missing' | 'not_listed' | 'error';
+/**
+ * connected = prices and market read; partial = prices read, market missing; stale = PriceLabs did not answer, the
+ * figures are the ones read earlier the same day; missing = no key saved; not_listed = the key has no prices for this
+ * property; refused = PriceLabs refuses the key; error = no answer and nothing read earlier.
+ * The daily run tries again while the state is partial, stale or error.
+ */
+export type PriceLabsState = 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error';
+export const RETRY_STATES: PriceLabsState[] = ['partial', 'stale', 'error'];
 export type RailsSource = 'saved' | 'pricelabs' | 'smoobu';
 
 export interface ShadowNight {
@@ -77,25 +83,40 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   let theirs = new Map<string, PriceLabsNight>();
   let market = new Map<string, MarketNight>();
   let theirRails: Rails | null = null;
-  const key = await loadPriceLabsKey(userId);
-  if (key) {
-    try {
+  try {
+    const key = await loadPriceLabsKey(userId);
+    if (key) {
       const listing = findListing(await listings(key), apartment);
-      if (!listing) state = 'not_listed';
-      else {
+      if (listing) {
         // The market is a bonus: without it the comparison with PriceLabs still stands.
+        let marketRead = true;
         [theirs, market] = await Promise.all([
           listingPrices(key, apartment, today, addDays(until, -1)),
-          marketPrices(key, apartment, listing.no_of_bedrooms).catch((e) => { console.error('PriceLabs market call failed:', e); return new Map<string, MarketNight>(); }),
+          marketPrices(key, apartment, listing.no_of_bedrooms).catch((e) => {
+            console.error('PriceLabs market call failed:', e);
+            marketRead = false;
+            return new Map<string, MarketNight>();
+          }),
         ]);
-        state = 'connected';
         const [base, min, max] = [whole(listing.base), whole(listing.min), whole(listing.max)];
         if (base && min && max && min <= base && base <= max) theirRails = { base, min, max };
-      }
-    } catch (e) {
-      console.error('PriceLabs call failed:', e);
-      state = 'error';
+        state = !theirs.size ? 'not_listed' : marketRead ? 'connected' : 'partial';
+      } else state = 'not_listed';
     }
+  } catch (e) {
+    console.error('PriceLabs call failed:', e);
+    state = e instanceof PriceLabsError && (e.status === 401 || e.status === 403) ? 'refused' : 'error';
+  }
+
+  // What was read from PriceLabs earlier the same day is never lost to a later failure: it is carried over.
+  if (state === 'error' || state === 'partial') {
+    const earlier = await earlierToday(propertyId, today);
+    if (state === 'error') {
+      // PriceLabs' range as last read, whatever the day: a silent PriceLabs must not move Kozy's prices.
+      theirRails = earlier.rails;
+      if (earlier.theirs.size) { theirs = earlier.theirs; state = 'stale'; }
+    }
+    if (!market.size) market = earlier.market;
   }
 
   const saved = await savedRails(propertyId);
@@ -117,7 +138,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   });
 
   const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: shape.nights, nights };
-  await store(propertyId, shadow);
+  await store(propertyId, shadow, theirRails);
   return shadow;
 }
 
@@ -125,7 +146,7 @@ const COLUMNS = ['property_id', 'snapshot_date', 'stay_date', 'available', 'smoo
   'kozy_reasons', 'pricelabs_price', 'pricelabs_raw', 'pricelabs_min_stay', 'pricelabs_demand', 'market_p25', 'market_p50', 'market_p75', 'market_p90'];
 const CHUNK = 100;
 
-async function store(propertyId: number, s: Shadow) {
+async function store(propertyId: number, s: Shadow, theirRails: Rails | null) {
   const statements: { sql: string; args: any[] }[] = [
     { sql: 'DELETE FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ?', args: [propertyId, s.snapshot_date] },
   ];
@@ -137,6 +158,12 @@ async function store(propertyId: number, s: Shadow) {
         n.reasons.join(','), n.pricelabs, n.pricelabs_raw, n.pricelabs_min_stay, n.demand, n.market_p25, n.market_p50, n.market_p75, n.market_p90]),
     });
   }
+  if (theirRails) {
+    statements.push({
+      sql: 'INSERT OR REPLACE INTO pricelabs_rails (property_id, base_price, min_price, max_price) VALUES (?, ?, ?, ?)',
+      args: [propertyId, theirRails.base, theirRails.min, theirRails.max],
+    });
+  }
   statements.push({
     sql: `INSERT OR REPLACE INTO pricing_run (property_id, snapshot_date, rails_source, base_price, min_price, max_price, pricelabs, history_nights)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -146,6 +173,30 @@ async function store(propertyId: number, s: Shadow) {
 }
 
 const numberOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+/** The PriceLabs and market figures already stored for that day, and PriceLabs' lowest / usual / highest if they were used. */
+async function earlierToday(propertyId: number, day: string) {
+  const rows = (await db.execute({
+    sql: `SELECT stay_date, pricelabs_price, pricelabs_raw, pricelabs_min_stay, pricelabs_demand, market_p25, market_p50, market_p75, market_p90
+          FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ?`,
+    args: [propertyId, day],
+  })).rows as any[];
+  const theirs = new Map<string, PriceLabsNight>();
+  const market = new Map<string, MarketNight>();
+  for (const r of rows) {
+    if (r.pricelabs_price !== null || r.pricelabs_raw !== null) {
+      theirs.set(String(r.stay_date), { price: numberOrNull(r.pricelabs_price), raw: numberOrNull(r.pricelabs_raw),
+        min_stay: numberOrNull(r.pricelabs_min_stay), demand: r.pricelabs_demand ?? null });
+    }
+    if (r.market_p50 !== null) {
+      market.set(String(r.stay_date), { p25: numberOrNull(r.market_p25), p50: numberOrNull(r.market_p50),
+        p75: numberOrNull(r.market_p75), p90: numberOrNull(r.market_p90) });
+    }
+  }
+  const kept = (await db.execute({ sql: 'SELECT * FROM pricelabs_rails WHERE property_id = ?', args: [propertyId] })).rows[0] as any;
+  const rails: Rails | null = kept ? { base: Number(kept.base_price), min: Number(kept.min_price), max: Number(kept.max_price) } : null;
+  return { theirs, market, rails };
+}
 
 /** The snapshot already stored for that day, if any. */
 export async function loadShadow(propertyId: number, day: string): Promise<Shadow | null> {
@@ -170,12 +221,24 @@ export async function loadShadow(propertyId: number, day: string): Promise<Shado
   };
 }
 
-/** Forget the day's snapshot so that the next read computes it again (after a change of key or of guard rails). */
-export async function forgetShadow(propertyIds: number[], day: string) {
+/**
+ * The next read computes the day again. The stored nights stay until the new ones replace them in one step, so a
+ * failure in between loses nothing; `everything` also drops them (key removed, apartment changed).
+ */
+export async function forgetShadow(propertyIds: number[], day: string, everything = false) {
   for (const id of propertyIds) {
     await db.batch([
-      { sql: 'DELETE FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ?', args: [id, day] },
       { sql: 'DELETE FROM pricing_run WHERE property_id = ? AND snapshot_date = ?', args: [id, day] },
+      ...(everything ? [
+        { sql: 'DELETE FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ?', args: [id, day] },
+        { sql: 'DELETE FROM pricelabs_rails WHERE property_id = ?', args: [id] },
+      ] : []),
     ], 'write');
   }
+}
+
+/** A property that goes away takes its prices with it. */
+export async function dropPricing(propertyId: number) {
+  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails'].map((t) => (
+    { sql: `DELETE FROM ${t} WHERE property_id = ?`, args: [propertyId] })), 'write');
 }

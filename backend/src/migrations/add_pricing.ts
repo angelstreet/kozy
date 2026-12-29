@@ -50,6 +50,14 @@ export async function migratePricing() {
       PRIMARY KEY (property_id, snapshot_date)
     );
   `);
+  // PriceLabs' own lowest / usual / highest, as last read: kept so that a day when PriceLabs is silent prices the same way.
+  await db.execute(`CREATE TABLE IF NOT EXISTS pricelabs_rails (
+    property_id INTEGER PRIMARY KEY, base_price INTEGER NOT NULL, min_price INTEGER NOT NULL, max_price INTEGER NOT NULL)`);
   const cols = (await db.execute('PRAGMA table_info(user)')).rows.map((c: any) => c[1] || c.name);
-  if (!cols.includes('pricelabs_api_key_encrypted')) await db.execute('ALTER TABLE user ADD COLUMN pricelabs_api_key_encrypted TEXT');
+  if (!cols.includes('pricelabs_api_key_encrypted')) {
+    // Two first starts at once: the second finds the column already there.
+    await db.execute('ALTER TABLE user ADD COLUMN pricelabs_api_key_encrypted TEXT').catch((e) => {
+      if (!/duplicate column/i.test(String(e?.message))) throw e;
+    });
+  }
 }

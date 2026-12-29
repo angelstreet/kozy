@@ -20,7 +20,7 @@ const { parisClock } = await import('../cleaning/engine.js');
 
 type Call = { method: string; url: URL; body: any; key: string | null };
 let calls: Call[] = [];
-let priceLabs: 'ok' | 'refused' | 'unknown_listing' | 'no_market' = 'ok';
+let priceLabs: 'ok' | 'refused' | 'down' | 'empty' | 'unknown_listing' | 'no_market' = 'ok';
 let smoobuDown = false;
 const DAY = 86_400_000;
 const span = (from: string, to: string) => {
@@ -34,6 +34,7 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
   const call = { method: init.method || 'GET', url: new URL(String(url)), body: init.body ? JSON.parse(init.body) : null, key: headers.get('X-API-Key') };
   calls.push(call);
   if (call.url.hostname === 'api.pricelabs.co') {
+    if (priceLabs === 'down') return new Response('down', { status: 503 });
     if (priceLabs === 'refused' || call.key !== 'pl-key') return new Response('no', { status: 401 });
     if (call.url.pathname === '/v1/listings') {
       return Response.json({ listings: [
@@ -43,6 +44,7 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
     }
     if (call.url.pathname === '/v1/listing_prices') {
       const l = call.body.listings[0];
+      if (priceLabs === 'empty') return Response.json([{ id: l.id, pms: l.pms }]);
       return Response.json([{ id: l.id, pms: l.pms, data: span(l.dateFrom, l.dateTo).map((date) => (
         { date, price: 110, uncustomized_price: 130, min_stay: 2, demand_desc: 'Good Demand' })) }]);
     }
@@ -84,7 +86,7 @@ beforeEach(async () => {
   calls = [];
   priceLabs = 'ok';
   smoobuDown = false;
-  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run']) await db.execute(`DELETE FROM ${t}`);
+  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails']) await db.execute(`DELETE FROM ${t}`);
   const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
   for (const u of ['owner', 'other']) await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: [u, key] });
   await db.execute(`INSERT INTO property (id, name, user_id, smoobu_apartment_id) VALUES
@@ -147,21 +149,67 @@ test('with PriceLabs: its prices, the market of the same size and its guard rail
   assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.pricelabs, 'missing');
 });
 
-test('PriceLabs trouble never hides Kozy prices', async () => {
-  assert.equal((await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'wrong' })).body.error, 'key_refused');
+test('PriceLabs trouble never hides Kozy prices, and says what kind of trouble', async () => {
+  assert.deepEqual(await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'wrong' }), { status: 400, body: { error: 'key_refused' } });
   assert.equal((await req('owner', 'POST', '/api/settings/pricelabs-key', {})).body.error, 'key_required');
+  priceLabs = 'down';
+  assert.deepEqual(await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' }), { status: 502, body: { error: 'pricelabs_unreachable' } });
   assert.deepEqual((await req('owner', 'GET', '/api/settings/pricelabs-key-exists')).body, { exists: false });
+  priceLabs = 'ok';
   await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' });
 
-  priceLabs = 'unknown_listing';
-  let body = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
-  assert.deepEqual([body.pricelabs, body.rails_source, body.nights.length], ['not_listed', 'smoobu', 365]);
-  priceLabs = 'refused';
-  body = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
-  assert.deepEqual([body.pricelabs, body.nights.length], ['error', 365]);
+  const state = async (mode: typeof priceLabs, property = 1) => {
+    priceLabs = mode;
+    const body = (await req('owner', 'GET', `/api/properties/${property}/pricing?refresh=1`)).body;
+    return [body.pricelabs, body.rails_source, body.nights.length, body.nights[5].pricelabs, body.nights[5].market_p50];
+  };
+  assert.deepEqual(await state('unknown_listing'), ['not_listed', 'smoobu', 365, null, null]);
+  assert.deepEqual(await state('empty'), ['not_listed', 'pricelabs', 365, null, 90]);
+  assert.deepEqual(await state('refused'), ['refused', 'smoobu', 365, null, null]);
+  assert.deepEqual(await state('down'), ['error', 'pricelabs', 365, null, null]);
+  assert.deepEqual(await state('no_market'), ['partial', 'pricelabs', 365, 110, null]);
+
+  // An unreadable stored key is PriceLabs trouble too, not a broken page.
+  await db.execute("UPDATE user SET pricelabs_api_key_encrypted = 'garbage' WHERE id = 'owner'");
+  assert.equal((await state('ok', 4))[0], 'error');
+});
+
+test('what PriceLabs said earlier in the day survives a later failure', async () => {
+  await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' });
+  const good = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.equal(good.pricelabs, 'connected');
+
+  // PriceLabs goes silent: a refresh, and a change of range, keep its prices, the market and its range.
+  priceLabs = 'down';
+  let body = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
+  assert.deepEqual([body.pricelabs, body.rails_source, body.rails], ['stale', 'pricelabs', good.rails]);
+  assert.deepEqual(body.nights, good.nights);
   priceLabs = 'no_market';
   body = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
-  assert.deepEqual([body.pricelabs, body.nights[5].pricelabs, body.nights[5].market_p50], ['connected', 110, null]);
+  assert.deepEqual([body.pricelabs, body.nights[5].market_p50], ['partial', 90]);
+  priceLabs = 'down';
+  assert.deepEqual((await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 90, max: 110 })).body, { ok: true, recalculated: true });
+  body = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual([body.pricelabs, body.rails_source, body.nights[5].pricelabs, body.nights[5].market_p50], ['stale', 'saved', 110, 90]);
+
+  // Smoobu silent while the range changes: the range is saved, the day's prices stay as they were.
+  smoobuDown = true;
+  assert.deepEqual((await req('owner', 'DELETE', '/api/properties/1/pricing/settings')).body, { ok: true, recalculated: false });
+  assert.deepEqual((await req('owner', 'GET', '/api/properties/1/pricing')).body, body);
+  assert.equal(smoobuWrites().length + priceLabsWrites().length, 0);
+});
+
+test('a property that changes apartment or goes away takes its prices with it', async () => {
+  const fields = { name: 'Studio', address: '', checkout_time: '11:00', checkin_time: '15:00', cleaning_mins: 60, rate: 0, sunday_rate: 0, color: '' };
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 90, max: 110 });
+  assert.equal(await count('pricing_snapshot'), 365);
+  await req('owner', 'PUT', '/api/properties/1', { ...fields, smoobu_apartment_id: 77 });
+  assert.equal(await count('pricing_snapshot'), 365);
+  await req('owner', 'PUT', '/api/properties/1', { ...fields, smoobu_apartment_id: 80 });
+  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_run'), await count('pricing_settings')], [0, 0, 1]);
+  await req('owner', 'GET', '/api/properties/1/pricing');
+  await req('owner', 'DELETE', '/api/properties/1');
+  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_run'), await count('pricing_settings')], [0, 0, 0]);
 });
 
 test('the history shapes the price: a dear month stays dear', async () => {
@@ -211,21 +259,28 @@ test('Smoobu trouble is said plainly and stores nothing', async () => {
   assert.equal(await count('pricing_run'), 0);
 });
 
-test('the daily run needs the secret, stores every linked property once, and steps past a failure', async () => {
-  const run = (after = '', secret = 'cron-secret') => req('nobody', 'POST', `/api/pricing/run${after}`, undefined, { Authorization: `Bearer ${secret}` });
+test('the daily run needs the secret, stores one property per call, and comes back for an incomplete day', async () => {
+  const run = (query = '', secret = 'cron-secret') => req('nobody', 'POST', `/api/pricing/run${query}`, undefined, { Authorization: `Bearer ${secret}` });
   assert.equal((await run('', 'wrong')).status, 401);
+  assert.equal((await run('?property=1', '')).status, 401);
   assert.equal(calls.length, 0);
 
+  await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' });
   await db.execute("UPDATE user SET smoobu_api_key_encrypted = NULL WHERE id = 'other'");
-  const first = (await run()).body;
-  assert.deepEqual([first.date, first.built, first.failed, first.next], [today, [1], [{ property: 2, error: 'no_smoobu_key' }], 2]);
-  const second = (await run(`?after=${first.next}`)).body;
-  assert.deepEqual([second.built, second.failed, second.next], [[4], [], null]);
+  assert.deepEqual((await run()).body, { date: today, pending: [1, 2, 4] });
+  priceLabs = 'down';
+  assert.deepEqual((await run('?property=1')).body, { date: today, property: 1, stored: true, pricelabs: 'error' });
+  priceLabs = 'ok';
+  assert.deepEqual((await run('?property=2')).body, { date: today, property: 2, stored: false, error: 'no_smoobu_key' });
+  assert.deepEqual((await run('?property=4')).body, { date: today, property: 4, stored: true, pricelabs: 'not_listed' });
+  assert.deepEqual((await run('?property=3')).body, { date: today, property: 3, stored: false, error: 'not_pending' });
+
+  // Property 1 has no PriceLabs figures yet: it is asked again, and then left alone.
+  assert.deepEqual((await run()).body.pending, [1, 2]);
+  assert.equal((await run('?property=1')).body.pricelabs, 'connected');
+  assert.deepEqual((await run()).body.pending, [2]);
+  assert.equal((await run('?property=1')).body.error, 'not_pending');
   assert.equal(await count('pricing_run'), 2);
   assert.equal(await count('pricing_snapshot'), 730);
-
-  // Already stored today: a new run has only the failed one left to try.
-  const again = (await run()).body;
-  assert.deepEqual([again.built, again.failed.length, again.next], [[], 1, null]);
-  assert.equal(smoobuWrites().length, 0);
+  assert.equal(smoobuWrites().length + priceLabsWrites().length, 0);
 });

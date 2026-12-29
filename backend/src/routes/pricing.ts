@@ -3,8 +3,8 @@ import crypto from 'crypto';
 import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { encryptApiKey } from '../encryption.js';
-import { listings } from '../pricing/pricelabs.js';
-import { buildShadow, forgetShadow, loadShadow, ShadowError } from '../pricing/shadow.js';
+import { listings, PriceLabsError } from '../pricing/pricelabs.js';
+import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, ShadowError } from '../pricing/shadow.js';
 import { ownedProperty } from './calendar.js';
 
 // Kozy's own prices in shadow mode: read and compare only. No route here writes a price to Smoobu or PriceLabs.
@@ -51,22 +51,31 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
             max_price = excluded.max_price, updated_at = excluded.updated_at`,
     args: [Number(property.id), base as number, min as number, max as number],
   });
-  await forgetShadow([Number(property.id)], today());
-  return c.json({ ok: true });
+  return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
+
+/** New prices at once, replacing the day's in one step. False when Smoobu is silent: the day's prices stay as they were. */
+async function recalculate(userId: string, property: any): Promise<boolean> {
+  try {
+    await buildShadow(userId, property, today());
+    return true;
+  } catch (e) {
+    if (!(e instanceof ShadowError)) throw e;
+    return false;
+  }
+}
 
 // Back to the starting values (PriceLabs' when connected, else from the prices shown in Smoobu).
 app.delete('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
   await db.execute({ sql: 'DELETE FROM pricing_settings WHERE property_id = ?', args: [Number(property.id)] });
-  await forgetShadow([Number(property.id)], today());
-  return c.json({ ok: true });
+  return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
 
-async function forgetAll(userId: string) {
+async function forgetAll(userId: string, everything = false) {
   const rows = (await db.execute({ sql: 'SELECT id FROM property WHERE user_id = ?', args: [userId] })).rows as any[];
-  await forgetShadow(rows.map((r) => Number(r.id)), today());
+  await forgetShadow(rows.map((r) => Number(r.id)), today(), everything);
 }
 
 // The key itself never comes back: only whether one is saved.
@@ -81,8 +90,10 @@ app.post('/api/settings/pricelabs-key', async (c) => {
   if (!key || key.length > 200) return c.json({ error: 'key_required' }, 400);
   try {
     await listings(key);
-  } catch {
-    return c.json({ error: 'key_refused' }, 400);
+  } catch (e) {
+    // Only a refusal says the key is wrong; a time-out or a PriceLabs outage does not.
+    if (e instanceof PriceLabsError && (e.status === 401 || e.status === 403)) return c.json({ error: 'key_refused' }, 400);
+    return c.json({ error: 'pricelabs_unreachable' }, 502);
   }
   const encrypted = encryptApiKey(key);
   await db.execute({
@@ -96,7 +107,7 @@ app.post('/api/settings/pricelabs-key', async (c) => {
 
 app.delete('/api/settings/pricelabs-key', async (c) => {
   await db.execute({ sql: 'UPDATE user SET pricelabs_api_key_encrypted = NULL WHERE id = ?', args: [c.get('userId')] });
-  await forgetAll(c.get('userId'));
+  await forgetAll(c.get('userId'), true);
   return c.json({ ok: true });
 });
 
@@ -107,36 +118,31 @@ function hasCronSecret(provided: string | undefined): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Properties computed per call, to stay inside one serverless request. The scheduler calls again from `next`. */
-const PER_RUN = 2;
-
-// Daily scheduler (auth skipped in index.ts, secret checked here): stores the day's snapshot of every linked property.
-// `after` is the last property id of the previous call, so one that fails is not tried again and blocks nobody.
+// Daily scheduler (auth skipped in index.ts, secret checked here). One property per call, so that a slow one cannot
+// take the others down with it: without `property` the answer lists the properties still to store today (none stored
+// yet, or PriceLabs incomplete), with `property` that one is stored.
 app.post('/api/pricing/run', async (c) => {
   if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
   const day = today();
-  const after = Number(c.req.query('after')) || 0;
   const pending = (await db.execute({
     sql: `SELECT p.id, p.user_id, p.smoobu_apartment_id FROM property p
-          WHERE p.id > ? AND p.smoobu_apartment_id IS NOT NULL AND p.user_id IS NOT NULL AND COALESCE(p.enabled, 1) = 1
-            AND NOT EXISTS (SELECT 1 FROM pricing_run r WHERE r.property_id = p.id AND r.snapshot_date = ?)
+          LEFT JOIN pricing_run r ON r.property_id = p.id AND r.snapshot_date = ?
+          WHERE p.smoobu_apartment_id IS NOT NULL AND p.user_id IS NOT NULL AND COALESCE(p.enabled, 1) = 1
+            AND (r.property_id IS NULL OR r.pricelabs IN (${RETRY_STATES.map(() => '?').join(', ')}))
           ORDER BY p.id`,
-    args: [after, day],
+    args: [day, ...RETRY_STATES],
   })).rows as any[];
-  const batch = pending.slice(0, PER_RUN);
-  const built: number[] = [];
-  const failed: { property: number; error: string }[] = [];
-  for (const p of batch) {
-    try {
-      await buildShadow(String(p.user_id), { id: Number(p.id), smoobu_apartment_id: Number(p.smoobu_apartment_id) }, day);
-      built.push(Number(p.id));
-    } catch (e) {
-      failed.push({ property: Number(p.id), error: e instanceof ShadowError ? e.code : 'failed' });
-      if (!(e instanceof ShadowError)) console.error('Pricing run failed:', e);
-    }
+  const wanted = c.req.query('property');
+  if (wanted === undefined) return c.json({ date: day, pending: pending.map((p) => Number(p.id)) });
+  const p = pending.find((x) => String(x.id) === wanted);
+  if (!p) return c.json({ date: day, property: Number(wanted), stored: false, error: 'not_pending' });
+  try {
+    const shadow = await buildShadow(String(p.user_id), { id: Number(p.id), smoobu_apartment_id: Number(p.smoobu_apartment_id) }, day);
+    return c.json({ date: day, property: Number(p.id), stored: true, pricelabs: shadow.pricelabs });
+  } catch (e) {
+    if (!(e instanceof ShadowError)) console.error('Pricing run failed:', e);
+    return c.json({ date: day, property: Number(p.id), stored: false, error: e instanceof ShadowError ? e.code : 'failed' });
   }
-  const next = pending.length > batch.length ? Number(batch[batch.length - 1].id) : null;
-  return c.json({ date: day, built, failed, next });
 });
 
 export default app;

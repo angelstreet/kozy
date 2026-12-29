@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gap, monthsOf, railsErrors, summarise, type PricingNight } from './pricingView';
+import { gap, monthsOf, railsErrors, showsPriceLabs, summarise, type PricingNight } from './pricingView';
 
 const night = (date: string, over: Partial<PricingNight> = {}): PricingNight => ({
   date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [],
@@ -18,6 +18,11 @@ test('the summary counts free nights only, inside the window', () => {
   assert.deepEqual(summarise(nights, 3), { nights: 2, now: 100, kozy: 111, pricelabs: 90, market: 80, ceiling: 1 });
   assert.deepEqual(summarise([], 90), { nights: 0, now: null, kozy: null, pricelabs: null, market: null, ceiling: 0 });
   assert.deepEqual(monthsOf(nights), ['2027-01', '2027-02']);
+});
+
+test('PriceLabs columns show whenever there are figures, fresh or from earlier today', () => {
+  assert.deepEqual((['connected', 'partial', 'stale', 'missing', 'not_listed', 'refused', 'error'] as const).map(showsPriceLabs),
+    [true, true, true, false, false, false, false]);
 });
 
 test('the gap is signed, and empty when there is nothing to say', () => {

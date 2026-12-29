@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CircleDot, EyeOff, Loader2, Lock, RefreshCw, X } from 'lucide-react';
+import { Check, CircleDot, Clock, EyeOff, Loader2, Lock, RefreshCw, X } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import FormField from '@/components/FormField';
-import { gap, monthsOf, railsErrors, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
+import { gap, monthsOf, railsErrors, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
 
 // Kozy's own prices next to the price shown today, PriceLabs' and the market. Test mode: this page sends nothing.
 
@@ -22,7 +22,11 @@ const ERRORS: Record<string, [string, string]> = {
   no_prices: ['Smoobu shows no price for this home yet.', 'Smoobu n’affiche pas encore de prix pour ce logement.'],
   smoobu_refused: ['Smoobu refused the request. Try again in a minute.', 'Smoobu a refusé la demande. Réessayez dans une minute.'],
   smoobu_unreachable: ['Smoobu did not answer. Try again in a minute.', 'Smoobu ne répond pas. Réessayez dans une minute.'],
+  not_found: ['This home is not yours to price.', 'Ce logement n’est pas à votre nom.'],
+  not_in_smoobu: ['This home is not linked to Smoobu.', 'Ce logement n’est pas relié à Smoobu.'],
+  failed: ['Kozy could not read the prices. Try again in a minute.', 'Kozy n’a pas pu lire les prix. Réessayez dans une minute.'],
   key_refused: ['PriceLabs refused this key.', 'PriceLabs a refusé cette clé.'],
+  pricelabs_unreachable: ['PriceLabs did not answer. Try again in a minute.', 'PriceLabs ne répond pas. Réessayez dans une minute.'],
   key_required: ['Enter the key.', 'Saisissez la clé.'],
 };
 
@@ -40,33 +44,47 @@ export default function Pricing() {
   const [loading, setLoading] = useState(false);
   const [month, setMonth] = useState('');
   const [rails, setRails] = useState({ base: '', min: '', max: '' });
-  const [railsState, setRailsState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [railsState, setRailsState] = useState<'idle' | 'saving' | 'saved' | 'later' | 'failed'>('idle');
   const [key, setKey] = useState('');
   const [keyState, setKeyState] = useState<'idle' | 'saving' | string>('idle');
 
   useEffect(() => { if (propertyId === null && linked.length) setPropertyId(linked[0].id); }, [linked, propertyId]);
 
+  // Only the latest request may touch the screen: a slow answer for the home shown before is dropped.
+  const request = useRef(0);
+  const shown = useRef<number | null>(null);
   const load = useCallback(async (id: number, refresh = false) => {
+    const mine = ++request.current;
     setLoading(true);
     setError('');
     try {
       const res = await apiFetch(`/properties/${id}/pricing${refresh ? '?refresh=1' : ''}`);
-      const body = await res.json();
-      if (!res.ok) { setData(null); setError(body?.error || 'smoobu_unreachable'); return; }
+      const body = await res.json().catch(() => null);
+      if (mine !== request.current) return;
+      if (!res.ok || !body?.nights) { setData(null); setError(res.ok ? 'failed' : body?.error || 'failed'); return; }
       setData(body);
       setRails({ base: String(body.rails.base), min: String(body.rails.min), max: String(body.rails.max) });
       // Open on the first month that still has a night to sell.
       const firstFree = body.nights.find((n: PricingData['nights'][number]) => n.available)?.date.slice(0, 7);
       setMonth((m) => (monthsOf(body.nights).includes(m) ? m : firstFree || monthsOf(body.nights)[0] || ''));
     } catch {
+      if (mine !== request.current) return;
       setData(null);
-      setError('smoobu_unreachable');
+      setError('failed');
     } finally {
-      setLoading(false);
+      if (mine === request.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { if (propertyId !== null) { setRailsState('idle'); load(propertyId); } }, [propertyId, load]);
+  // Another home: its figures and its price range, never the previous home's while it loads.
+  useEffect(() => {
+    shown.current = propertyId;
+    if (propertyId === null) return;
+    setData(null);
+    setRails({ base: '', min: '', max: '' });
+    setRailsState('idle');
+    load(propertyId);
+  }, [propertyId, load]);
 
   const wrongRails = railsErrors(rails);
   const railsChanged = Boolean(data) && (Number(rails.base) !== data!.rails.base || Number(rails.min) !== data!.rails.min || Number(rails.max) !== data!.rails.max);
@@ -78,9 +96,12 @@ export default function Pricing() {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ base: Number(rails.base), min: Number(rails.min), max: Number(rails.max) }),
     }).catch(() => null);
+    if (shown.current !== propertyId) return;
     if (!res?.ok) { setRailsState('failed'); return; }
+    const recalculated = (await res.json().catch(() => null))?.recalculated !== false;
+    if (shown.current !== propertyId) return;
     await load(propertyId);
-    setRailsState('saved');
+    if (shown.current === propertyId) setRailsState(recalculated ? 'saved' : 'later');
   };
 
   const saveKey = async () => {
@@ -88,10 +109,17 @@ export default function Pricing() {
     const res = await apiFetch('/settings/pricelabs-key', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }),
     }).catch(() => null);
-    if (!res?.ok) { setKeyState((await res?.json().catch(() => null))?.error || 'key_refused'); return; }
+    if (!res?.ok) { setKeyState((await res?.json().catch(() => null))?.error || 'pricelabs_unreachable'); return; }
     setKey('');
     setKeyState('idle');
-    if (propertyId !== null) await load(propertyId);
+    if (shown.current !== null) await load(shown.current);
+  };
+
+  const removeKey = async () => {
+    setKeyState('saving');
+    const res = await apiFetch('/settings/pricelabs-key', { method: 'DELETE' }).catch(() => null);
+    setKeyState(res?.ok ? 'idle' : 'pricelabs_unreachable');
+    if (res?.ok && shown.current !== null) await load(shown.current);
   };
 
   if (loadingProperties) return <div className="p-4 text-center text-muted" role="status">{tr('Loading…', 'Chargement…')}</div>;
@@ -112,16 +140,19 @@ export default function Pricing() {
   const rows = data ? data.nights.filter((n) => n.date.startsWith(month)) : [];
   const monthLabel = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString(locale, { month: 'short', year: '2-digit' });
   const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(locale, { weekday: 'short', day: 'numeric' });
-  const hasPriceLabs = data?.pricelabs === 'connected';
+  const hasPriceLabs = Boolean(data) && showsPriceLabs(data!.pricelabs);
   const railsFrom = data && {
     saved: tr('Your values', 'Vos valeurs'), pricelabs: tr('Taken from PriceLabs', 'Reprises de PriceLabs'),
     smoobu: tr('Taken from today’s prices', 'Tirées des prix du jour'),
   }[data.rails_source];
   const priceLabsNote = data && {
-    connected: '', missing: '',
-    not_listed: tr('PriceLabs does not know this home.', 'PriceLabs ne connaît pas ce logement.'),
+    connected: '', partial: '', missing: '',
+    stale: tr('PriceLabs is not answering: its prices are from earlier today.', 'PriceLabs ne répond pas : ses prix datent de plus tôt aujourd’hui.'),
+    not_listed: tr('PriceLabs has no prices for this home.', 'PriceLabs n’a pas de prix pour ce logement.'),
+    refused: tr('PriceLabs refuses the saved key. Enter a new one.', 'PriceLabs refuse la clé enregistrée. Saisissez-en une nouvelle.'),
     error: tr('PriceLabs did not answer today.', 'PriceLabs n’a pas répondu aujourd’hui.'),
   }[data.pricelabs];
+  const keyError = keyState !== 'idle' && keyState !== 'saving';
   const kpis: Array<[string, number | null, string]> = summary ? [
     [tr('Today’s price', 'Prix du jour'), summary.now, ''],
     ['Kozy', summary.kozy, gap(summary.kozy, summary.now)],
@@ -152,7 +183,7 @@ export default function Pricing() {
       {error && (
         <div className="bg-danger-tint text-danger rounded-xl p-4 flex items-center gap-3" role="alert">
           <X size={18} className="flex-none" aria-hidden />
-          <p className="flex-1 text-sm">{(ERRORS[error] || ERRORS.smoobu_unreachable)[fr ? 1 : 0]}</p>
+          <p className="flex-1 text-sm">{(ERRORS[error] || ERRORS.failed)[fr ? 1 : 0]}</p>
           {error === 'no_smoobu_key'
             ? <Link to="/more" className="btn-secondary">{tr('Open More', 'Ouvrir Plus')}</Link>
             : <button type="button" className="btn-secondary" onClick={() => propertyId !== null && load(propertyId)}>{tr('Try again', 'Réessayer')}</button>}
@@ -212,6 +243,7 @@ export default function Pricing() {
                   {wrongRails.length > 0 ? tr('Whole prices, lowest ≤ usual ≤ highest.', 'Prix entiers, plus bas ≤ habituel ≤ plus haut.')
                     : railsState === 'failed' ? tr('Not saved. Try again.', 'Non enregistré. Réessayez.')
                     : railsState === 'saved' ? tr('Saved. Kozy prices updated.', 'Enregistré. Prix Kozy mis à jour.')
+                    : railsState === 'later' ? tr('Saved. Smoobu is not answering: prices update later.', 'Enregistré. Smoobu ne répond pas : les prix suivront.')
                     : tr('Used for Kozy’s prices only.', 'Sert aux prix Kozy seulement.')}
                 </p>
               </div>
@@ -283,24 +315,31 @@ export default function Pricing() {
             </p>
           </section>
 
+          {priceLabsNote && hasPriceLabs && (
+            <p className="text-[13px] text-muted flex items-center gap-2"><Clock size={14} className="flex-none" aria-hidden />{priceLabsNote}</p>
+          )}
+
           {!hasPriceLabs && (
             <section className="space-y-2">
               <h2 className="section-title">PriceLabs</h2>
-              {data.pricelabs === 'missing' ? (
-                <form className="card p-4 lg:p-5 space-y-3" onSubmit={(e) => { e.preventDefault(); saveKey(); }}>
-                  <FormField label={tr('PriceLabs API key', 'Clé API PriceLabs')} type="password" autoComplete="off" value={key} onValue={(v) => { setKey(v); setKeyState('idle'); }}
-                    hint={keyState !== 'idle' && keyState !== 'saving' ? (ERRORS[keyState] || ERRORS.key_refused)[fr ? 1 : 0]
-                      : tr('Read only: adds PriceLabs’ prices and the market to compare.', 'Lecture seule : ajoute les prix PriceLabs et le marché pour comparer.')}
-                    aria-invalid={(keyState !== 'idle' && keyState !== 'saving') || undefined}>
-                    <button type="submit" className="btn-secondary flex-none" disabled={!key.trim() || keyState === 'saving'}>
-                      {keyState === 'saving' && <Loader2 size={18} className="animate-spin" aria-hidden />}
-                      {tr('Connect', 'Relier')}
-                    </button>
-                  </FormField>
-                </form>
-              ) : (
-                <p className="card p-4 text-sm text-muted">{priceLabsNote}</p>
-              )}
+              <form className="card p-4 lg:p-5 space-y-3" onSubmit={(e) => { e.preventDefault(); saveKey(); }}>
+                {priceLabsNote && <p className="text-sm flex items-center gap-2"><X size={16} className="flex-none text-danger" aria-hidden />{priceLabsNote}</p>}
+                <FormField label={tr('PriceLabs API key', 'Clé API PriceLabs')} type="password" autoComplete="off" value={key} onValue={(v) => { setKey(v); setKeyState('idle'); }}
+                  placeholder={data.pricelabs === 'missing' ? undefined : tr('Saved. Type to replace', 'Enregistrée. Saisir pour remplacer')}
+                  hint={keyError ? (ERRORS[keyState] || ERRORS.pricelabs_unreachable)[fr ? 1 : 0]
+                    : tr('Read only: adds PriceLabs’ prices and the market to compare.', 'Lecture seule : ajoute les prix PriceLabs et le marché pour comparer.')}
+                  aria-invalid={keyError || undefined}>
+                  <button type="submit" className="btn-secondary flex-none" disabled={!key.trim() || keyState === 'saving'}>
+                    {keyState === 'saving' && <Loader2 size={18} className="animate-spin" aria-hidden />}
+                    {tr('Connect', 'Relier')}
+                  </button>
+                </FormField>
+                {data.pricelabs !== 'missing' && (
+                  <button type="button" className="text-sm font-semibold text-danger min-h-[44px]" disabled={keyState === 'saving'} onClick={removeKey}>
+                    {tr('Remove the key', 'Retirer la clé')}
+                  </button>
+                )}
+              </form>
             </section>
           )}
         </>

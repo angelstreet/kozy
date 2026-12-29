@@ -2,7 +2,7 @@
 // A Smoobu apartment is the PriceLabs listing with the same id and pms "smoobu".
 
 const BASE = 'https://api.pricelabs.co';
-const TIMEOUT_MS = 25_000;
+const TIMEOUT_MS = 12_000;
 const PMS = 'smoobu';
 
 export interface PriceLabsListing { id: string; pms: string; no_of_bedrooms?: number | null; min?: number | null; base?: number | null; max?: number | null }
