@@ -37,6 +37,8 @@ test('a cleaning with required photos missing is not finished without a reason',
     assert.match(out.error, /required photo/);
     assert.equal(out.missingPhotos.length, 5);
   }
+  // The older status route follows the same rule.
+  assert.equal((await call('PATCH', '/api/tasks/1', { status: 'done' })).status, 400);
   assert.equal((await status(1)).status, 'pending');
 
   assert.equal((await call('POST', '/api/visit/tasks/1/finish', { note: ' Camera broken ' })).status, 200);

@@ -73,7 +73,7 @@ export function AuthImage({ id, alt, className }: { id: number; alt: string; cla
 
 /** Camera button: opens the phone camera, resizes, uploads, returns the photo id. */
 export function PhotoButton({ propertyId, taskId, onUploaded, label, className }: {
-  propertyId: number; taskId: number | null; onUploaded: (id: number) => void; label: string; className?: string;
+  propertyId: number; taskId: number | null; onUploaded: (id: number) => void | Promise<void>; label: string; className?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -81,7 +81,7 @@ export function PhotoButton({ propertyId, taskId, onUploaded, label, className }
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true); setError('');
-    try { onUploaded(await uploadPhoto(f, propertyId, taskId)); } catch (e: any) { setError(e.message); }
+    try { await onUploaded(await uploadPhoto(f, propertyId, taskId)); } catch (e: any) { setError(e.message); }
     setBusy(false);
     if (input.current) input.current.value = '';
   };

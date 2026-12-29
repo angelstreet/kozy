@@ -26,21 +26,27 @@ export default function Task() {
     const res = await apiFetch(`/visit/tasks/${id}/steps/${s.id}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done, photoId }),
     });
-    if (res.ok) setD(await res.json());
+    if (!res.ok) throw new Error(fr ? 'Non enregistré. Réessayez.' : 'Not saved. Try again.');
+    setD(await res.json());
   };
 
   const finish = async () => {
     setFinishing(true);
     setFinishError('');
-    const res = await apiFetch(`/visit/tasks/${id}/finish`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: note || undefined }),
-    });
-    if (res.ok) setD(await res.json());
-    else {
-      setFinishError(fr ? 'Impossible de terminer : vérifiez les photos obligatoires, puis réessayez.' : 'Could not finish: check the required photos, then try again.');
-      // The checklist may have changed since this page was opened.
-      const fresh = await apiFetch(`/visit/tasks/${id}`);
-      if (fresh.ok) setD(await fresh.json());
+    try {
+      const res = await apiFetch(`/visit/tasks/${id}/finish`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: note || undefined }),
+      });
+      if (res.ok) setD(await res.json());
+      else {
+        setFinishError(fr ? 'Impossible de terminer : vérifiez les photos obligatoires, puis réessayez.' : 'Could not finish: check the required photos, then try again.');
+        // The checklist may have changed since this page was opened.
+        const fresh = await apiFetch(`/visit/tasks/${id}`);
+        if (fresh.ok) setD(await fresh.json());
+      }
+    } catch {
+      // No network: keep the page and the note, so that the cleaner can try again.
+      setFinishError(fr ? 'Pas de connexion. Réessayez.' : 'No connection. Try again.');
     }
     setFinishing(false);
   };
@@ -101,7 +107,7 @@ export default function Task() {
             {room.steps.map(s => (
               <div key={s.id} className="border-b border-line last:border-0">
                 <div className="min-h-[52px] px-4 flex items-center gap-3">
-                  <input type="checkbox" checked={s.done} disabled={done} onChange={e => save(s, e.target.checked)}
+                  <input type="checkbox" checked={s.done} disabled={done} onChange={e => { save(s, e.target.checked).catch(() => {}); }}
                     aria-label={tx(s.label)} className="w-5 h-5 accent-[rgb(var(--accent))] shrink-0" />
                   <span className={`flex-1 text-sm ${s.done ? 'text-muted' : ''}`}>{tx(s.label)}</span>
                   {s.needsPhoto && (

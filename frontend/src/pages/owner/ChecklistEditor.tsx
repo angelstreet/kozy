@@ -55,19 +55,19 @@ export default function ChecklistEditor() {
     await call(`/checklist/${pid}/steps`, 'POST', { room, label });
     load();
   };
+  // Typing the name shown for an existing room means that room.
+  const storedRoom = (name: string) => rooms.find(r => tx(r.room) === name.trim())?.room ?? name.trim();
   const addRoom = async () => {
     if (!newRoom.trim()) return;
     const label = prompt(fr ? `Première étape dans ${newRoom}` : `First step in ${newRoom}`);
     if (!label?.trim()) return;
-    // Typing the name shown for an existing room adds to that room.
-    const room = rooms.find(r => tx(r.room) === newRoom.trim())?.room ?? newRoom.trim();
-    await call(`/checklist/${pid}/steps`, 'POST', { room, label });
+    await call(`/checklist/${pid}/steps`, 'POST', { room: storedRoom(newRoom), label });
     setNewRoom('');
     load();
   };
   const renameRoom = async (from: string, to: string) => {
     if (!to.trim() || to === tx(from)) return;
-    await call(`/checklist/${pid}/rooms`, 'PUT', { from, to });
+    await call(`/checklist/${pid}/rooms`, 'PUT', { from, to: storedRoom(to) });
     load();
   };
   /** Move a step up/down inside its room, or a whole room up/down. */
