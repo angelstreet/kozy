@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { loadCredentials } from '../messaging/access.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
+import { arrivingOn } from '../smoobu-sync.js';
 
 const app = new Hono<{ Variables: { userId: string } }>();
 
@@ -67,7 +68,7 @@ export const VALID: Record<Field, (v: unknown) => boolean> = {
 
 /** Finds the reservation id behind an Airbnb or Booking.com reference. Null unless exactly one matches. */
 async function findSmoobuId(creds: SmoobuCredentials, booking: any): Promise<number | null> {
-  const query = new URLSearchParams({ arrivalFrom: booking.checkin_date, arrivalTo: booking.checkin_date, pageSize: '100' });
+  const query = new URLSearchParams(arrivingOn(String(booking.checkin_date).slice(0, 10)));
   if (booking.smoobu_apartment_id) query.set('apartmentId', String(booking.smoobu_apartment_id));
   const res = await smoobuFetch(creds, `/api/reservations?${query}`);
   if (!res.ok) throw new Error(`Smoobu reservations: ${res.status}`);
