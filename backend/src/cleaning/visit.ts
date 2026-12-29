@@ -145,6 +145,17 @@ export async function createReport(r: { propertyId: number; taskId: number | nul
   return Number(res.lastInsertRowid);
 }
 
+/** Photo steps of a cleaning that have no photo yet: it can only be finished with them missing if a reason is written. */
+export async function missingPhotos(taskId: number): Promise<{ id: number; room: string; label: string }[]> {
+  const d = await taskDetail(taskId);
+  return d.rooms.flatMap((r) => r.steps.filter((s) => s.needsPhoto && !s.photoId).map((s) => ({ id: s.id, room: r.room, label: s.label })));
+}
+
+/** A photo can prove a step only if it was taken during this cleaning. */
+export async function isTaskPhoto(photoId: number, taskId: number): Promise<boolean> {
+  return (await db.execute({ sql: 'SELECT 1 FROM cleaning_photo WHERE id = ? AND task_id = ?', args: [photoId, taskId] })).rows.length > 0;
+}
+
 export async function finishTask(taskId: number, note: string | null) {
   const now = new Date();
   await db.execute({

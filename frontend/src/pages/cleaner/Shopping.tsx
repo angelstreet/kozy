@@ -1,5 +1,6 @@
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
+import { defaultText } from '@/i18n/checklistDefaults';
 import { Loader2, ShoppingCart } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -51,8 +52,8 @@ export default function Shopping() {
         <section className="card overflow-hidden">
           {p.items.map(i => (
             <div key={i.item} className="min-h-[56px] pl-4 pr-3 py-1.5 flex items-center gap-2.5 border-b border-line last:border-0">
-              <span className="flex-1 text-sm">{i.item}</span>
-              <div className="flex gap-1" role="group" aria-label={`${fr ? 'Niveau' : 'Level'} ${i.item}`}>
+              <span className="flex-1 text-sm">{defaultText(i.item, lang)}</span>
+              <div className="flex gap-1" role="group" aria-label={`${fr ? 'Niveau' : 'Level'} ${defaultText(i.item, lang)}`}>
                 {LEVELS.map(l => (
                   <button key={l.id} aria-pressed={i.level === l.id} onClick={() => set(p.id, i.item, l.id)}
                     className={`min-w-[52px] min-h-[36px] rounded-lg border text-xs font-semibold ${i.level === l.id ? l.on : 'bg-surface text-muted border-line'}`}>

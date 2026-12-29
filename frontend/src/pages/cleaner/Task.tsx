@@ -1,6 +1,7 @@
 import { apiFetch } from '@/api';
 import { AuthImage, PhotoButton, fmtClock, fmtDate, fmtTime, reportLabel, type Step, type VisitDetail } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
+import { defaultText } from '@/i18n/checklistDefaults';
 import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -15,6 +16,7 @@ export default function Task() {
   const [openStep, setOpenStep] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState('');
 
   useEffect(() => {
     apiFetch(`/visit/tasks/${id}`).then(r => (r.ok ? r.json() : Promise.reject())).then(setD).catch(() => setError('load'));
@@ -29,10 +31,17 @@ export default function Task() {
 
   const finish = async () => {
     setFinishing(true);
+    setFinishError('');
     const res = await apiFetch(`/visit/tasks/${id}/finish`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: note || undefined }),
     });
     if (res.ok) setD(await res.json());
+    else {
+      setFinishError(fr ? 'Impossible de terminer : vérifiez les photos obligatoires, puis réessayez.' : 'Could not finish: check the required photos, then try again.');
+      // The checklist may have changed since this page was opened.
+      const fresh = await apiFetch(`/visit/tasks/${id}`);
+      if (fresh.ok) setD(await fresh.json());
+    }
     setFinishing(false);
   };
 
@@ -43,7 +52,15 @@ export default function Task() {
   const done = t.status === 'done';
   const sameDay = t.nextArrival === t.date;
   const pct = d.progress.total ? Math.round((d.progress.done / d.progress.total) * 100) : 0;
-  const missingPhotos = d.progress.photosNeeded - d.progress.photos;
+  const tx = (text: string) => defaultText(text, lang);
+  const left = d.rooms.flatMap(r => r.steps.filter(s => !s.done || (s.needsPhoto && !s.photoId)).map(s => ({ ...s, room: r.room })));
+  const unticked = left.filter(s => !s.done);
+  const noPhoto = left.filter(s => s.needsPhoto && !s.photoId);
+  const reasonNeeded = noPhoto.length > 0;
+  const blocked = reasonNeeded && !note.trim();
+  const list = (steps: typeof left) => (
+    <ul className="list-disc pl-5 text-sm">{steps.map(s => <li key={s.id}>{tx(s.room)} · {tx(s.label)}</li>)}</ul>
+  );
 
   return (
     <div className="max-w-[640px] mx-auto pb-8">
@@ -56,7 +73,7 @@ export default function Task() {
               {fmtDate(t.date, fr)} · {t.nextArrival
                 ? `${fr ? 'avant' : 'before'} ${sameDay ? '' : `${fmtDate(t.nextArrival, fr)} `}${fmtTime(t.nextCheckIn || '16:00', fr)}`
                 : (fr ? 'pas d’arrivée prévue' : 'no arrival planned')}
-              {t.nextGuests ? ` · ${t.nextGuests} ${fr ? 'pers.' : 'guests'}` : ''}
+              {t.nextGuests ? ` · ${t.nextGuests} ${fr ? 'pers.' : t.nextGuests === 1 ? 'guest' : 'guests'}` : ''}
             </p>
           </div>
           <Link to={`/c/report?property=${t.propertyId}&task=${t.id}`} className="icon-btn text-warn" aria-label={fr ? 'Signaler un problème' : 'Report a problem'} title={fr ? 'Signaler' : 'Report'}>
@@ -66,7 +83,7 @@ export default function Task() {
         <div className="px-4 pb-3 space-y-1.5">
           <div className="flex justify-between text-[13px]">
             <span className="font-semibold">{d.progress.done} / {d.progress.total} {fr ? 'étapes' : 'steps'}</span>
-            <span className="text-muted">{d.progress.photos} / {d.progress.photosNeeded} photos</span>
+            <span className="text-muted">{d.progress.photos} / {d.progress.photosNeeded} {fr ? 'photos obligatoires' : 'required photos'}</span>
           </div>
           <div className="h-2 rounded bg-line overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
@@ -78,19 +95,19 @@ export default function Task() {
         {d.rooms.map(room => (
           <section key={room.room} className="card overflow-hidden">
             <div className="px-4 py-3 flex items-center justify-between border-b border-line">
-              <h2 className="section-title">{room.room}</h2>
+              <h2 className="section-title">{tx(room.room)}</h2>
               <span className="text-xs text-muted tabular-nums">{room.steps.filter(s => s.done).length} / {room.steps.length}</span>
             </div>
             {room.steps.map(s => (
               <div key={s.id} className="border-b border-line last:border-0">
                 <div className="min-h-[52px] px-4 flex items-center gap-3">
                   <input type="checkbox" checked={s.done} disabled={done} onChange={e => save(s, e.target.checked)}
-                    aria-label={s.label} className="w-5 h-5 accent-[rgb(var(--accent))] shrink-0" />
-                  <span className={`flex-1 text-sm ${s.done ? 'text-muted' : ''}`}>{s.label}</span>
+                    aria-label={tx(s.label)} className="w-5 h-5 accent-[rgb(var(--accent))] shrink-0" />
+                  <span className={`flex-1 text-sm ${s.done ? 'text-muted' : ''}`}>{tx(s.label)}</span>
                   {s.needsPhoto && (
                     <button type="button" onClick={() => setOpenStep(openStep === s.id ? null : s.id)} aria-expanded={openStep === s.id}
                       className={`pill ${s.photoId ? 'bg-tint text-accent' : 'bg-warn-tint text-warn'}`}>
-                      <Camera size={13} aria-hidden />{s.photoId ? (fr ? 'Photo prise' : 'Photo taken') : 'Photo'}
+                      <Camera size={13} aria-hidden />{s.photoId ? (fr ? 'Photo prise' : 'Photo taken') : (fr ? 'Photo obligatoire' : 'Photo required')}
                     </button>
                   )}
                 </div>
@@ -140,19 +157,33 @@ export default function Task() {
         ) : (
           <section className="card p-4 space-y-3">
             <h2 className="section-title">{fr ? 'Terminer' : 'Finish'}</h2>
-            {(d.progress.done < d.progress.total || missingPhotos > 0) && (
-              <p className="text-sm text-warn">
-                {fr
-                  ? `Il reste ${d.progress.total - d.progress.done} étape(s)${missingPhotos > 0 ? ` et ${missingPhotos} photo(s)` : ''}.`
-                  : `${d.progress.total - d.progress.done} step(s)${missingPhotos > 0 ? ` and ${missingPhotos} photo(s)` : ''} left.`}
-              </p>
+            {unticked.length > 0 && (
+              <div className="space-y-1 text-warn">
+                <p className="text-sm font-semibold">{fr ? `Étapes non cochées (${unticked.length})` : `Steps not ticked (${unticked.length})`}</p>
+                {list(unticked)}
+              </div>
+            )}
+            {reasonNeeded && (
+              <div className="space-y-1 text-warn">
+                <p className="text-sm font-semibold">{fr ? `Photos obligatoires manquantes (${noPhoto.length})` : `Required photos missing (${noPhoto.length})`}</p>
+                {list(noPhoto)}
+              </div>
             )}
             <div className="space-y-1.5">
-              <label htmlFor="note" className="text-sm font-semibold">{fr ? 'Un mot pour le propriétaire' : 'A note for the owner'} <span className="font-normal text-muted">{fr ? '(facultatif)' : '(optional)'}</span></label>
-              <textarea id="note" rows={2} value={note} onChange={e => setNote(e.target.value)}
+              <label htmlFor="note" className="text-sm font-semibold">
+                {reasonNeeded ? (fr ? 'Pourquoi ces photos manquent-elles ?' : 'Why are these photos missing?') : (fr ? 'Un mot pour le propriétaire' : 'A note for the owner')}{' '}
+                <span className="font-normal text-muted">{reasonNeeded ? (fr ? '(obligatoire sans les photos)' : '(required without the photos)') : (fr ? '(facultatif)' : '(optional)')}</span>
+              </label>
+              <textarea id="note" rows={2} value={note} onChange={e => setNote(e.target.value)} required={reasonNeeded}
                 className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[15px] resize-none focus:outline-none focus:ring-2 focus:ring-accent" />
             </div>
-            <button onClick={finish} disabled={finishing} className="btn-primary w-full min-h-[48px]">
+            {blocked && (
+              <p id="finish-blocked" className="text-sm text-muted">{fr
+                ? 'Ajoutez les photos manquantes, ou écrivez pourquoi ci-dessus, pour terminer.'
+                : 'Add the missing photos, or write why above, to finish.'}</p>
+            )}
+            {finishError && <p className="text-sm text-danger" role="alert">{finishError}</p>}
+            <button onClick={finish} disabled={finishing || blocked} aria-describedby={blocked ? 'finish-blocked' : undefined} className="btn-primary w-full min-h-[48px]">
               {finishing && <Loader2 size={18} className="animate-spin" />}{fr ? 'Valider la fin du ménage' : 'Confirm cleaning finished'}
             </button>
           </section>

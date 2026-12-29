@@ -1,6 +1,7 @@
 import { apiFetch } from '@/api';
 import { AuthImage, fmtDate, reportLabel } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
+import { defaultText } from '@/i18n/checklistDefaults';
 import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, Clock, ShoppingCart } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -46,7 +47,7 @@ export default function CleaningActivity() {
                 <p className="text-sm font-semibold">{reportLabel(r.type, fr)} · {r.what}</p>
                 <p className="text-xs text-muted truncate">{r.property}{r.cleaner ? ` · ${r.cleaner}` : ''}{r.note ? ` · ${r.note}` : ''}</p>
               </div>
-              <button className="btn-secondary text-sm shrink-0" onClick={() => resolve(r.id)}>{fr ? 'Réglé' : 'Resolved'}</button>
+              <button className="btn-secondary text-sm shrink-0" onClick={() => resolve(r.id)}>{fr ? 'Marquer comme réglé' : 'Mark as resolved'}</button>
             </div>
           ))}
         </div>
@@ -57,7 +58,7 @@ export default function CleaningActivity() {
           <p className="text-sm font-semibold flex items-center gap-2"><ShoppingCart size={16} aria-hidden />{fr ? 'Courses' : 'Shopping'}</p>
           {Object.entries(byProperty).map(([prop, items]) => (
             <p key={prop} className="text-sm"><span className="text-muted">{prop} : </span>
-              {items.map(i => `${i.item} (${i.level === 'out' ? (fr ? 'vide' : 'out') : (fr ? 'bas' : 'low')})`).join(' · ')}
+              {items.map(i => `${defaultText(i.item, lang)} (${i.level === 'out' ? (fr ? 'vide' : 'out') : (fr ? 'bas' : 'low')})`).join(' · ')}
             </p>
           ))}
         </div>

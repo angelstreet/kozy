@@ -12,7 +12,7 @@ import { connectSmoobu } from './smoobu';
 import * as store from './store';
 
 /** Raise it when the made-up data changes: everyone's demo then starts again from the new one. */
-const VERSION = 1;
+const VERSION = 2;
 
 const INVITED = 'demo-invite-';
 

@@ -6,7 +6,7 @@ import {
 } from '../cleaning/engine.js';
 import { syncSmoobuForAll } from '../smoobu-auto-sync.js';
 import {
-  REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, loadPhoto, propertyAccess, savePhoto, setStep, setStock, stockFor,
+  REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, isTaskPhoto, loadPhoto, missingPhotos, propertyAccess, savePhoto, setStep, setStock, stockFor,
   stockItems,
   taskAccess, taskDetail,
 } from '../cleaning/visit.js';
@@ -82,6 +82,7 @@ router.put('/api/visit/tasks/:id/steps/:stepId', async (c) => {
   const step = (await db.execute({ sql: 'SELECT property_id FROM checklist_step WHERE id = ?', args: [Number(c.req.param('stepId'))] })).rows[0] as any;
   if (!step || Number(step.property_id) !== acc.propertyId) return deny(c);
   const { done, photoId } = await c.req.json();
+  if (photoId != null && !(await isTaskPhoto(Number(photoId), id))) return c.json({ error: 'Unknown photo for this cleaning' }, 400);
   await setStep(id, Number(c.req.param('stepId')), Boolean(done), photoId == null ? null : Number(photoId));
   return c.json(await taskDetail(id));
 });
@@ -90,7 +91,17 @@ router.post('/api/visit/tasks/:id/finish', async (c) => {
   const id = Number(c.req.param('id'));
   if (!(await taskAccess(c.get('userId'), id))) return deny(c);
   const { note } = await c.req.json().catch(() => ({}));
-  await finishTask(id, note ? String(note).slice(0, 1000) : null);
+  const reason = String(note ?? '').trim().slice(0, 1000);
+  if (!reason) {
+    const missing = await missingPhotos(id);
+    if (missing.length) {
+      return c.json({
+        error: `${missing.length} required photo(s) missing. Add them, or write in the note why you cannot.`,
+        missingPhotos: missing,
+      }, 400);
+    }
+  }
+  await finishTask(id, reason || null);
   return c.json(await taskDetail(id));
 });
 
