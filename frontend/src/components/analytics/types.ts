@@ -28,6 +28,7 @@ export type ChannelSummary = {
   bookings: number;
   nights: number;
   revenue: number;
+  avgRate: number;
   cancellations: number | null;
   cancellationRate: number | null;
 };

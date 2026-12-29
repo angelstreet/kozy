@@ -6,6 +6,7 @@ import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
+import { guestStays, nightsBetween, totalRevenue, ymd } from '@/lib/stays';
 
 interface Booking {
   id: number;
@@ -26,13 +27,9 @@ interface Booking {
 interface PlannedMessage { bookingId: number; templateKey: string; guestName: string; sendAt: string; due: boolean }
 interface MessagingPreview { settings: { mode: 'off' | 'dry_run' | 'live' }; messages: PlannedMessage[] }
 
-/** Local calendar date as YYYY-MM-DD. */
-const ymd = (d: Date) => d.toLocaleDateString('sv-SE');
-const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const nights = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+export { isBlock } from '@/lib/stays';
 
-/** Owner blocks: direct bookings without a price. */
-export const isBlock = (b: Pick<Booking, "channel_name" | "source" | "price">) => (b.channel_name || b.source || '').toLowerCase().includes('direct') && !b.price;
+const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 export const TEMPLATE_LABELS: Record<string, [string, string]> = {
   confirmation: ['Welcome', 'Bienvenue'],
@@ -90,7 +87,7 @@ export default function Dashboard() {
   const today = ymd(now);
 
   const view = useMemo(() => {
-    const guests = bookings.filter(b => !isBlock(b));
+    const guests = guestStays(bookings);
     const arrivals = guests.filter(b => b.checkin_date === today);
     const departures = guests.filter(b => b.checkout_date === today);
     const in30 = ymd(addDays(now, 30));
@@ -99,10 +96,10 @@ export default function Dashboard() {
     for (const b of guests) {
       const s = b.checkin_date > today ? b.checkin_date : today;
       const e = b.checkout_date < in30 ? b.checkout_date : in30;
-      if (e > s) booked += nights(s, e);
+      if (e > s) booked += nightsBetween(s, e);
     }
-    const month = today.slice(0, 7);
-    const revenue = guests.filter(b => b.checkin_date.startsWith(month)).reduce((sum, b) => sum + (Number(b.price) || 0), 0);
+    const [y, m] = today.split('-').map(Number);
+    const revenue = totalRevenue(guests, ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 1)));
     const weekArrivals = guests.filter(b => b.checkin_date > today && b.checkin_date <= in7).length;
     const upcoming = guests
       .flatMap(b => [
@@ -185,7 +182,7 @@ export default function Dashboard() {
           <h2 className="section-title">{fr ? 'Arrivées et départs' : 'Arrivals and departures'}</h2>
           {view.arrivals.map(b => (
             <EventRow key={`in-${b.id}`} icon={LogIn} title={`${shortName(b.guest_name)} · ${guestsLabel(b)}`}
-              detail={`${b.property_name} · ${fr ? 'arrive' : 'arrives'} ${timeLabel(b.checkin_time, '16:00')} · ${plural(nights(b.checkin_date, b.checkout_date), 'night', 'nuit')}`} />
+              detail={`${b.property_name} · ${fr ? 'arrive' : 'arrives'} ${timeLabel(b.checkin_time, '16:00')} · ${plural(nightsBetween(b.checkin_date, b.checkout_date), 'night', 'nuit')}`} />
           ))}
           {view.departures.map(b => (
             <EventRow key={`out-${b.id}`} icon={LogOut} warn title={`${shortName(b.guest_name)} · ${fr ? 'part à' : 'leaves'} ${timeLabel(b.checkout_time, '12:00')}`}
