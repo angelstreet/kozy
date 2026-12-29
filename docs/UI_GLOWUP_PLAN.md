@@ -52,14 +52,15 @@ the exact text first. See PLAN Phase 2.
 ## Step 3: bookings and blocked dates
 
 Edit booking opens a form (times, guests, phone, note), shows old and new values, then updates Smoobu.
-Bookings from a calendar link (iCal) cannot be edited. A "+" on the calendar adds a booking or
-blocks dates. Needs new write routes to Smoobu, with a
-confirmation showing the property and dates. See PLAN Phase 3.
+Bookings from a calendar link (iCal) cannot be edited. Built: "Add" on the calendar
+adds a direct booking or blocks dates, after a confirmation with the property, dates and price. Smoobu is
+asked first if the nights are free. The card of a block has "Free these dates". See PLAN Phase 3.
 
 ## Step 4: prices
 
-Tap a free night to see and change its price and minimum stay. Needs rates routes, and a decision on
-who sets prices while PriceLabs still pushes them. See PLAN Phase 4.
+Built: tap a day (or "Add", then Price) to see and change the price and minimum stay of one or more nights.
+Open: who sets prices where PriceLabs still pushes them. It may replace a price set in Kozy at its next
+push, and the confirmation says so. See PLAN Phase 4.
 
 ## Light theme (owner, 29 December 2026)
 

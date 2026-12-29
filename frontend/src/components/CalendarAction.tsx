@@ -72,10 +72,12 @@ export default function CalendarAction({ properties, propertyId, date, onClose, 
     setNights('loading');
     apiFetch(`/properties/${property}/rates?from=${from}&to=${to}`)
       .then(r => (r.ok ? r.json() : Promise.reject()))
-      .then(d => { if (current) setNights(d.nights); })
+      .then(d => { if (current) setNights(d.nights.length === nightsBetween({ checkin_date: from, checkout_date: to }) ? d.nights : 'error'); })
       .catch(() => { if (current) setNights('error'); });
     return () => { current = false; };
   }, [okDates, property, from, to]);
+  // A total typed for other nights would be wrong: start again from their price.
+  useEffect(() => setOwnTotal(false), [property, from, to]);
 
   const known = okDates && Array.isArray(nights) ? nights : [];
   const taken = known.filter(n => !n.available).length;
@@ -136,7 +138,10 @@ export default function CalendarAction({ properties, propertyId, date, onClose, 
       [fr ? 'Voyageur' : 'Guest', `${values.first_name.trim()} ${values.last_name.trim()}`],
       [fr ? 'Voyageurs' : 'Guests', guestsText({ adults: Number(values.adults), children: Number(values.children) }, fr)],
       [fr ? 'Prix total' : 'Total price', moneyText(number(values.total), fr)],
+      ...(values.phone.trim() ? [[fr ? 'Téléphone' : 'Phone', values.phone.trim()]] : []),
+      ...(values.email.trim() ? [['E-mail', values.email.trim()]] : []),
     ] as Array<[string, string]> : []),
+    ...(kind !== 'price' && values.notice.trim() ? [['Note', values.notice.trim()]] as Array<[string, string]> : []),
     ...(kind === 'price' ? [
       [fr ? 'Prix actuel' : 'Price now', nightly(priceRange(known, fr))],
       [fr ? 'Nouveau prix' : 'New price', nightly(moneyText(Number(values.nightly), fr))],

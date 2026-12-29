@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { loadCredentials } from '../messaging/access.js';
+import { BLOCK_NOTE } from '../cleaning/plan.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { idFromReference, isCount, ownedBooking, refusal, VALID } from './bookings.js';
 
@@ -144,14 +145,14 @@ async function create(c: any, kind: 'booking' | 'block'): Promise<Response> {
   const text = (k: string) => String(body![k] ?? '').trim();
   const { property, apartment, creds } = r;
   const times = { arrivalTime: property.checkin_time || '16:00', departureTime: property.checkout_time || '12:00' };
-  const send = (channelId: number) => call(creds, '/api/reservations', 'POST', {
+  const send = (channelId: number, notice = text('notice')) => call(creds, '/api/reservations', 'POST', {
     apartmentId: apartment, channelId, arrivalDate: from, departureDate: to, ...times,
     ...(kind === 'booking' && {
       firstName: text('first_name'), lastName: text('last_name'), adults: body!.adults, children: body!.children ?? 0,
       price: body!.price, priceStatus: 0,
       ...(text('phone') && { phone: text('phone') }), ...(text('email') && { email: text('email') }),
     }),
-    ...(text('notice') && { notice: text('notice') }),
+    ...(notice && { notice }),
   });
 
   let channel = kind === 'booking' ? DIRECT : BLOCKED;
@@ -159,14 +160,16 @@ async function create(c: any, kind: 'booking' | 'block'): Promise<Response> {
   try {
     const nights = await readNights(creds, apartment, from, to);
     if (nights instanceof Response) return c.json({ error: 'smoobu_refused', detail: await refusal(nights) }, 502);
+    if (nights.length !== (Date.parse(to) - Date.parse(from)) / DAY) return unreachable(c, 'availability missing for some nights');
     if (nights.some((n) => !n.available)) return c.json({ error: 'dates_taken' }, 409);
 
     let answer = await send(channel.id);
     let why = answer.ok ? '' : await refusal(answer);
     // Not every account has the blocked channel. A direct booking without a price is then how Smoobu users block dates.
     if (kind === 'block' && answer.status >= 400 && answer.status < 500 && /channel/i.test(why)) {
+      // The note tells the cleaning planner that nobody stays.
       channel = DIRECT;
-      answer = await send(channel.id);
+      answer = await send(channel.id, [BLOCK_NOTE, text('notice')].filter(Boolean).join(': '));
       why = answer.ok ? '' : await refusal(answer);
     }
     // On a server error we cannot know whether Smoobu kept it: the owner has to look.
@@ -211,7 +214,9 @@ app.delete('/api/bookings/:id/block', async (c) => {
     const live = (await found.json()) as any;
     const channel = String(live.channel?.name || '').toLowerCase();
     // "Blocked channel auto" is made by Smoobu itself from a linked apartment: it would come back.
-    const isBlock = (channel.includes('blocked') && !channel.includes('auto')) || (channel.includes('direct') && !Number(live.price));
+    // A direct booking with a guest's name or email is someone's stay, even without a price.
+    const isBlock = (channel.includes('blocked') && !channel.includes('auto'))
+      || (channel.includes('direct') && !Number(live.price) && !String(live['guest-name'] || '').trim() && !live.email);
     if (!isBlock || Number(live.apartment?.id) !== Number(booking.smoobu_apartment_id)) return c.json({ error: 'not_a_block' }, 409);
     const answer = await call(creds, `/api/reservations/${smoobuId}`, 'DELETE');
     if (!answer.ok) return c.json({ error: 'smoobu_refused', detail: await refusal(answer) }, 502);

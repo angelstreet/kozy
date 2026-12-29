@@ -18,8 +18,9 @@ export default function BookingCard({ booking, onClose, onChanged }: { booking: 
   const price = moneyText(booking.price, fr);
   const nights = nightsText(nightsBetween(booking), fr);
   const button = 'whitespace-nowrap !px-2';
-  // Only a block made by hand in Smoobu or Kozy can be freed; Smoobu's own "auto" blocks would come back.
-  const canFree = isOwnerBlock(booking) && /^smoobu-\d+$/.test(booking.reference_id || '') && !/auto/i.test(booking.channel_name || '');
+  // Only a block made by hand in Smoobu or Kozy can be freed, not an unpriced stay with a guest's name; Smoobu's own "auto" blocks would come back.
+  const canFree = isOwnerBlock(booking) && (/blocked/i.test(booking.channel_name || '') || !(booking.guest_name || '').trim())
+    && /^smoobu-\d+$/.test(booking.reference_id || '') && !/auto/i.test(booking.channel_name || '');
   const [step, setStep] = useState<'card' | 'confirm' | 'saving'>('card');
   const [error, setError] = useState('');
 
@@ -48,7 +49,7 @@ export default function BookingCard({ booking, onClose, onChanged }: { booking: 
     <Modal label={title} onClose={() => { if (step !== 'saving') onClose(); }}>
       <div className="flex items-start justify-between gap-2">
         <h2 className="text-xl font-semibold pt-1.5 min-w-0 break-words">{title}</h2>
-        <button onClick={onClose} className="icon-btn flex-none -mr-2" aria-label={fr ? 'Fermer' : 'Close'}><X size={20} aria-hidden /></button>
+        <button onClick={onClose} disabled={step === 'saving'} className="icon-btn flex-none -mr-2" aria-label={fr ? 'Fermer' : 'Close'}><X size={20} aria-hidden /></button>
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-1">
         <SourcePill booking={booking} fr={fr} />

@@ -13,12 +13,14 @@ process.env.VERCEL = '1';
 process.env.ENCRYPTION_KEY ??= '0'.repeat(64);
 const { default: app } = await import('../index.js');
 const { default: db } = await import('../db.js');
+const { isKozyBlock } = await import('../cleaning/plan.js');
 const { encryptApiKey } = await import('../encryption.js');
 const { serializeSmoobuCredentials } = await import('../smoobu-client.js');
 
 type Call = { method: string; url: URL; body: any };
 let calls: Call[] = [];
 let taken: string[] = [];
+let gaps = false;
 let answer: (call: Call) => Response;
 globalThis.fetch = (async (url: any, init: any = {}) => {
   const call = { method: init.method || 'GET', url: new URL(String(url)), body: init.body ? JSON.parse(init.body) : null };
@@ -30,6 +32,7 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
       const d = new Date(t).toISOString().slice(0, 10);
       days[d] = { price: 90, min_length_of_stay: 2, available: taken.includes(d) ? 0 : 1 };
     }
+    if (gaps) delete days[q.get('end_date')!];
     return Response.json({ data: { [q.get('apartments[]')!]: days } });
   }
   return answer(call);
@@ -52,6 +55,7 @@ await app.request('/api/bookings'); // creates the tables
 beforeEach(async () => {
   calls = [];
   taken = [];
+  gaps = false;
   answer = (c) => Response.json(c.method === 'POST' && c.url.pathname === '/api/reservations' ? { id: 906 } : { success: true });
   for (const t of ['booking', 'property', 'user']) await db.execute(`DELETE FROM ${t}`);
   const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
@@ -115,7 +119,15 @@ test('a block uses the blocked channel, or a direct booking without a price when
   answer = (c) => (c.body.channelId === 11 ? Response.json({ validation_messages: { channelId: ['Unknown channel'] } }, { status: 400 }) : Response.json({ id: 907 }));
   assert.equal((await req('owner', 'POST', '/api/properties/1/blocks', dates)).status, 201);
   assert.deepEqual(writes().map((c) => c.body.channelId), [11, 13]);
+  assert.equal(isKozyBlock({ price: 0, notice: writes()[1].body.notice }), true); // no cleaning after it
+  assert.equal(isKozyBlock({ price: 0, notice: 'Friends' }), false);
   assert.deepEqual([(await bookings())[0].channel_name, (await bookings())[0].price], ['Direct booking', null]);
+});
+
+test('dates Smoobu gives no availability for are not booked', async () => {
+  gaps = true;
+  assert.equal((await req('owner', 'POST', '/api/properties/1/blocks', dates)).body.error, 'smoobu_unreachable');
+  assert.equal(writes().length, 0);
 });
 
 test('nothing is stored when Smoobu refuses, fails or does not answer', async () => {
@@ -143,14 +155,14 @@ test('only an owner block can be freed, whatever Kozy has stored', async () => {
   await db.execute(`INSERT INTO booking (id, property_id, reference_id, checkin_date, checkout_date, channel_name, source, price) VALUES
     (1, 1, 'smoobu-906', '${dates.from}', '${dates.to}', 'Blocked channel', 'blocked channel', NULL),
     (2, 1, 'HMTEST', '${dates.from}', '${dates.to}', 'Airbnb', 'airbnb', 200)`);
-  const live = (channel: string, price: number, apartment = 77) => {
-    answer = (c) => (c.method === 'GET' ? Response.json({ id: 906, price, channel: { name: channel }, apartment: { id: apartment } }) : Response.json({ success: true }));
+  const live = (channel: string, price: number, apartment = 77, guest = '') => {
+    answer = (c) => (c.method === 'GET' ? Response.json({ id: 906, price, 'guest-name': guest, channel: { name: channel }, apartment: { id: apartment } }) : Response.json({ success: true }));
   };
   live('Blocked channel', 0);
   assert.equal((await req('other', 'DELETE', '/api/bookings/1/block')).status, 404);
   assert.equal((await req('owner', 'DELETE', '/api/bookings/2/block')).body.error, 'not_a_block');
-  for (const [name, price, apt] of [['Airbnb', 0], ['Direct booking', 120], ['Blocked channel auto', 0], ['Blocked channel', 0, 78]] as const) {
-    live(name, price, apt);
+  for (const [name, price, apt, who] of [['Airbnb', 0], ['Direct booking', 120], ['Blocked channel auto', 0], ['Blocked channel', 0, 78], ['Direct booking', 0, 77, 'A Friend']] as const) {
+    live(name, price, apt, who);
     assert.equal((await req('owner', 'DELETE', '/api/bookings/1/block')).body.error, 'not_a_block', name);
   }
   assert.equal(writes().length, 0);

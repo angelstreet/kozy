@@ -4,6 +4,10 @@
  */
 import type { Lang } from '../messaging/schedule.js';
 
+/** Starts the note of a block Kozy had to store as a direct booking (accounts without Smoobu's blocked channel). */
+export const BLOCK_NOTE = 'Blocked in Kozy';
+export const isKozyBlock = (r: { price?: number | null; notice?: string | null }) => !r.price && Boolean(r.notice?.startsWith(BLOCK_NOTE));
+
 export interface StayForCleaning {
   ref: string; // Smoobu reservation id
   apartmentId: number;
