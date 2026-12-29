@@ -84,7 +84,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const WARN = 'bg-warn-tint text-warn';
 
 export default function Dashboard() {
-  const { lang } = useApp();
+  const { lang, saves } = useApp();
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty } = useProperties();
@@ -97,7 +97,7 @@ export default function Dashboard() {
     apiFetch('/bookings').then(r => r.json()).then(d => setBookings(Array.isArray(d) ? d : [])).catch(() => {});
     apiFetch('/cleaning/activity').then(r => (r.ok ? r.json() : null)).then(d => setReports(Array.isArray(d?.reports) ? d.reports : [])).catch(() => {});
     apiFetch('/messaging/preview?days=3').then(r => (r.ok ? r.json() : 'error')).then(setPreview).catch(() => setPreview('error'));
-  }, [isEmpty, loading]);
+  }, [isEmpty, loading, saves]);
 
   const now = new Date();
   const today = ymd(now);

@@ -10,6 +10,8 @@ interface AppCtx {
   cache: Record<string, CacheEntry>;
   fetchCached: (url: string, force?: boolean) => Promise<any>;
   invalidateCache: (url: string) => void;
+  /** Goes up when the assistant saved a change: the page behind it loads its data again. */
+  saves: number; dataSaved: () => void;
 }
 
 const AppContext = createContext<AppCtx>({} as AppCtx);
@@ -24,6 +26,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const cacheRef = useRef<Record<string, CacheEntry>>({});
   const [, setTick] = useState(0);
+  const [saves, setSaves] = useState(0);
+  const dataSaved = useCallback(() => setSaves((n) => n + 1), []);
 
   // Init dark mode on mount
   useEffect(() => {
@@ -53,7 +57,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AppContext.Provider value={{ lang, setLang, dark, toggleDark, cache: cacheRef.current, fetchCached, invalidateCache }}>
+    <AppContext.Provider value={{ lang, setLang, dark, toggleDark, cache: cacheRef.current, fetchCached, invalidateCache, saves, dataSaved }}>
       {children}
     </AppContext.Provider>
   );

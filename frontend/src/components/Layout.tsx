@@ -1,9 +1,10 @@
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { UserButton } from '@clerk/clerk-react';
-import { ArrowLeftRight, Bot, Globe, LogOut, Moon, Sun } from 'lucide-react';
+import { ArrowLeftRight, Globe, LogOut, Moon, Sun } from 'lucide-react';
 import Sidebar from './Sidebar';
 import BottomNav from './BottomNav';
 import Logo from './Logo';
+import AssistantChat from './assistant/AssistantChat';
 import { clerkEnabled } from '@/clerk';
 import { isDemo } from '@/demo/mode';
 import { useAuth } from '@/contexts/AuthContext';
@@ -34,12 +35,6 @@ export default function Layout() {
             {isDemo() && <span className="rounded-full bg-accent text-accent-ink px-2 py-0.5 text-xs font-semibold">{fr ? 'Démo' : 'Demo'}</span>}
           </span>
           <div className="flex items-center">
-            {/* On a phone the bottom bar is full: the assistant opens from here. */}
-            {role === 'owner' && (
-              <Link to="/assistant" className={`icon-btn lg:hidden ${path.endsWith('/assistant') ? 'bg-tint text-accent' : ''}`} title="Assistant" aria-label="Assistant">
-                <Bot size={20} strokeWidth={1.75} />
-              </Link>
-            )}
             <button className="icon-btn" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
               <span className="relative"><Globe size={20} strokeWidth={1.75} /><span className="absolute -bottom-1.5 -right-2 text-[9px] font-semibold">{lang.toUpperCase()}</span></span>
             </button>
@@ -58,7 +53,8 @@ export default function Layout() {
             </span>}
           </div>
         </header>
-        <main className="pb-24 lg:pb-8">
+        {/* The owner's pages end above the assistant button. */}
+        <main className={role === 'owner' ? 'pb-36 lg:pb-24' : 'pb-24 lg:pb-8'}>
           {role === 'owner' && (
             <>
               <div style={{ display: isCalendar ? 'block' : 'none' }}><Calendar /></div>
@@ -68,6 +64,7 @@ export default function Layout() {
           {!(isCalendar || isAnalytics) && <div className="max-w-[1120px] mx-auto"><Outlet /></div>}
         </main>
         <BottomNav />
+        {role === 'owner' && <AssistantChat />}
       </div>
     </div>
   );

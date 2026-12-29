@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { AlertCircle, ArrowLeft, ArrowUp, Bot, Loader2, RotateCcw, Settings, Square } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowUp, Bot, Loader2, Settings, Square, SquarePen, X } from 'lucide-react';
 import { apiFetch } from '@/api';
-import AssistantSetup, { type AssistantConfig } from '@/components/assistant/AssistantSetup';
-import ProposalCard from '@/components/assistant/ProposalCard';
-import RichText from '@/components/assistant/RichText';
-import { applyEvent, compare, errorText, readEvents, saveError, saveRequest, toHistory, toolLabel, type Item, type ProposalItem } from '@/components/assistant/chat';
+import AssistantSetup, { type AssistantConfig } from './AssistantSetup';
+import ProposalCard from './ProposalCard';
+import RichText from './RichText';
+import { applyEvent, compare, errorText, readEvents, saveError, saveRequest, toHistory, toolLabel, type Item, type ProposalItem } from './chat';
 import { useApp } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { demoKey } from '@/demo/mode';
@@ -25,7 +25,24 @@ function stored(key: string): Item[] {
   } catch { return []; }
 }
 
-export default function Assistant() {
+/** Same header for the chat, its settings and the first visit. The title stays centred whatever the buttons around it. */
+function Header({ title, fr, back, onClose, children }: { title: string; fr: boolean; back?: () => void; onClose: () => void; children?: ReactNode }) {
+  return (
+    <header className="flex-none grid grid-cols-[1fr_auto_1fr] items-center h-14 px-2 border-b border-line">
+      <div className="flex">
+        {back && <button type="button" className="icon-btn" onClick={back} title={fr ? 'Retour' : 'Back'} aria-label={fr ? 'Retour' : 'Back'}><ArrowLeft size={20} strokeWidth={1.75} /></button>}
+      </div>
+      <h2 className="flex items-center gap-2 text-[15px] font-semibold whitespace-nowrap"><Bot size={20} strokeWidth={1.75} className="text-accent" aria-hidden />{title}</h2>
+      <div className="flex justify-end">
+        {children}
+        <button type="button" className="icon-btn" onClick={onClose} title={fr ? 'Fermer l’assistant' : 'Close the assistant'} aria-label={fr ? 'Fermer l’assistant' : 'Close the assistant'}><X size={20} strokeWidth={1.75} /></button>
+      </div>
+    </header>
+  );
+}
+
+/** What the floating button opens. `open` is false while it is hidden: the conversation and a running answer carry on. */
+export default function AssistantPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { lang } = useApp();
   const { userId } = useAuth();
   const fr = lang === 'fr';
@@ -42,24 +59,29 @@ export default function Assistant() {
   useEffect(load, [load]);
 
   if (status === 'loading') {
-    return <div className="h-64 flex items-center justify-center" role="status" aria-label={fr ? 'Chargement' : 'Loading'}><Loader2 className="animate-spin text-muted" size={32} aria-hidden /></div>;
+    return (
+      <>
+        <Header title="Assistant" fr={fr} onClose={onClose} />
+        <div className="flex-1 flex items-center justify-center" role="status" aria-label={fr ? 'Chargement' : 'Loading'}><Loader2 className="animate-spin text-muted" size={32} aria-hidden /></div>
+      </>
+    );
   }
   if (status === 'error') {
     return (
-      <div className="px-4 lg:px-8 pt-2 space-y-4 max-w-2xl">
-        <h1 className="page-title">Assistant</h1>
+      <>
+        <Header title="Assistant" fr={fr} onClose={onClose} />
+        <div className="p-4 space-y-4">
         <p className="flex gap-2 text-danger"><AlertCircle size={20} className="flex-none" aria-hidden />{fr ? 'Chargement impossible.' : 'Could not load.'}</p>
         <button type="button" className="btn-secondary" onClick={load}>{fr ? 'Réessayer' : 'Try again'}</button>
-      </div>
+        </div>
+      </>
     );
   }
   if (!config || settings) {
     return (
-      <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5 max-w-2xl">
-        <div className="flex items-center gap-1">
-          {config && <button type="button" className="icon-btn -ml-3" onClick={() => setSettings(false)} title={fr ? 'Retour' : 'Back'} aria-label={fr ? 'Retour' : 'Back'}><ArrowLeft size={20} strokeWidth={1.75} /></button>}
-          <h1 className="page-title">{config ? (fr ? 'Réglages de l’assistant' : 'Assistant settings') : 'Assistant'}</h1>
-        </div>
+      <>
+        <Header title={config ? (fr ? 'Réglages' : 'Settings') : 'Assistant'} fr={fr} onClose={onClose} back={config ? () => setSettings(false) : undefined} />
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-5">
         {!config && (
           <p className="flex items-center gap-3 text-[15px]">
             <span className="tile"><Bot size={20} strokeWidth={1.75} aria-hidden /></span>
@@ -67,30 +89,42 @@ export default function Assistant() {
           </p>
         )}
         <AssistantSetup config={config} fr={fr} onSaved={(c) => { setConfig(c); setSettings(false); }} />
-      </div>
+        </div>
+      </>
     );
   }
-  return <Chat key={userId ?? ''} storageKey={demoKey(`kozy_assistant:${userId ?? ''}`)} fr={fr} onSettings={() => setSettings(true)} />;
+  return <Chat key={userId ?? ''} storageKey={demoKey(`kozy_assistant:${userId ?? ''}`)} fr={fr} open={open} onClose={onClose} onSettings={() => setSettings(true)} />;
 }
 
-function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean; onSettings: () => void }) {
-  const { invalidateCache } = useApp();
+function Chat({ storageKey, fr, open, onClose, onSettings }: { storageKey: string; fr: boolean; open: boolean; onClose: () => void; onSettings: () => void }) {
+  const { invalidateCache, dataSaved } = useApp();
   const [items, setItems] = useState<Item[]>(() => stored(storageKey));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [atEnd, setAtEnd] = useState(true);
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { sessionStorage.setItem(storageKey, JSON.stringify(items)); }, [items, storageKey]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, busy, step]);
+  // Follow the answer as it grows, unless the owner scrolled up to read. Reopening the panel also goes back to the end.
+  const toEnd = () => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; };
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el || !el.clientHeight) return; // hidden
+    follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 80;
+    setAtEnd(follow.current);
+  };
+  useEffect(() => { if (open && follow.current) toEnd(); }, [items, busy, step, open]);
   useEffect(() => () => request.current?.abort(), []);
 
   const ask = async (question: string) => {
     const asked: Item[] = [...items, { role: 'user', text: question }];
     setItems([...asked, { role: 'assistant', text: '', proposals: [] }]);
     setText('');
+    follow.current = true;
     setBusy(true);
     setStep(null);
     const abort = new AbortController();
@@ -142,6 +176,7 @@ function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean;
       if (res.ok) {
         invalidateCache('/properties');
         invalidateCache('/bookings');
+        dataSaved();
         return update(item, index, { state: 'done' });
       }
       const data = await res.json().catch(() => ({}));
@@ -152,17 +187,13 @@ function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean;
   const saving = items.some((i) => i.role === 'assistant' && i.proposals.some((p) => p.state === 'saving'));
 
   return (
-    // The conversation scrolls inside the page, between the header and the bottom bar.
-    <div className="px-4 lg:px-8 pt-2 max-w-3xl flex flex-col h-[calc(100dvh-152px)] lg:h-[calc(100dvh-96px)]">
-      <div className="flex items-center justify-between flex-none">
-        <h1 className="page-title">Assistant</h1>
-        <div className="flex">
-          <button type="button" className="icon-btn disabled:opacity-50" onClick={clear} disabled={!items.length || saving} title={fr ? 'Nouvelle conversation' : 'New conversation'} aria-label={fr ? 'Nouvelle conversation' : 'New conversation'}><RotateCcw size={20} strokeWidth={1.75} /></button>
+    <>
+      <Header title="Assistant" fr={fr} onClose={onClose}>
+          {items.length > 0 && <button type="button" className="icon-btn disabled:opacity-50" onClick={clear} disabled={saving} title={fr ? 'Nouvelle conversation' : 'New conversation'} aria-label={fr ? 'Nouvelle conversation' : 'New conversation'}><SquarePen size={20} strokeWidth={1.75} /></button>}
           <button type="button" className="icon-btn disabled:opacity-50" onClick={onSettings} disabled={busy || saving} title={fr ? 'Réglages de l’assistant' : 'Assistant settings'} aria-label={fr ? 'Réglages de l’assistant' : 'Assistant settings'}><Settings size={20} strokeWidth={1.75} /></button>
-        </div>
-      </div>
+      </Header>
 
-      <div className="flex-1 min-h-0 overflow-y-auto py-4 space-y-5" role="log" aria-label="Conversation" tabIndex={0}>
+      <div ref={scroller} onScroll={onScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-5" role="log" aria-label="Conversation" tabIndex={0}>
         {!items.length && (
           <div className="space-y-2">
             <p className="text-[15px] text-muted">{fr ? 'Que voulez-vous savoir ?' : 'What would you like to know?'}</p>
@@ -186,10 +217,13 @@ function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean;
           </div>
         )))}
         {busy && <p className="flex items-center gap-2 text-sm text-muted" role="status"><Loader2 size={18} className="animate-spin" aria-hidden />{toolLabel(step, fr)}…</p>}
-        <div ref={end} />
       </div>
 
-      <form className="flex-none flex items-end gap-2 pt-2 pb-2" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <form className="relative flex-none flex items-end gap-2 px-4 pt-2 pb-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        {!atEnd && items.length > 0 && (
+          <button type="button" onClick={toEnd} className="absolute -top-12 left-1/2 -translate-x-1/2 w-11 h-11 rounded-full flex items-center justify-center bg-surface border border-line text-ink shadow-lg hover:bg-soft"
+            title={fr ? 'Derniers messages' : 'Latest messages'} aria-label={fr ? 'Derniers messages' : 'Latest messages'}><ArrowDown size={20} strokeWidth={1.75} aria-hidden /></button>
+        )}
         <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={Math.min(5, text.split('\n').length)} maxLength={MAX_LENGTH}
           aria-label={fr ? 'Votre question' : 'Your question'} placeholder={fr ? 'Votre question' : 'Your question'}
           className="flex-1 min-w-0 min-h-[44px] px-3 py-2.5 rounded-xl border border-line bg-surface text-ink text-base leading-6 placeholder:text-muted resize-none outline-none focus:ring-2 focus:ring-accent" />
@@ -197,6 +231,6 @@ function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean;
           ? <button type="button" className="btn-secondary w-11 px-0" onClick={() => { request.current?.abort(); request.current = null; setBusy(false); setStep(null); }} title={fr ? 'Arrêter' : 'Stop'} aria-label={fr ? 'Arrêter' : 'Stop'}><Square size={18} aria-hidden /></button>
           : <button type="submit" className="btn-primary w-11 px-0" disabled={!text.trim()} title={fr ? 'Envoyer' : 'Send'} aria-label={fr ? 'Envoyer' : 'Send'}><ArrowUp size={20} aria-hidden /></button>}
       </form>
-    </div>
+    </>
   );
 }

@@ -104,7 +104,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 }
 
 export default function Analytics() {
-  const { lang } = useApp();
+  const { lang, saves } = useApp();
   const { properties, loading: propsLoading } = useProperties();
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -126,7 +126,7 @@ export default function Analytics() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [saves]);
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEYS.tab, activeTab);

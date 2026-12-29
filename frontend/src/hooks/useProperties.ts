@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '@/api';
+import { useApp } from '@/contexts/AppContext';
 
 export interface Property {
   id: number;
@@ -26,8 +27,10 @@ export function useProperties() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const { saves } = useApp();
+
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await apiFetch(`/properties`);
       const data = await res.json();
@@ -36,7 +39,7 @@ export function useProperties() {
     setLoading(false);
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { refresh(saves > 0); }, [refresh, saves]);
 
   const deleteProperty = useCallback(async (id: number) => {
     await apiFetch(`/properties/${id}`, { method: 'DELETE' });

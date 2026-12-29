@@ -19,7 +19,7 @@ interface Stay {
 }
 
 export default function Properties() {
-  const { lang } = useApp();
+  const { lang, saves } = useApp();
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty, deleteProperty, toggleEnabled } = useProperties();
@@ -32,7 +32,7 @@ export default function Properties() {
     apiFetch('/bookings').then(r => r.json())
       .then(d => { if (Array.isArray(d)) setStays(d.filter((b: Stay) => !isBlock(b) && !/^cancell?ed$/i.test(b.status || ''))); })
       .catch(() => {});
-  }, []);
+  }, [saves]);
 
   useEffect(() => {
     const close = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenuOpen(null); setConfirmDelete(null); } };
