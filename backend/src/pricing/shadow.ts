@@ -119,27 +119,34 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
           ORDER BY checkin_date, checkout_date, id`,
     args: [propertyId, from, until],
   })).rows as any[];
-  // The booking table does not keep the day a stay was booked, and a sync only goes back 30 days: it is read from
-  // Smoobu here. When that fails, what was read earlier the same day is used again: it is the booking days that are kept,
-  // not the prices, so that a new range or fee still counts. With neither, the prices still come out, only without the
-  // pace and this home's own distance effect.
+  // The booking table does not keep the day a stay was booked, and can miss stays, future ones above all: both are read
+  // from Smoobu here. When that fails, what was read earlier the same day is used again: it is the reservations that are
+  // kept, not the prices, so that a new range or fee still counts. With neither, the prices still come out from the
+  // table, only without the pace and this home's own distance effect.
   const [read, priceLabs, { rails: saved, cleaningFee }] = await Promise.all([
-    rows.length ? fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
+    fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
       console.error('Smoobu booking days call failed:', e);
       return null;
-    }) : { days: new Map<string, string>(), calledOff: [], cancelled: [] },
+    }),
     readPriceLabs(userId, apartment, today, until),
     savedSettings(propertyId),
   ]);
   const history = read ?? await historyEarlierToday(propertyId, today);
   // Our table can miss a cancellation: what Smoobu calls cancelled is no stay, whatever the table says.
   const calledOff = new Set(history?.calledOff);
+  // Smoobu's own line stands for its reference: the table can hold older dates or prices, and never says what is a block.
+  const liveRefs = new Set((history?.stays ?? []).map((s) => s.reference));
   const model = learn({
     today, cleaningFee, cancelled: history?.cancelled,
-    stays: rows.filter((b) => !calledOff.has(String(b.reference_id))).map((b) => ({
-      checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
-      price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
-    })),
+    stays: [
+      ...rows.filter((b) => !calledOff.has(String(b.reference_id)) && !liveRefs.has(String(b.reference_id))).map((b) => ({
+        checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
+        price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
+      })),
+      // Over the same period as the table. A line without a price holds its nights like a block.
+      ...(history?.stays ?? []).filter((s) => s.checkout > from && s.checkin < until)
+        .map((s) => ({ checkin: s.checkin, checkout: s.checkout, price: s.blocked ? null : s.price, bookedOn: s.bookedOn })),
+    ],
   });
 
   let { state, theirs, market, rails: theirRails } = priceLabs;
@@ -173,7 +180,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
 
   const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights,
     booking_days: history !== null, cleaning_fee: cleaningFee, nights };
-  await store(propertyId, shadow, theirRails, rows.length ? read : null);
+  await store(propertyId, shadow, theirRails, read);
   return shadow;
 }
 
@@ -217,7 +224,8 @@ async function historyEarlierToday(propertyId: number, day: string): Promise<Boo
   const row = (await db.execute({ sql: 'SELECT history FROM pricing_booking_history WHERE property_id = ? AND read_on = ?', args: [propertyId, day] })).rows[0] as any;
   if (!row) return null;
   const kept = JSON.parse(String(row.history));
-  return { ...kept, days: new Map(kept.days) };
+  // A row kept by an older version has no stays: nothing to add to the table.
+  return { ...kept, stays: kept.stays ?? [], days: new Map(kept.days) };
 }
 
 const numberOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));

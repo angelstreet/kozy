@@ -238,6 +238,25 @@ test('filling: blocks, long lets and the time before the first stay do not count
   assert.deepEqual([filling[4], filling[5], filling[6], filling[8], filling[9]], [null, 1, null, 12 / 30, 0]);
 });
 
+test('the home is on the market from its first paid night, not from an owner block before it', () => {
+  const block: Stay = { checkin: '2026-03-01', checkout: '2026-03-02', price: 0 };
+  const guests = nightly('2026-06-10', 200, () => 100, 5);
+  const today = '2027-01-04';
+  const { filling } = learn({ today, stays: [block, ...guests] });
+  assert.deepEqual(filling, learn({ today, stays: guests }).filling);
+  assert.deepEqual([filling[2], filling[3], filling[4], filling[6]], [null, null, null, 1]);
+  // Never a paid night: nothing was for sale yet, whatever is blocked.
+  assert.deepEqual(learn({ today, stays: [block] }).filling, Array(12).fill(null));
+
+  // The pace around 15 June: a year before, the home had only just opened. Nothing to compare with, block or not.
+  const now = days('2027-05-20', 50).filter((_, i) => i % 3).map((d) => ({ checkin: d, checkout: plus(d, 1), price: 100, bookedOn: today }));
+  const calendar = open('2027-05-20', 50).map((n) => ({ ...n, available: !now.some((s) => s.checkin === n.date) }));
+  const at = (stays: Stay[]) => priceNights({ today, calendar, model: flat({ uses: usesOf(stays) }), rails }).find((n) => n.date === '2027-06-15')!;
+  assert.ok(!at([block, ...guests, ...now]).reasons.includes('ahead'));
+  // With guests since March there is.
+  assert.ok(at([...nightly('2026-03-01', 300, () => 100, 5), ...now]).reasons.includes('ahead'));
+});
+
 const paced = (soldNow: number, soldBefore: number, over: { lead?: number | null; block?: Stay; first?: string } = {}) => {
   const today = '2027-01-04';
   // June: last year `soldBefore` nights in ten were booked before this day of the year, the others later.

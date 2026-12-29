@@ -54,7 +54,7 @@ export async function migratePricing() {
   // PriceLabs' own lowest / usual / highest, as last read: kept so that a day when PriceLabs is silent prices the same way.
   await db.execute(`CREATE TABLE IF NOT EXISTS pricelabs_rails (
     property_id INTEGER PRIMARY KEY, base_price INTEGER NOT NULL, min_price INTEGER NOT NULL, max_price INTEGER NOT NULL)`);
-  // The booking days and cancellations last read from Smoobu (references and dates only, as JSON), one row per property:
+  // The reservations last read from Smoobu (references, dates and prices, never the guest, as JSON), one row per property:
   // used again when a later read fails the same day.
   await db.execute(`CREATE TABLE IF NOT EXISTS pricing_booking_history (
     property_id INTEGER PRIMARY KEY, read_on TEXT NOT NULL, history TEXT NOT NULL)`);

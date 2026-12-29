@@ -120,19 +120,22 @@ export const referenceOf = (r: Pick<SmoobuReservation, 'id' | 'reference-id'>) =
 
 /** A reservation that was called off: it held its nights from the day it was made until about its last change. */
 export interface CancelledStay { reference: string; checkin: string; checkout: string; bookedOn: string | null; cancelledOn: string | null }
+/** A reservation that stands: dates and money only, never who the guest is. `blocked` = an owner block. */
+export interface LiveStay { reference: string; checkin: string; checkout: string; price: number | null; blocked: boolean; bookedOn: string | null }
 /**
- * days = booking day by reference; calledOff = every reference that no longer stands; cancelled = the guests' stays among
- * them, without the owner blocks that were lifted: those were never demand.
+ * stays = every reservation that stands, future ones and owner blocks included; days = booking day by reference;
+ * calledOff = every reference that no longer stands; cancelled = the guests' stays among them, without the owner blocks
+ * that were lifted: those were never demand.
  */
-export interface BookingHistory { days: Map<string, string>; calledOff: string[]; cancelled: CancelledStay[] }
+export interface BookingHistory { stays: LiveStay[]; days: Map<string, string>; calledOff: string[]; cancelled: CancelledStay[] }
 
 const MAX_PAGES = 30;
 /** For all the pages together: the caller has to answer within a minute, with or without these dates. */
 export const BOOKING_HISTORY_MS = 15_000;
 const dayOf = (stamp: string | undefined) => (stamp && /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null);
 /**
- * The day each reservation of an apartment was made (YYYY-MM-DD), by reference, and the cancelled ones, for arrivals
- * between two dates. Cancelled ones are asked for explicitly: whether Smoobu sends them by default is not documented.
+ * The reservations of an apartment whose stay touches a period, with the day each was made (YYYY-MM-DD), and the
+ * cancelled ones. Cancelled ones are asked for explicitly: whether Smoobu sends them by default is not documented.
  * Read only.
  */
 export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: number, from: string, to: string,
@@ -141,10 +144,11 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
   const days = new Map<string, string>();
   const calledOff = new Set<string>();
   const cancelled: CancelledStay[] = [];
-  const live = new Set<string>();
+  const live = new Map<string, LiveStay>();
   for (let page = 1, pages = 1; page <= pages; page++) {
     if (page > MAX_PAGES) throw new Error('Smoobu reservations: too many pages');
-    const query = new URLSearchParams({ arrivalFrom: from, arrivalTo: to, apartmentId: String(apartment), showCancellation: 'true',
+    // `from`/`to`, not `arrivalFrom`/`arrivalTo`: without `from`, Smoobu only answers with stays from today on.
+    const query = new URLSearchParams({ from, to, apartmentId: String(apartment), showCancellation: 'true',
       pageSize: '100', page: String(page) });
     const res = await smoobuFetch(creds, `/api/reservations?${query}`, { signal });
     if (!res.ok) throw new Error(`Smoobu API error: ${res.status} ${res.statusText}`);
@@ -156,14 +160,16 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
         calledOff.add(reference);
         if (!r['is-blocked-booking']) cancelled.push({ reference, checkin: r.arrival, checkout: r.departure, bookedOn, cancelledOn: dayOf(r['modified-at'] ?? r.modifiedAt) });
       } else {
-        live.add(reference);
+        live.set(reference, { reference, checkin: r.arrival, checkout: r.departure, price: Number(r.price) || null,
+          blocked: r['is-blocked-booking'] === true, bookedOn });
         if (bookedOn) days.set(reference, bookedOn);
       }
     }
     pages = data.page_count || 1;
   }
   // The same reference cancelled and live: the stay was made again, it stands.
-  return { days, calledOff: [...calledOff].filter((r) => !live.has(r)), cancelled: cancelled.filter((c) => !live.has(c.reference)) };
+  return { stays: [...live.values()], days,
+    calledOff: [...calledOff].filter((r) => !live.has(r)), cancelled: cancelled.filter((c) => !live.has(c.reference)) };
 }
 
 /**
