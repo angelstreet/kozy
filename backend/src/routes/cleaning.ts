@@ -4,6 +4,7 @@ import db from '../db.js';
 import {
   cleanerCredit, cleanerLink, cleanerSchedule, ownsCleaner, parisClock, getCleanerMode, getTestPhone, runCleaning, runCleaningForAll, setCleanerMode, setTestPhone, type CleanerMode,
 } from '../cleaning/engine.js';
+import { syncSmoobuForAll } from '../smoobu-auto-sync.js';
 import {
   REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, loadPhoto, propertyAccess, savePhoto, setStep, setStock, stockFor,
   stockItems,
@@ -29,7 +30,10 @@ const bearer = (h: string | undefined) => h?.replace(/^Bearer /, '');
 
 router.post('/api/cleaning/cron/run', async (c) => {
   if (!hasCronSecret(bearer(c.req.header('Authorization')))) return c.json({ error: 'Unauthorized' }, 401);
-  return c.json({ results: await runCleaningForAll() });
+  const results = await runCleaningForAll();
+  // The same tick keeps the booking table up to date (about hourly). After the cleaning run, and never in its way.
+  const bookings = await syncSmoobuForAll().catch((e: any) => ({ error: e.message }));
+  return c.json({ results, bookings });
 });
 
 // Messages waiting for WhatsApp. openclaw sends each one, then reports back. A message redirected to the

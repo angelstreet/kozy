@@ -72,11 +72,32 @@ export async function fetchSmoobuApartments(creds: SmoobuCredentials): Promise<S
   return data.apartments || [];
 }
 
+interface FetchOptions { lookbackDays?: number; showCancellation?: boolean; signal?: AbortSignal }
+
+/** How far back a sync of the booking table looks (SMOOBU_SYNC_LOOKBACK_DAYS, 90 by default). */
+export function syncLookbackDays(): number {
+  const days = Number(process.env.SMOOBU_SYNC_LOOKBACK_DAYS);
+  return Number.isInteger(days) && days > 0 ? days : 90;
+}
+
+/**
+ * The reservations a sync of the booking table needs, cancelled ones included: without them a stay called off
+ * keeps counting. `allHistory` is for a home that has no booking yet.
+ */
+export const fetchForSync = (creds: SmoobuCredentials, allHistory: boolean, signal?: AbortSignal) =>
+  fetchSmoobuBookings(creds, allHistory, { lookbackDays: syncLookbackDays(), showCancellation: true, signal });
+
+export async function hasNoBooking(propertyId: number): Promise<boolean> {
+  const res = await db.execute({ sql: 'SELECT COUNT(*) as c FROM booking WHERE property_id = ?', args: [propertyId] });
+  return Number((res.rows[0] as any).c) === 0;
+}
+
 /**
  * Fetch all reservations from Smoobu API
  * Docs: https://docs.smoobu.com/#get-bookings-api
  */
-export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = false): Promise<SmoobuReservation[]> {
+export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = false,
+  { lookbackDays = 30, showCancellation = false, signal }: FetchOptions = {}): Promise<SmoobuReservation[]> {
   let fromDate: string;
   let toDate: string;
   
@@ -85,7 +106,7 @@ export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = f
     toDate = '2030-12-31';
   } else {
     const from = new Date();
-    from.setDate(from.getDate() - 30);
+    from.setDate(from.getDate() - lookbackDays);
     fromDate = from.toISOString().split('T')[0];
     const to = new Date();
     to.setMonth(to.getMonth() + 12);
@@ -99,7 +120,8 @@ export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = f
   while (page <= pageCount) {
     const response = await smoobuFetch(
       creds,
-      `/api/reservations?from=${fromDate}&to=${toDate}&page_size=100&page=${page}`,
+      `/api/reservations?from=${fromDate}&to=${toDate}&page_size=100&page=${page}${showCancellation ? '&showCancellation=true' : ''}`,
+      { signal },
     );
 
     if (!response.ok) {
@@ -224,142 +246,76 @@ export function enrichBookingFromSmoobu(
 }
 
 /**
- * Sync bookings from Smoobu.
- * Strategy:
- *   - fullSync=true (first time): DELETE all + INSERT all history
- *   - fullSync=false (regular): UPSERT by reference_id — keeps historical data untouched
+ * Sync one home's bookings from Smoobu: UPSERT by reference_id, and mark the cancelled ones. Rows Smoobu no longer
+ * sends (older than the lookback) stay untouched. A home with no booking yet gets the whole history.
  */
 export async function syncSmoobuBookings(propertyId: number, creds: SmoobuCredentials, apartmentId?: number, fullSync = false) {
-  // Check if this property has ever been synced
-  const existingCount = await db.execute({
-    sql: 'SELECT COUNT(*) as c FROM booking WHERE property_id = ?',
-    args: [propertyId],
-  });
-  const hasData = Number((existingCount.rows[0] as any).c) > 0;
-  
-  // Auto-detect: first sync = full, subsequent = incremental
-  const isFullSync = fullSync || !hasData;
+  const isFullSync = fullSync || await hasNoBooking(propertyId);
+  const reservations = await fetchForSync(creds, isFullSync);
+  return { ...await applyReservations(propertyId, reservations, apartmentId), mode: isFullSync ? 'full' : 'incremental' };
+}
 
-  let smoobuReservations = await fetchSmoobuBookings(creds, isFullSync);
+/** Write already fetched reservations to one home's bookings, all or nothing. */
+export async function applyReservations(propertyId: number, reservations: SmoobuReservation[], apartmentId?: number) {
+  // Cancellations first: a reference that is also live was made again, and the upsert below brings it back.
+  const statements: { sql: string; args: any[] }[] = reservations.filter((r) => r.type === 'cancellation').map((r) => ({
+    sql: `UPDATE booking SET status = 'cancelled' WHERE property_id = ? AND reference_id = ?`,
+    args: [propertyId, referenceOf(r)],
+  }));
 
-  // Mark cancelled bookings in DB before filtering them out
-  const cancellations = smoobuReservations.filter(r => r.type === 'cancellation');
-  if (!isFullSync && cancellations.length > 0) {
-    for (const c of cancellations) {
-      const refId = referenceOf(c);
-      await db.execute({
-        sql: `UPDATE booking SET status = 'cancelled' WHERE property_id = ? AND reference_id = ?`,
-        args: [propertyId, refId],
-      });
-    }
-  }
-
-  // Filter out cancellations - only keep actual reservations
-  smoobuReservations = smoobuReservations.filter(r => r.type !== 'cancellation');
-
+  let live = reservations.filter((r) => r.type !== 'cancellation');
   if (apartmentId) {
-    smoobuReservations = smoobuReservations.filter(r => r.apartment.id === apartmentId);
+    live = live.filter((r) => r.apartment?.id === Number(apartmentId));
+  } else if (new Set(live.map((r) => r.apartment?.id)).size > 1) {
+    live = []; // a home not linked to an apartment must not receive every apartment's stays
   }
+  const byReference = new Map(live.map((r) => [referenceOf(r), r]));
 
-  let deleted = 0;
+  const existing = await db.execute({ sql: 'SELECT reference_id FROM booking WHERE property_id = ?', args: [propertyId] });
+  const known = new Set(existing.rows.map((r: any) => String(r.reference_id)));
   let created = 0;
   let updated = 0;
 
-  if (isFullSync) {
-    // Full sync: clean slate for bookings. Cleaning tasks stay: they are keyed on the Smoobu id (booking_ref).
-    const deleteResult = await db.execute({ sql: 'DELETE FROM booking WHERE property_id = ?', args: [propertyId] });
-    deleted = Number(deleteResult.rowsAffected) || 0;
-  }
-
-  for (const reservation of smoobuReservations) {
-    const referenceId = referenceOf(reservation);
-    const source = reservation.channel?.name?.toLowerCase() || 'smoobu';
-
-    if (isFullSync) {
-      // Full sync: straight INSERT (table was cleared)
-      await db.execute({
+  for (const [referenceId, reservation] of byReference) {
+    const values = [
+      reservation.arrival, reservation.departure,
+      reservation['guest-name'] || null, reservation.email || null, reservation.phone || null,
+      reservation.adults || null, reservation.children || null,
+      reservation['check-in'] || null, reservation['check-out'] || null,
+      reservation.price || null, reservation['price-paid'] ? 1 : 0,
+      reservation.prepayment || null, reservation['prepayment-paid'] ? 1 : 0,
+      reservation.deposit || null, reservation['deposit-paid'] ? 1 : 0,
+      reservation.notice || null, reservation.language || null,
+      reservation.channel?.name || null, reservation.apartment?.name || null,
+      reservation.channel?.name?.toLowerCase() || 'smoobu',
+    ];
+    if (known.has(referenceId)) {
+      statements.push({
+        sql: `UPDATE booking SET checkin_date=?, checkout_date=?, guest_name=?,
+          email=?, phone=?, adults=?, children=?, checkin_time=?, checkout_time=?,
+          price=?, price_paid=?, prepayment=?, prepayment_paid=?, deposit=?, deposit_paid=?,
+          notice=?, language=?, channel_name=?, apartment_name=?, source=?,
+          status=CASE WHEN status = 'cancelled' THEN NULL ELSE status END
+          WHERE property_id=? AND reference_id=?`,
+        args: [...values, propertyId, referenceId],
+      });
+      updated++;
+    } else {
+      statements.push({
         sql: `INSERT INTO booking (
-          property_id, reference_id, checkin_date, checkout_date, guest_name,
+          checkin_date, checkout_date, guest_name,
           email, phone, adults, children, checkin_time, checkout_time,
           price, price_paid, prepayment, prepayment_paid, deposit, deposit_paid,
-          notice, language, channel_name, apartment_name, source
+          notice, language, channel_name, apartment_name, source, property_id, reference_id
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          propertyId, referenceId, reservation.arrival, reservation.departure,
-          reservation['guest-name'] || null, reservation.email || null, reservation.phone || null,
-          reservation.adults || null, reservation.children || null,
-          reservation['check-in'] || null, reservation['check-out'] || null,
-          reservation.price || null, reservation['price-paid'] ? 1 : 0,
-          reservation.prepayment || null, reservation['prepayment-paid'] ? 1 : 0,
-          reservation.deposit || null, reservation['deposit-paid'] ? 1 : 0,
-          reservation.notice || null, reservation.language || null,
-          reservation.channel?.name || null, reservation.apartment?.name || null, source,
-        ],
+        args: [...values, propertyId, referenceId],
       });
       created++;
-    } else {
-      // Incremental: check if exists by reference_id, then update or insert
-      const existing = await db.execute({
-        sql: 'SELECT id FROM booking WHERE property_id = ? AND reference_id = ?',
-        args: [propertyId, referenceId],
-      });
-      if (existing.rows.length > 0) {
-        // Live again under a reference that was cancelled: it stands.
-        await db.execute({
-          sql: `UPDATE booking SET checkin_date=?, checkout_date=?, guest_name=?,
-            email=?, phone=?, adults=?, children=?, checkin_time=?, checkout_time=?,
-            price=?, price_paid=?, prepayment=?, prepayment_paid=?, deposit=?, deposit_paid=?,
-            notice=?, language=?, channel_name=?, apartment_name=?, source=?,
-            status=CASE WHEN status = 'cancelled' THEN NULL ELSE status END
-            WHERE property_id=? AND reference_id=?`,
-          args: [
-            reservation.arrival, reservation.departure,
-            reservation['guest-name'] || null, reservation.email || null, reservation.phone || null,
-            reservation.adults || null, reservation.children || null,
-            reservation['check-in'] || null, reservation['check-out'] || null,
-            reservation.price || null, reservation['price-paid'] ? 1 : 0,
-            reservation.prepayment || null, reservation['prepayment-paid'] ? 1 : 0,
-            reservation.deposit || null, reservation['deposit-paid'] ? 1 : 0,
-            reservation.notice || null, reservation.language || null,
-            reservation.channel?.name || null, reservation.apartment?.name || null, source,
-            propertyId, referenceId,
-          ],
-        });
-        updated++;
-      } else {
-        await db.execute({
-          sql: `INSERT INTO booking (
-            property_id, reference_id, checkin_date, checkout_date, guest_name,
-            email, phone, adults, children, checkin_time, checkout_time,
-            price, price_paid, prepayment, prepayment_paid, deposit, deposit_paid,
-            notice, language, channel_name, apartment_name, source
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          args: [
-            propertyId, referenceId, reservation.arrival, reservation.departure,
-            reservation['guest-name'] || null, reservation.email || null, reservation.phone || null,
-            reservation.adults || null, reservation.children || null,
-            reservation['check-in'] || null, reservation['check-out'] || null,
-            reservation.price || null, reservation['price-paid'] ? 1 : 0,
-            reservation.prepayment || null, reservation['prepayment-paid'] ? 1 : 0,
-            reservation.deposit || null, reservation['deposit-paid'] ? 1 : 0,
-            reservation.notice || null, reservation.language || null,
-            reservation.channel?.name || null, reservation.apartment?.name || null, source,
-          ],
-        });
-        created++;
-      }
     }
   }
+  if (statements.length) await db.batch(statements, 'write');
 
-  return {
-    source: 'smoobu',
-    propertyId,
-    mode: isFullSync ? 'full' : 'incremental',
-    smoobuReservations: smoobuReservations.length,
-    deleted,
-    created,
-    updated,
-  };
+  return { source: 'smoobu', propertyId, smoobuReservations: byReference.size, created, updated };
 }
 
 /**
