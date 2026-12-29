@@ -68,15 +68,17 @@ const messagesPage = (creds: SmoobuCredentials, bookingId: number, page: number)
 
 const squash = (s: string) => s.replace(/\s+/g, '');
 
-/** The guest wrote last. Kozy's own automatic messages do not count as an answer. */
-export function needsReply(messages: InboxMessage[], automaticBodies: string[]): boolean {
+/** The latest guest message still waiting for an answer. Kozy's own automatic messages do not count as one. */
+export function unansweredMessage(messages: InboxMessage[], automaticBodies: string[]): InboxMessage | null {
   const automatic = new Set(automaticBodies.map(squash));
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].from === 'guest') return true;
-    if (!automatic.has(squash(messages[i].text))) return false;
+    if (messages[i].from === 'guest') return messages[i];
+    if (!automatic.has(squash(messages[i].text))) return null;
   }
-  return false;
+  return null;
 }
+
+export const needsReply = (messages: InboxMessage[], automaticBodies: string[]) => unansweredMessage(messages, automaticBodies) !== null;
 
 async function automaticBodies(userId: string, bookingIds: number[]): Promise<Map<number, string[]>> {
   const out = new Map<number, string[]>();
@@ -160,10 +162,13 @@ export async function listConversations(userId: string, page = 1, refresh = fals
     for (let t = queue.shift(); t; t = queue.shift()) {
       const bookingId = Number(t.booking!.id);
       let reply: boolean | null = null;
+      let question: string | undefined; // previewed instead of an automatic message sent after it
       if (!paused) {
         try {
           const tail = await conversationTail(userId, creds, bookingId, Number(t.latest_message?.id));
-          reply = needsReply(tail, automatic.get(bookingId) || []);
+          const waiting = unansweredMessage(tail, automatic.get(bookingId) || []);
+          reply = waiting !== null;
+          question = waiting?.text;
         } catch (e) {
           if (!(e instanceof MessagingError)) throw e;
           if (e.code === 'smoobu_rate_limit') paused = true;
@@ -173,7 +178,7 @@ export async function listConversations(userId: string, page = 1, refresh = fals
         bookingId,
         guestName: t.booking!.guest_name || '',
         propertyName: apartments.get(Number(t.apartment!.id))!,
-        lastMessage: readable(t.latest_message?.text_content, t.latest_message?.html_content).replace(/\s+/g, ' ').slice(0, 200),
+        lastMessage: (question ?? readable(t.latest_message?.text_content, t.latest_message?.html_content)).replace(/\s+/g, ' ').slice(0, 200),
         lastAt: t.latest_message?.created_at || null,
         needsReply: reply,
       });

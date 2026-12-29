@@ -170,7 +170,21 @@ async function currentBookings(creds: SmoobuCredentials): Promise<BookingForMess
   return (await fetchSmoobuBookings(creds)).map(toMessagingBooking);
 }
 
-/** Preview for the owner: what is due now and what goes out in the next `days` days. */
+const messageKey = (bookingId: unknown, templateKey: unknown) => `${bookingId}:${templateKey}`;
+
+/** The messages in the log with this status, as "<booking>:<template>". A 'sent' one never goes out again. */
+async function loggedMessages(userId: string, status: 'sent' | 'dry_run'): Promise<Set<string>> {
+  const { rows } = await db.execute({
+    sql: 'SELECT smoobu_booking_id, template_key FROM message_log WHERE user_id = ? AND status = ?',
+    args: [userId, status],
+  });
+  return new Set((rows as any[]).map((r) => messageKey(r.smoobu_booking_id, r.template_key)));
+}
+
+/**
+ * Preview for the owner: what is due now and what goes out in the next `days` days, without what is already sent.
+ * `tested` marks a message written to the log in Test mode: it has not reached the guest.
+ */
 export async function previewMessages(userId: string, days = 7, now = new Date()) {
   const creds = await loadCredentials(userId);
   if (!creds) throw new Error('Smoobu API key not configured');
@@ -178,7 +192,11 @@ export async function previewMessages(userId: string, days = 7, now = new Date()
     currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId), getSettings(userId),
   ]);
   const planned = planMessages(bookings, templates, placeholders, now, now, new Date(now.getTime() + days * 86400000));
-  return { settings, templates: templates.length, messages: planned };
+  const [sent, tested] = await Promise.all([loggedMessages(userId, 'sent'), loggedMessages(userId, 'dry_run')]);
+  const messages = planned
+    .filter((m) => !sent.has(messageKey(m.bookingId, m.templateKey)))
+    .map((m) => ({ ...m, tested: tested.has(messageKey(m.bookingId, m.templateKey)) }));
+  return { settings, templates: templates.length, messages };
 }
 
 /**
@@ -195,15 +213,11 @@ export async function runMessaging(userId: string, now = new Date()) {
     currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId),
   ]);
   const due = planMessages(bookings, templates, placeholders, now, now, now).filter((m) => m.due);
-  const sentRows = (await db.execute({
-    sql: "SELECT smoobu_booking_id, template_key FROM message_log WHERE user_id = ? AND status = 'sent'",
-    args: [userId],
-  })).rows as any[];
-  const alreadySent = new Set(sentRows.map((r) => `${r.smoobu_booking_id}:${r.template_key}`));
+  const alreadySent = await loggedMessages(userId, 'sent');
 
   let sent = 0, recorded = 0, failed = 0;
   for (const m of due) {
-    if (alreadySent.has(`${m.bookingId}:${m.templateKey}`)) continue;
+    if (alreadySent.has(messageKey(m.bookingId, m.templateKey))) continue;
     const live = settings.mode === 'live' && settings.liveChannels.includes(m.channel);
     let status = 'dry_run', error: string | null = null;
     if (live) {

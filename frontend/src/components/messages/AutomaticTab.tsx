@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, CalendarCheck, CheckCircle2, ChevronDown, Clock, Eye, KeyRound, Loader2, LogOut,
   MessageSquare, Star, Trash2, type LucideIcon,
@@ -7,7 +7,7 @@ import { apiFetch } from '@/api';
 import { errorText, templateLabel, type Template } from './shared';
 
 type Mode = 'off' | 'dry_run' | 'live';
-interface Planned { bookingId: number; templateKey: string; channel: string; guestName: string; sendAt: string; due: boolean; body: string }
+interface Planned { bookingId: number; templateKey: string; channel: string; guestName: string; sendAt: string; due: boolean; body: string; tested?: boolean }
 interface LogRow { smoobu_booking_id: number; template_key: string; mode: string; status: string; guest_name: string; created_at: string; error: string | null }
 
 const CHANNELS = ['Airbnb', 'Booking.com', 'Direct booking'];
@@ -39,8 +39,11 @@ function Switch({ on, label, onChange, busy }: { on: boolean; label: string; onC
   );
 }
 
-/** Off / Test / Live, live channels, templates, the next 7 days and the log. */
-export default function AutomaticTab({ fr }: { fr: boolean }) {
+/**
+ * Off / Test / Live, live channels, templates, the next 7 days and the log.
+ * `planned` ("<booking>:<template>") is the message to show open on arrival.
+ */
+export default function AutomaticTab({ fr, planned: target = '' }: { fr: boolean; planned?: string }) {
   const locale = fr ? 'fr-FR' : 'en-GB';
   const label = (key: string) => templateLabel(key, fr);
 
@@ -52,7 +55,8 @@ export default function AutomaticTab({ fr }: { fr: boolean }) {
   const [plannedError, setPlannedError] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busyKey, setBusyKey] = useState('');
-  const [open, setOpen] = useState<string>('');
+  const [open, setOpen] = useState<string>(target);
+  const targetRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +80,12 @@ export default function AutomaticTab({ fr }: { fr: boolean }) {
   }, [fr]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Once the list is there, bring the message asked for into view.
+  useEffect(() => {
+    targetRef.current?.scrollIntoView({ block: 'center' });
+    targetRef.current?.focus({ preventScroll: true });
+  }, [planned]);
 
   const saveSettings = async (nextMode: Mode, channels = liveChannels) => {
     if (nextMode === 'live' && mode !== 'live') {
@@ -176,13 +186,14 @@ export default function AutomaticTab({ fr }: { fr: boolean }) {
             const expanded = open === id;
             return (
               <div key={id}>
-                <button className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-soft" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : id)}>
+                <button ref={id === target ? targetRef : undefined} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-soft" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : id)}>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-semibold truncate">{label(m.templateKey)} · {m.guestName}</div>
                     <div className="text-[13px] text-muted mt-0.5 truncate">
                       {new Date(m.sendAt).toLocaleString(locale, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {m.channel}
                     </div>
                   </div>
+                  {m.tested && <span className="pill bg-info-tint text-info"><Eye size={14} aria-hidden />{fr ? 'Testé, non envoyé' : 'Tested, not sent'}</span>}
                   <ChevronDown size={18} className={`text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />
                 </button>
                 {expanded && <p className="px-4 pb-4 text-sm leading-relaxed whitespace-pre-line">{m.body}</p>}
