@@ -61,5 +61,21 @@ export function railsErrors(r: { base: string; min: string; max: string }): Arra
   return [];
 }
 
+/**
+ * What the settings form would save: only what changed, so that a new fee does not turn a range taken from PriceLabs into
+ * the owner's own, and a starting range outside the limits does not hold the fee back. `send` is null when nothing can be saved.
+ */
+export function settingsToSave(form: { rails: Record<keyof Rails, string>; fee: string }, saved: Pick<Pricing, 'rails' | 'cleaning_fee'>) {
+  const railsChanged = (['base', 'min', 'max'] as const).some((k) => Number(form.rails[k]) !== saved.rails[k]);
+  const feeChanged = Number(form.fee) !== saved.cleaning_fee;
+  const wrongRails = railsChanged ? railsErrors(form.rails) : [];
+  const wrongFee = feeWrong(form.fee);
+  const send = !(railsChanged || feeChanged) || wrongRails.length || wrongFee ? null : {
+    ...(railsChanged ? { base: Number(form.rails.base), min: Number(form.rails.min), max: Number(form.rails.max) } : {}),
+    ...(feeChanged ? { cleaning_fee: Number(form.fee) } : {}),
+  };
+  return { wrongRails, wrongFee, send };
+}
+
 /** Whole euros from 0 to 1000. */
 export const feeWrong = (v: string) => !/^\d+$/.test(v.trim()) || Number(v) > 1000;

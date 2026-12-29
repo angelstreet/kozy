@@ -6,7 +6,7 @@ import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import FormField from '@/components/FormField';
-import { feeWrong, gap, monthsOf, railsErrors, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
+import { gap, monthsOf, settingsToSave, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
 
 // Kozy's own prices next to the price shown today, PriceLabs' and the market. Test mode: this page sends nothing.
 
@@ -91,21 +91,15 @@ export default function Pricing() {
     load(propertyId);
   }, [propertyId, load]);
 
-  const wrongRails = railsErrors(rails);
-  const railsChanged = Boolean(data) && (Number(rails.base) !== data!.rails.base || Number(rails.min) !== data!.rails.min || Number(rails.max) !== data!.rails.max);
-  const wrongFee = Boolean(data) && feeWrong(fee);
-  const feeChanged = Boolean(data) && Number(fee) !== data!.cleaning_fee;
+  const { wrongRails, wrongFee, send } = data ? settingsToSave({ rails, fee }, data)
+    : { wrongRails: [] as Array<keyof PricingData['rails']>, wrongFee: false, send: null };
 
   const saveRails = async () => {
-    if (propertyId === null || wrongRails.length || wrongFee) return;
+    if (propertyId === null || !send) return;
     setRailsState('saving');
     const res = await apiFetch(`/properties/${propertyId}/pricing/settings`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      // Only what changed: a new fee must not turn a range taken from PriceLabs into the owner's own.
-      body: JSON.stringify({
-        ...(railsChanged ? { base: Number(rails.base), min: Number(rails.min), max: Number(rails.max) } : {}),
-        ...(feeChanged ? { cleaning_fee: Number(fee) } : {}),
-      }),
+      body: JSON.stringify(send),
     }).catch(() => null);
     if (shown.current !== propertyId) return;
     if (!res?.ok) { setRailsState('failed'); return; }
@@ -250,7 +244,7 @@ export default function Pricing() {
                 hint={wrongFee ? tr('Whole euros, 0 to 1000.', 'Euros entiers, de 0 à 1000.')
                   : tr('Taken out of past bookings to find the price per night.', 'Retirés des réservations passées pour trouver le prix par nuit.')} />
               <div className="flex items-center gap-3 flex-wrap">
-                <button type="submit" className="btn-primary" disabled={!(railsChanged || feeChanged) || wrongRails.length > 0 || wrongFee || railsState === 'saving'}>
+                <button type="submit" className="btn-primary" disabled={!send || railsState === 'saving'}>
                   {railsState === 'saving' && <Loader2 size={18} className="animate-spin" aria-hidden />}
                   {tr('Recalculate', 'Recalculer')}
                 </button>

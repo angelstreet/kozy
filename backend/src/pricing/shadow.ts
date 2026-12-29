@@ -36,7 +36,7 @@ export interface ShadowNight {
 }
 export interface Shadow {
   snapshot_date: string; rails: Rails; rails_source: RailsSource; pricelabs: PriceLabsState; history_nights: number;
-  /** False when Smoobu did not give the booking days: priced without the pace, and tried again by the daily run. */
+  /** False when Smoobu did not give the booking days, now or earlier the same day: priced without the pace, and tried again by the daily run. */
   booking_days: boolean;
   cleaning_fee: number;
   nights: ShadowNight[];
@@ -120,17 +120,20 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     args: [propertyId, from, until],
   })).rows as any[];
   // The booking table does not keep the day a stay was booked, and a sync only goes back 30 days: it is read from
-  // Smoobu here. Without it the prices still come out, only without the pace and this home's own distance effect.
-  const [history, priceLabs, { rails: saved, cleaningFee }] = await Promise.all([
+  // Smoobu here. When that fails, what was read earlier the same day is used again: it is the booking days that are kept,
+  // not the prices, so that a new range or fee still counts. With neither, the prices still come out, only without the
+  // pace and this home's own distance effect.
+  const [read, priceLabs, { rails: saved, cleaningFee }] = await Promise.all([
     rows.length ? fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
-      console.error('Smoobu booking days call failed, pricing without the pace:', e);
+      console.error('Smoobu booking days call failed:', e);
       return null;
-    }) : { days: new Map<string, string>(), cancelled: [] },
+    }) : { days: new Map<string, string>(), calledOff: [], cancelled: [] },
     readPriceLabs(userId, apartment, today, until),
     savedSettings(propertyId),
   ]);
+  const history = read ?? await historyEarlierToday(propertyId, today);
   // Our table can miss a cancellation: what Smoobu calls cancelled is no stay, whatever the table says.
-  const calledOff = new Set(history?.cancelled.map((c) => c.reference));
+  const calledOff = new Set(history?.calledOff);
   const model = learn({
     today, cleaningFee, cancelled: history?.cancelled,
     stays: rows.filter((b) => !calledOff.has(String(b.reference_id))).map((b) => ({
@@ -170,7 +173,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
 
   const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights,
     booking_days: history !== null, cleaning_fee: cleaningFee, nights };
-  await store(propertyId, shadow, theirRails);
+  await store(propertyId, shadow, theirRails, rows.length ? read : null);
   return shadow;
 }
 
@@ -178,7 +181,7 @@ const COLUMNS = ['property_id', 'snapshot_date', 'stay_date', 'available', 'smoo
   'kozy_reasons', 'pricelabs_price', 'pricelabs_raw', 'pricelabs_min_stay', 'pricelabs_demand', 'market_p25', 'market_p50', 'market_p75', 'market_p90'];
 const CHUNK = 100;
 
-async function store(propertyId: number, s: Shadow, theirRails: Rails | null) {
+async function store(propertyId: number, s: Shadow, theirRails: Rails | null, history: BookingHistory | null) {
   const statements: { sql: string; args: any[] }[] = [
     { sql: 'DELETE FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ?', args: [propertyId, s.snapshot_date] },
   ];
@@ -196,12 +199,25 @@ async function store(propertyId: number, s: Shadow, theirRails: Rails | null) {
       args: [propertyId, theirRails.base, theirRails.min, theirRails.max],
     });
   }
+  if (history) {
+    statements.push({
+      sql: 'INSERT OR REPLACE INTO pricing_booking_history (property_id, read_on, history) VALUES (?, ?, ?)',
+      args: [propertyId, s.snapshot_date, JSON.stringify({ ...history, days: [...history.days] })],
+    });
+  }
   statements.push({
     sql: `INSERT OR REPLACE INTO pricing_run (property_id, snapshot_date, rails_source, base_price, min_price, max_price, pricelabs, history_nights, booking_days)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [propertyId, s.snapshot_date, s.rails_source, s.rails.base, s.rails.min, s.rails.max, s.pricelabs, s.history_nights, s.booking_days ? 1 : 0],
   });
   await db.batch(statements, 'write');
+}
+
+async function historyEarlierToday(propertyId: number, day: string): Promise<BookingHistory | null> {
+  const row = (await db.execute({ sql: 'SELECT history FROM pricing_booking_history WHERE property_id = ? AND read_on = ?', args: [propertyId, day] })).rows[0] as any;
+  if (!row) return null;
+  const kept = JSON.parse(String(row.history));
+  return { ...kept, days: new Map(kept.days) };
 }
 
 const numberOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -265,6 +281,7 @@ export async function forgetShadow(propertyIds: number[], day: string, everythin
       ...(everything ? [
         { sql: 'DELETE FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ?', args: [id, day] },
         { sql: 'DELETE FROM pricelabs_rails WHERE property_id = ?', args: [id] },
+        { sql: 'DELETE FROM pricing_booking_history WHERE property_id = ?', args: [id] },
       ] : []),
     ], 'write');
   }
@@ -272,6 +289,6 @@ export async function forgetShadow(propertyIds: number[], day: string, everythin
 
 /** A property that goes away takes its prices with it. */
 export async function dropPricing(propertyId: number) {
-  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails'].map((t) => (
+  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails', 'pricing_booking_history'].map((t) => (
     { sql: `DELETE FROM ${t} WHERE property_id = ?`, args: [propertyId] })), 'write');
 }

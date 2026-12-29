@@ -18,7 +18,7 @@ const { encryptApiKey, decryptApiKey } = await import('../encryption.js');
 const { serializeSmoobuCredentials } = await import('../smoobu-client.js');
 const { parisClock } = await import('../cleaning/engine.js');
 const { buildShadow } = await import('../pricing/shadow.js');
-const { BOOKING_HISTORY_MS, fetchBookingHistory } = await import('../smoobu-sync.js');
+const { BOOKING_HISTORY_MS, fetchBookingHistory, syncSmoobuBookings } = await import('../smoobu-sync.js');
 
 type Call = { method: string; url: URL; body: any; key: string | null };
 let calls: Call[] = [];
@@ -99,7 +99,7 @@ beforeEach(async () => {
   smoobuDown = false;
   closed = new Set();
   reservations = [];
-  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails']) await db.execute(`DELETE FROM ${t}`);
+  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails', 'pricing_booking_history']) await db.execute(`DELETE FROM ${t}`);
   const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
   for (const u of ['owner', 'other']) await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: [u, key] });
   await db.execute(`INSERT INTO property (id, name, user_id, smoobu_apartment_id) VALUES
@@ -214,15 +214,16 @@ test('what PriceLabs said earlier in the day survives a later failure', async ()
 
 test('a property that changes apartment or goes away takes its prices with it', async () => {
   const fields = { name: 'Studio', address: '', checkout_time: '11:00', checkin_time: '15:00', cleaning_mins: 60, rate: 0, sunday_rate: 0, color: '' };
+  await db.batch([stay(plus(-5), 100, 'REF1')], 'write');
   await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 90, max: 110 });
   assert.equal(await count('pricing_snapshot'), 365);
   await req('owner', 'PUT', '/api/properties/1', { ...fields, smoobu_apartment_id: 77 });
-  assert.equal(await count('pricing_snapshot'), 365);
+  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_booking_history')], [365, 1]);
   await req('owner', 'PUT', '/api/properties/1', { ...fields, smoobu_apartment_id: 80 });
-  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_run'), await count('pricing_settings')], [0, 0, 1]);
+  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_run'), await count('pricing_settings'), await count('pricing_booking_history')], [0, 0, 1, 0]);
   await req('owner', 'GET', '/api/properties/1/pricing');
   await req('owner', 'DELETE', '/api/properties/1');
-  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_run'), await count('pricing_settings')], [0, 0, 0]);
+  assert.deepEqual([await count('pricing_snapshot'), await count('pricing_run'), await count('pricing_settings'), await count('pricing_booking_history')], [0, 0, 0, 0]);
 });
 
 test('the history shapes the price: a dear month stays dear', async () => {
@@ -269,8 +270,20 @@ test('the pace comes from the booking days read in Smoobu; without them the pric
   assert.ok(!(await at90()).reasons.includes('ahead'));
   closed = new Set(stays.map((x) => x.from));
 
+  // Smoobu stops giving them: the ones read earlier today still count, and a new range is still applied.
+  const before = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
   reservations = 'down';
+  assert.deepEqual((await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body, before);
+  assert.equal(before.booking_days, true);
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: fast.kozy - 1 });
+  const capped = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual([capped.booking_days, capped.nights[90].kozy, capped.nights[90].kozy_raw], [true, fast.kozy - 1, fast.kozy_raw]);
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+
+  // Read on another day only: not used.
+  await db.execute({ sql: 'UPDATE pricing_booking_history SET read_on = ?', args: [plus(-1)] });
   const plain = await at90();
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.booking_days, false);
   assert.ok(!plain.reasons.includes('ahead'));
   assert.ok(plain.kozy > 0 && plain.kozy < fast.kozy);
   assert.equal(smoobuWrites().length, 0);
@@ -330,6 +343,28 @@ test('a stay Smoobu calls cancelled is left out, even when our table still has i
   const { body } = await req('owner', 'GET', '/api/properties/1/pricing');
   assert.equal(body.history_nights, 100);
   assert.ok(calls.filter((c) => c.url.pathname === '/api/reservations').every((c) => c.url.searchParams.get('showCancellation') === 'true'));
+});
+
+test('an owner block that was lifted is no stay, and no lost demand either', async () => {
+  const line = { arrival: plus(-30), departure: plus(-28), 'created-at': `${plus(-60)} 10:00`, 'modified-at': `${plus(-40)} 10:00`, apartment: { id: 77 } };
+  reservations = [{ ...line, id: 1, type: 'cancellation', 'is-blocked-booking': true }, { ...line, id: 2, type: 'cancellation', 'is-blocked-booking': false },
+    { ...line, id: 3, type: 'cancellation', 'is-blocked-booking': true }, { ...line, id: 3, type: 'reservation' }];
+  const { calledOff, cancelled } = await fetchBookingHistory({ keyId: 'x' }, 77, plus(-60), today);
+  assert.deepEqual(calledOff, ['smoobu-1', 'smoobu-2']);
+  assert.deepEqual(cancelled.map((c) => c.reference), ['smoobu-2']);
+  // Still in our table: the block and the stay are both left out.
+  await db.batch([stay(plus(-30), 100, 'smoobu-1'), stay(plus(-20), 100, 'smoobu-2'), stay(plus(-10), 100, 'smoobu-3')], 'write');
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.history_nights, 1);
+});
+
+test('a sync brings back a stay made again under a reference that was cancelled', async () => {
+  await db.batch([stay(plus(5), 100, 'REF1'), stay(plus(10), 100, 'REF2'), stay(plus(15), 100, 'REF3')], 'write');
+  await db.execute("UPDATE booking SET status = 'cancelled' WHERE reference_id IN ('REF1', 'REF2')");
+  const line = (id: number, from: number, type: string) => ({ id, type, 'reference-id': `REF${id}`, arrival: plus(from), departure: plus(from + 1), price: 100, apartment: { id: 77, name: 'Studio' } });
+  reservations = [line(1, 5, 'reservation'), line(2, 10, 'cancellation'), line(3, 15, 'cancellation')];
+  assert.equal((await syncSmoobuBookings(1, { keyId: 'x' }, 77)).mode, 'incremental');
+  const rows = (await db.execute('SELECT reference_id, status FROM booking ORDER BY reference_id')).rows.map((r: any) => [r.reference_id, r.status]);
+  assert.deepEqual(rows, [['REF1', null], ['REF2', 'cancelled'], ['REF3', 'cancelled']]);
 });
 
 test('the cleaning fee: saved with or without a range, taken out of past stays, and kept when the range is reset', async () => {

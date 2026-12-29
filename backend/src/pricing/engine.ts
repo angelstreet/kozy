@@ -173,14 +173,16 @@ function fillMonths(known: Array<number | null>): number[] {
 
 /** When no month has both weekend and weekday nights to compare. */
 const USUAL_WEEKEND = 1.1;
-/** Weekend against weekday inside the same month, so the season does not pass for a weekend effect. */
+/** What a weekend may add when pricing. What past weekends really added has no limit: see `learn`. */
+const cappedLift = (lift: number) => clamp(lift, 1, 1.3);
+/** Weekend against weekday inside the same month, so the season does not pass for a weekend effect. As paid, not capped. */
 function weekendLift(nights: SoldNight[]): number {
   const lifts = byMonth(nights).flatMap((ns) => {
     const we = ns.filter((n) => isWeekend(n.date)).map((n) => n.rate);
     const wd = ns.filter((n) => !isWeekend(n.date)).map((n) => n.rate);
     return we.length >= 4 && wd.length >= 4 ? [trimmedMean(we) / trimmedMean(wd)] : [];
   });
-  return lifts.length ? clamp(median(lifts), 1, 1.3) : USUAL_WEEKEND;
+  return lifts.length ? median(lifts) : USUAL_WEEKEND;
 }
 
 /** Learns the home from its stays, future ones included (they are only used for the pace). */
@@ -195,13 +197,14 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
 
   // A night sold on a weekend, on a holiday, in the last days or far ahead already carries that effect in its price: each
   // is taken out here, because pricing puts it back on the nights that call for it. What is left is a weekday price, so
-  // a month that sold mostly weekends is not taken for a dear month.
+  // a month that sold mostly weekends is not taken for a dear month. The weekend effect is taken out in full, beyond what
+  // pricing may put back: the rest would otherwise stay in the weekday price of the months that sold more weekends.
   const without = (nights: SoldNight[], effect: (n: SoldNight) => number) => nights.map((n) => ({ ...n, rate: n.rate / effect(n) }));
   const onWeekend = (lift: number) => (n: SoldNight) => (isWeekend(n.date) ? lift : 1);
   const distance = distanceOf(without(sold, onWeekend(weekendLift(sold))));
   const near = without(sold, (n) => (n.days === null ? 1 : distanceFactor(n.days, distance)));
-  const weekend = weekendLift(near);
-  const plain = without(near, onWeekend(weekend));
+  const paidLift = weekendLift(near);
+  const plain = without(near, onWeekend(paidLift));
   const known = byMonth(plain).map((ns) => (ns.length >= MIN_NIGHTS ? trimmedMean(ns.map((n) => n.rate)) : null));
   const usual = trimmedMean(plain.map((n) => n.rate));
   const base = known.some((k) => k !== null) ? fillMonths(known).map((p) => clamp(p, usual * 0.5, usual * 2.5)) : null;
@@ -218,7 +221,7 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
     if (use) tally[monthOf(date)].sold++;
   }
   return {
-    base, weekend, distance, nights: sold.length, uses, lost: lostNights(input.cancelled ?? []),
+    base, weekend: cappedLift(paidLift), distance, nights: sold.length, uses, lost: lostNights(input.cancelled ?? []),
     filling: tally.map((t) => (t.open >= MIN_NIGHTS ? t.sold / t.open : null)),
   };
 }

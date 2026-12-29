@@ -120,7 +120,11 @@ export const referenceOf = (r: Pick<SmoobuReservation, 'id' | 'reference-id'>) =
 
 /** A reservation that was called off: it held its nights from the day it was made until about its last change. */
 export interface CancelledStay { reference: string; checkin: string; checkout: string; bookedOn: string | null; cancelledOn: string | null }
-export interface BookingHistory { days: Map<string, string>; cancelled: CancelledStay[] }
+/**
+ * days = booking day by reference; calledOff = every reference that no longer stands; cancelled = the guests' stays among
+ * them, without the owner blocks that were lifted: those were never demand.
+ */
+export interface BookingHistory { days: Map<string, string>; calledOff: string[]; cancelled: CancelledStay[] }
 
 const MAX_PAGES = 30;
 /** For all the pages together: the caller has to answer within a minute, with or without these dates. */
@@ -135,6 +139,7 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
   withinMs = BOOKING_HISTORY_MS): Promise<BookingHistory> {
   const signal = AbortSignal.timeout(withinMs);
   const days = new Map<string, string>();
+  const calledOff = new Set<string>();
   const cancelled: CancelledStay[] = [];
   const live = new Set<string>();
   for (let page = 1, pages = 1; page <= pages; page++) {
@@ -148,7 +153,8 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
       if (r.apartment?.id !== apartment) continue;
       const reference = referenceOf(r), bookedOn = dayOf(r['created-at']);
       if (r.type === 'cancellation') {
-        cancelled.push({ reference, checkin: r.arrival, checkout: r.departure, bookedOn, cancelledOn: dayOf(r['modified-at'] ?? r.modifiedAt) });
+        calledOff.add(reference);
+        if (!r['is-blocked-booking']) cancelled.push({ reference, checkin: r.arrival, checkout: r.departure, bookedOn, cancelledOn: dayOf(r['modified-at'] ?? r.modifiedAt) });
       } else {
         live.add(reference);
         if (bookedOn) days.set(reference, bookedOn);
@@ -157,7 +163,7 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
     pages = data.page_count || 1;
   }
   // The same reference cancelled and live: the stay was made again, it stands.
-  return { days, cancelled: cancelled.filter((c) => !live.has(c.reference)) };
+  return { days, calledOff: [...calledOff].filter((r) => !live.has(r)), cancelled: cancelled.filter((c) => !live.has(c.reference)) };
 }
 
 /**
@@ -292,11 +298,13 @@ export async function syncSmoobuBookings(propertyId: number, creds: SmoobuCreden
         args: [propertyId, referenceId],
       });
       if (existing.rows.length > 0) {
+        // Live again under a reference that was cancelled: it stands.
         await db.execute({
           sql: `UPDATE booking SET checkin_date=?, checkout_date=?, guest_name=?,
             email=?, phone=?, adults=?, children=?, checkin_time=?, checkout_time=?,
             price=?, price_paid=?, prepayment=?, prepayment_paid=?, deposit=?, deposit_paid=?,
-            notice=?, language=?, channel_name=?, apartment_name=?, source=?
+            notice=?, language=?, channel_name=?, apartment_name=?, source=?,
+            status=CASE WHEN status = 'cancelled' THEN NULL ELSE status END
             WHERE property_id=? AND reference_id=?`,
           args: [
             reservation.arrival, reservation.departure,

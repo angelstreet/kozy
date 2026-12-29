@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feeWrong, gap, monthsOf, railsErrors, showsPriceLabs, summarise, type PricingNight } from './pricingView';
+import { feeWrong, gap, monthsOf, railsErrors, settingsToSave, showsPriceLabs, summarise, type PricingNight } from './pricingView';
 
 const night = (date: string, over: Partial<PricingNight> = {}): PricingNight => ({
   date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [],
@@ -34,6 +34,20 @@ test('guard rails are whole prices in order', () => {
   assert.deepEqual(railsErrors({ base: '', min: '8', max: '12.5' }), ['base', 'min', 'max']);
   assert.deepEqual(railsErrors({ base: '100', min: '120', max: '150' }), ['min']);
   assert.deepEqual(railsErrors({ base: '100', min: '80', max: '90' }), ['max']);
+});
+
+test('only what changed is saved, and a range outside the limits holds the fee back only once it is changed', () => {
+  const save = (rails: [string, string, string], fee: string, saved = { base: 9, min: 6, max: 14 }) =>
+    settingsToSave({ rails: { base: rails[0], min: rails[1], max: rails[2] }, fee }, { rails: saved, cleaning_fee: 20 });
+  // 9 / 6 / 14 is under the lowest price allowed.
+  assert.deepEqual(save(['9', '6', '14'], '35'), { wrongRails: [], wrongFee: false, send: { cleaning_fee: 35 } });
+  assert.deepEqual(save(['9', '6', '15'], '35'), { wrongRails: ['base', 'min'], wrongFee: false, send: null });
+  assert.deepEqual(save(['9', '', '14'], '35').send, null);
+  assert.deepEqual(save(['9', '6', '14'], 'x'), { wrongRails: [], wrongFee: true, send: null });
+  assert.deepEqual(save(['9', '6', '14'], '20').send, null);
+  const fine = { base: 100, min: 80, max: 150 };
+  assert.deepEqual(save(['110', '80', '150'], '20', fine).send, { base: 110, min: 80, max: 150 });
+  assert.deepEqual(save(['110', '80', '150'], '0', fine).send, { base: 110, min: 80, max: 150, cleaning_fee: 0 });
 });
 
 test('the cleaning fee is whole euros, none allowed', () => {
