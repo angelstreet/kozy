@@ -22,9 +22,11 @@ export function ymd(d: Date): string {
 /** Whole nights between two dates (negative when b is before a). */
 export const nightsBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 
-/** Owner blocks: direct bookings without a price. */
-export const isBlock = (b: Pick<StayRecord, 'channel_name' | 'source' | 'price'>) =>
-  (b.channel_name || b.source || '').toLowerCase().includes('direct') && !b.price;
+/** Owner blocks: Smoobu's "Blocked channel", or a direct booking without a price. */
+export const isBlock = (b: Pick<StayRecord, 'channel_name' | 'source' | 'price'>) => {
+  const channel = (b.channel_name || b.source || '').toLowerCase();
+  return channel.includes('blocked') || (channel.includes('direct') && !b.price);
+};
 
 const isCancelled = (b: Pick<StayRecord, 'status'>) => /^cancell?ed$/i.test(b.status || '');
 const hasRealName = (b: StayRecord) => Boolean(b.guest_name) && !/^(language:|message:|Check-(in|out)\s)/i.test(b.guest_name!.trim());
