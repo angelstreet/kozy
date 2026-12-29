@@ -12,6 +12,7 @@ import { clerkAuth, optionalUserId } from './clerk-middleware.js';
 import integrationRoutes from './routes/integration.js';
 import messagingRoutes from './routes/messaging.js';
 import cleaningRoutes from './routes/cleaning.js';
+import bookingRoutes from './routes/bookings.js';
 
 type Variables = {
   userId: string;
@@ -53,6 +54,7 @@ app.use('/*', async (c, next) => {
 app.route('', integrationRoutes);
 app.route('', messagingRoutes);
 app.route('', cleaningRoutes);
+app.route('', bookingRoutes);
 
 // Local auth login (bypasses Clerk)
 app.post('/api/auth/login', async (c) => {

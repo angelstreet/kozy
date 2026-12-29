@@ -85,7 +85,7 @@ export async function savePlaceholder(userId: string, apartmentId: number, key: 
   });
 }
 
-async function loadCredentials(userId: string): Promise<SmoobuCredentials | null> {
+export async function loadCredentials(userId: string): Promise<SmoobuCredentials | null> {
   const row = (await db.execute({ sql: 'SELECT smoobu_api_key_encrypted FROM user WHERE id = ?', args: [userId] })).rows[0] as any;
   return row?.smoobu_api_key_encrypted ? parseSmoobuCredentials(decryptApiKey(row.smoobu_api_key_encrypted)) : null;
 }

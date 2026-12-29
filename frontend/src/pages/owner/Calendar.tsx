@@ -2,31 +2,46 @@ import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import { useProperties } from '@/hooks/useProperties';
-import { cleanGuestName, getSourceColor, getSourceLabel, normalizeSource } from '@/components/owner/bookingActivityUtils';
+import { bookingSource, cleanGuestName, getSourceColor, getSourceLabel, mondayIndex, normalizeSource } from '@/components/owner/bookingActivityUtils';
+import BookingCard from '@/components/BookingCard';
+import type { BookingRecord } from '@/components/bookingFormat';
 import EmptyState from '@/components/EmptyState';
 import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import { 
   ChevronLeft, 
   ChevronRight, 
   Calendar as CalendarIcon, 
-  Users,
-  Moon,
-  TrendingUp,
-  X,
+  Ban,
   Search,
   BarChart3
 } from 'lucide-react';
 
-interface Booking {
-  id: number;
+interface Booking extends BookingRecord {
   property_id: number;
-  checkin_date: string;
-  checkout_date: string;
   guest_name: string;
   source: string;
-  property_name: string;
-  property_color: string;
-  status?: string;
+}
+
+/** Owner blocks: grey hatching and dark text, so they never look like a guest's stay. */
+const BLOCK_STYLE = {
+  backgroundColor: 'rgb(var(--surface))',
+  backgroundImage: 'repeating-linear-gradient(45deg, rgb(var(--line)) 0 5px, transparent 5px 10px)',
+  boxShadow: 'inset 0 0 0 1px rgb(var(--muted))',
+  color: 'rgb(var(--ink))',
+};
+
+/** What a bar shows: a guest's name on the channel colour, or "Blocked" on hatching. */
+function barLook(booking: Booking, lang: string) {
+  const blocked = bookingSource(booking) === 'blocked';
+  const guestName = cleanGuestName(booking.guest_name);
+  const blockName = getSourceLabel('blocked', lang === 'fr');
+  return {
+    blocked,
+    sourceColor: getSourceColor(booking.source),
+    name: blocked ? blockName : guestName,
+    title: blocked ? `${blockName} • ${guestName}` : guestName,
+  };
 }
 
 function getSourceInitial(source: string): string {
@@ -88,105 +103,6 @@ function readCalendarPrefs(): CalendarPrefs {
   } catch {
     return {};
   }
-}
-
-// Booking Popover Component - centered modal
-function BookingPopover({
-  booking,
-  onClose,
-  lang
-}: {
-  booking: Booking;
-  onClose: () => void;
-  lang: string
-}) {
-  const locale = lang === 'fr' ? 'fr-FR' : 'en-US';
-  const checkin = new Date(booking.checkin_date);
-  const checkout = new Date(booking.checkout_date);
-  const nights = Math.ceil((checkout.getTime() - checkin.getTime()) / (1000 * 60 * 60 * 24));
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" onClick={onClose}>
-    <div
-      className="bg-surface rounded-xl shadow-2xl border border-line p-4 w-80"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="flex items-start justify-between mb-3">
-        <h3 className="text-base font-semibold text-ink">
-          {cleanGuestName(booking.guest_name)}
-        </h3>
-        <button 
-          onClick={onClose} 
-          className="p-1 hover:bg-page rounded transition-colors"
-        >
-          <X size={16} />
-        </button>
-      </div>
-
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-2">
-          <div 
-            className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-semibold"
-            style={{ backgroundColor: getSourceColor(booking.source) }}
-          >
-            {getSourceInitial(booking.source).replace('.', '')}
-          </div>
-          <span className="font-medium text-sm text-ink">
-            {getSourceLabel(booking.source)}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Users size={14} />
-          <span>5 {lang === 'fr' ? 'voyageurs' : 'guests'}</span>
-        </div>
-
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Moon size={14} />
-          <span>{nights} {lang === 'fr' ? (nights > 1 ? 'nuits' : 'nuit') : (nights > 1 ? 'nights' : 'night')}</span>
-        </div>
-
-        <div className="border-t border-line pt-2.5 space-y-2">
-          <div className="flex justify-between text-sm">
-            <span className="text-muted">{lang === 'fr' ? 'Arrivée' : 'From'}</span>
-            <div className="text-right">
-              <div className="font-medium text-ink">
-                {checkin.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' })}
-              </div>
-              <div className="text-xs text-muted">(16:00)</div>
-            </div>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-muted">{lang === 'fr' ? 'Départ' : 'To'}</span>
-            <div className="text-right">
-              <div className="font-medium text-ink">
-                {checkout.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' })}
-              </div>
-              <div className="text-xs text-muted">(12:00)</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="border-t border-line pt-2.5">
-          <div className="flex items-center gap-2 text-sm">
-            <TrendingUp size={14} className="text-muted" />
-            <span className="text-muted">{lang === 'fr' ? 'Valeur du paiement' : 'Payout value'}</span>
-            <span className="ml-auto font-semibold text-ink">730.41</span>
-          </div>
-        </div>
-
-        <div className="pt-2 space-y-2">
-          <button className="w-full px-3 py-2 bg-accent text-accent-ink rounded-lg text-sm font-medium hover:bg-accent-hover transition-colors">
-            {lang === 'fr' ? 'Voir plus' : 'View more'}
-          </button>
-          <button className="w-full px-3 py-2 border border-line text-ink rounded-lg text-sm font-medium hover:bg-page transition-colors">
-            {lang === 'fr' ? 'Modifier la réservation' : 'Edit booking'}
-          </button>
-        </div>
-      </div>
-    </div>
-    </div>
-  );
 }
 
 function MonthGrid({
@@ -346,7 +262,7 @@ function MonthGrid({
                     key={dayIdx}
                     className={`relative p-1 border-r border-line flex justify-center ${!cell.isCurrentMonth ? 'opacity-30' : ''} ${isWeekend ? 'bg-tint/20' : ''} ${isToday ? 'ring-2 ring-inset ring-accent' : ''}`}
                   >
-                    <div className={`text-[11px] font-semibold text-center ${isToday ? 'bg-accent text-accent-ink rounded-full w-5 h-5 flex items-center justify-center text-[10px]' : 'w-full'} ${isWeekend ? 'text-accent' : 'text-ink'}`}>
+                    <div className={`text-[11px] font-semibold text-center ${isToday ? 'bg-accent text-accent-ink rounded-full w-5 h-5 flex items-center justify-center text-[10px]' : `w-full ${isWeekend ? 'text-accent' : 'text-ink'}`}`}>
                       {cell.date.getDate()}
                     </div>
                   </div>
@@ -354,8 +270,7 @@ function MonthGrid({
               })}
               {weekBookingBars[weekIdx]?.map((bar) => {
                 const { booking, leftPercent, widthPercent, slot, lane } = bar;
-                const sourceColor = getSourceColor(booking.source);
-                const guestName = cleanGuestName(booking.guest_name);
+                const { blocked, sourceColor, name, title } = barLook(booking, lang);
                 const propertyColor = booking.property_color || '#9CA3AF';
                 const allNonCurrent = week.every((cell, idx) => {
                   const cellLeft = (idx / 7) * 100;
@@ -374,15 +289,16 @@ function MonthGrid({
                       width: `${widthPercent}%`,
                       top: `${22 + (lane ?? slot) * 22}px`,
                       height: '20px',
-                      zIndex: 10
+                      zIndex: 10,
+                      ...(blocked && BLOCK_STYLE)
                     }}
-                    title={`${guestName} • ${booking.property_name}`}
+                    title={`${title} • ${booking.property_name}`}
                   >
                     <div className="w-3 h-3 rounded-full flex-shrink-0 border border-white/50" style={{ backgroundColor: propertyColor }} />
                     <div className="w-3.5 h-3.5 rounded-full bg-surface/90 flex items-center justify-center text-[8px] font-semibold flex-shrink-0" style={{ color: sourceColor }}>
-                      {getSourceInitial(booking.source).charAt(0)}
+                      {blocked ? <Ban size={10} className="text-ink" aria-hidden /> : getSourceInitial(booking.source).charAt(0)}
                     </div>
-                    <span className="flex-1 min-w-0 truncate text-[10px]">{guestName}</span>
+                    <span className="flex-1 min-w-0 truncate text-[10px]">{name}</span>
                   </div>
                 );
               })}
@@ -525,7 +441,7 @@ function WeekGrid({
               key={dayIdx}
               className={`relative p-1 border-r border-line flex justify-center ${isWeekend ? 'bg-tint/20' : ''} ${isToday ? 'ring-2 ring-inset ring-accent' : ''}`}
             >
-              <div className={`text-[11px] font-semibold text-center ${isToday ? 'bg-accent text-accent-ink rounded-full w-6 h-6 flex items-center justify-center text-[10px]' : 'w-full'} ${isWeekend ? 'text-accent' : 'text-ink'}`}>
+              <div className={`text-[11px] font-semibold text-center ${isToday ? 'bg-accent text-accent-ink rounded-full w-6 h-6 flex items-center justify-center text-[10px]' : `w-full ${isWeekend ? 'text-accent' : 'text-ink'}`}`}>
                 {cell.date.getDate()}
               </div>
             </div>
@@ -533,8 +449,7 @@ function WeekGrid({
         })}
         {bookingBars.map((bar) => {
           const { booking, leftPercent, widthPercent, slot, lane } = bar;
-          const sourceColor = getSourceColor(booking.source);
-          const guestName = cleanGuestName(booking.guest_name);
+          const { blocked, sourceColor, name, title } = barLook(booking, lang);
           const propertyColor = booking.property_color || '#9CA3AF';
           return (
             <div
@@ -547,15 +462,16 @@ function WeekGrid({
                 width: `${widthPercent}%`,
                 top: `${28 + (lane ?? slot) * 24}px`,
                 height: '22px',
-                zIndex: 10
+                zIndex: 10,
+                ...(blocked && BLOCK_STYLE)
               }}
-              title={`${guestName} • ${booking.property_name}`}
+              title={`${title} • ${booking.property_name}`}
             >
               <div className="w-3 h-3 rounded-full flex-shrink-0 border border-white/50" style={{ backgroundColor: propertyColor }} />
               <div className="w-3.5 h-3.5 rounded-full bg-surface/90 flex items-center justify-center text-[8px] font-semibold flex-shrink-0" style={{ color: sourceColor }}>
-                {getSourceInitial(booking.source).charAt(0)}
+                {blocked ? <Ban size={10} className="text-ink" aria-hidden /> : getSourceInitial(booking.source).charAt(0)}
               </div>
-              <span className="flex-1 min-w-0 truncate">{guestName}</span>
+              <span className="flex-1 min-w-0 truncate">{name}</span>
             </div>
           );
         })}
@@ -623,7 +539,7 @@ export default function Calendar() {
   }, []);
 
   useEffect(() => {
-    if (isMobile && (calendarSpan === 'threeMonths' || calendarSpan === 'oneMonth')) {
+    if (isMobile && calendarSpan === 'threeMonths') {
       setCalendarSpan('threeWeeks');
     }
   }, [calendarSpan, isMobile]);
@@ -656,14 +572,16 @@ export default function Calendar() {
     }
   }, [properties.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // This page stays mounted while hidden: load again each time it is shown, so an edited booking is up to date.
+  const visible = useLocation().pathname.endsWith('/calendar');
   useEffect(() => {
-    if (!isEmpty) {
+    if (!isEmpty && visible) {
       apiFetch('/bookings')
         .then(r => r.json())
         .then(d => setBookings(Array.isArray(d) ? d : []))
         .catch(() => {});
     }
-  }, [isEmpty]);
+  }, [isEmpty, visible]);
 
   // Smoobu is single source of truth — no deduplication needed.
   // Filter bookings by selected properties and search
@@ -676,7 +594,7 @@ export default function Calendar() {
     }
     
     if (selectedSources.length > 0) {
-      filtered = filtered.filter(b => selectedSources.includes(normalizeSource(b.source)));
+      filtered = filtered.filter(b => selectedSources.includes(bookingSource(b)));
     }
     
     if (searchQuery.trim()) {
@@ -695,7 +613,7 @@ export default function Calendar() {
     if (activeCalendarPropertyId === null) return filteredBookings;
     let filtered = filteredBookings.filter(b => b.property_id === activeCalendarPropertyId);
     if (selectedSources.length > 0) {
-      filtered = filtered.filter(b => selectedSources.includes(normalizeSource(b.source)));
+      filtered = filtered.filter(b => selectedSources.includes(bookingSource(b)));
     }
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
@@ -903,44 +821,76 @@ export default function Calendar() {
     );
   }
 
+  const platformAndSearch = (
+    <>
+      <select
+        aria-label={lang === 'fr' ? 'Plateforme' : 'Platform'}
+        className="px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-0 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none flex-1 min-w-0 sm:flex-none sm:w-40 cursor-pointer hover:shadow-md hover:border-accent"
+        value={displaySource}
+        onChange={(e) => {
+          const val = e.target.value;
+          setSelectedSources(val === '' ? [] : [val]);
+        }}
+      >
+        <option value="">{lang === 'fr' ? 'Plateformes' : 'Platforms'}</option>
+        <option value="airbnb">Airbnb</option>
+        <option value="booking">Booking</option>
+        <option value="smoobu">Smoobu</option>
+        <option value="direct">Direct</option>
+        <option value="blocked">{getSourceLabel('blocked', lang === 'fr')}</option>
+      </select>
+      <div className="relative flex flex-1 min-w-0 sm:flex-none">
+        <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+        <input
+          type="text"
+          aria-label={lang === 'fr' ? 'Rechercher' : 'Search'}
+          placeholder={lang === 'fr' ? 'Rechercher' : 'Search'}
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="pl-8 pr-3 py-1.5 min-h-[44px] sm:min-h-0 border border-line rounded-lg bg-surface text-base sm:text-sm focus:ring-2 focus:ring-accent focus:border-transparent w-full sm:w-40"
+        />
+      </div>
+    </>
+  );
+
   return (
     <div className="min-h-screen bg-page overflow-x-hidden">
       {/* COMPACT HEADER */}
-      <div className="bg-surface border-b border-line px-4 py-3 overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
+      <div className="bg-surface sm:border-b border-line px-4 py-3 overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-4">
           {/* Left: Navigation + Month */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 sm:gap-3">
             <button
               onClick={goPrev}
-              className="p-1.5 hover:bg-page rounded transition-colors"
+              aria-label={lang === 'fr' ? 'Période précédente' : 'Previous period'}
+              className="p-3 -ml-3 sm:ml-0 sm:p-1.5 hover:bg-page rounded transition-colors"
             >
               <ChevronLeft size={20} />
             </button>
-            {(year !== today.getFullYear() || month !== today.getMonth()) && (
-              <button
-                onClick={() => setCurrentDate(new Date())}
-                className="px-2.5 py-1 text-xs font-medium bg-tint text-accent rounded-md hover:bg-blue-100 transition-colors"
-              >
-                {lang === 'fr' ? "Aujourd'hui" : 'Today'}
-              </button>
-            )}
-            <h1 className="text-base sm:text-lg font-semibold text-ink whitespace-nowrap">
+            <button
+              onClick={() => setCurrentDate(new Date())}
+              className="px-2.5 py-1 min-h-[44px] sm:min-h-0 text-xs font-medium bg-tint text-accent rounded-md hover:ring-1 hover:ring-accent transition-colors"
+            >
+              {lang === 'fr' ? "Aujourd'hui" : 'Today'}
+            </button>
+            <h1 className="flex-1 sm:flex-none text-center text-sm min-[360px]:text-[15px] sm:text-lg font-semibold text-ink sm:whitespace-nowrap">
               {headerLabel}
             </h1>
             <button
               onClick={goNext}
-              className="p-1.5 hover:bg-page rounded transition-colors"
+              aria-label={lang === 'fr' ? 'Période suivante' : 'Next period'}
+              className="p-3 -mr-3 sm:mr-0 sm:p-1.5 hover:bg-page rounded transition-colors"
             >
               <ChevronRight size={20} />
             </button>
           </div>
 
           {/* Right: Controls */}
-          <div className="flex items-center gap-2 sm:gap-3 pb-0.5 sm:pb-0">
+          <div className="flex sm:flex-wrap items-center gap-2 sm:gap-3 pb-0.5 sm:pb-0">
             {/* Property Dropdown */}
             <div className="relative flex-1 sm:flex-none">
               <select
-                className="px-2 sm:px-3 py-2 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-full sm:w-48 cursor-pointer hover:shadow-md hover:border-accent"
+                className="px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-0 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-full sm:w-48 cursor-pointer hover:shadow-md hover:border-accent"
                 value={displayPropertyId}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -960,41 +910,14 @@ export default function Calendar() {
               </select>
             </div>
 
-            {/* Platform Dropdown — desktop only */}
-            <div className="relative hidden sm:block">
-              <select
-                className="px-3 py-2 border border-line bg-surface text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-40 cursor-pointer hover:shadow-md hover:border-accent"
-                value={displaySource}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedSources(val === '' ? [] : [val]);
-                }}
-              >
-                <option value="">{lang === 'fr' ? 'Plateformes' : 'Platforms'}</option>
-                <option value="airbnb">Airbnb</option>
-                <option value="booking">Booking</option>
-                <option value="smoobu">Smoobu</option>
-                <option value="direct">Direct</option>
-              </select>
-            </div>
-
-            {/* Search — desktop only */}
-            <div className="relative hidden sm:flex">
-              <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-              <input
-                type="text"
-                placeholder={lang === 'fr' ? "Rechercher" : "Search"}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 border border-line rounded-lg bg-surface text-sm focus:ring-2 focus:ring-accent focus:border-transparent w-40"
-              />
-            </div>
+            {/* Platform and search: here on desktop, in a second row on phones */}
+            <div className="hidden sm:flex items-center gap-3">{platformAndSearch}</div>
 
             {/* View Mode Toggle — icon-only on mobile, icon+text on desktop */}
             <div className="flex rounded-lg border border-line overflow-hidden flex-shrink-0">
               <button
                 onClick={() => setViewMode('calendar')}
-                className={`p-2 transition-colors flex items-center justify-center rounded-l-lg ${
+                className={`p-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 transition-colors flex items-center justify-center rounded-l-lg ${
                   viewMode === 'calendar'
                     ? 'bg-accent text-accent-ink'
                     : 'bg-surface text-muted hover:bg-page'
@@ -1005,7 +928,7 @@ export default function Calendar() {
               </button>
               <button
                 onClick={() => setViewMode('timeline')}
-                className={`p-2 transition-colors flex items-center justify-center rounded-r-lg ${
+                className={`p-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 transition-colors flex items-center justify-center rounded-r-lg ${
                   viewMode === 'timeline'
                     ? 'bg-accent text-accent-ink'
                     : 'bg-surface text-muted hover:bg-page'
@@ -1019,12 +942,13 @@ export default function Calendar() {
             {viewMode === 'calendar' && (
               <div className="relative flex-shrink-0">
                 <select
-                  className="px-2 sm:px-3 py-2 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-full sm:w-36 cursor-pointer hover:shadow-md hover:border-accent"
+                  className="px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-0 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-full sm:w-36 cursor-pointer hover:shadow-md hover:border-accent"
                   value={calendarSpan}
                   onChange={(e) => setCalendarSpan(e.target.value as typeof calendarSpan)}
                 >
                   {(isMobile
                     ? [
+                        { key: 'oneMonth', label: lang === 'fr' ? '1 mois' : '1 month' },
                         { key: 'threeWeeks', label: lang === 'fr' ? '3 semaines' : '3 weeks' },
                         { key: 'oneWeek', label: lang === 'fr' ? '1 semaine' : '1 week' },
                       ]
@@ -1046,7 +970,7 @@ export default function Calendar() {
             {viewMode === 'timeline' && (
               <div className="relative flex-shrink-0">
                 <select
-                  className="px-2 sm:px-3 py-2 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-full sm:w-36 cursor-pointer hover:shadow-md hover:border-accent"
+                  className="px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-0 border border-line bg-surface text-xs sm:text-sm font-semibold text-ink rounded-xl shadow-sm focus:ring-2 focus:ring-accent focus:border-accent transition-all appearance-none w-full sm:w-36 cursor-pointer hover:shadow-md hover:border-accent"
                   value={timelineSpan}
                   onChange={(e) => setTimelineSpan(e.target.value as typeof timelineSpan)}
                 >
@@ -1070,6 +994,8 @@ export default function Calendar() {
           </div>
         </div>
       </div>
+
+      <div className="sm:hidden flex items-center gap-2 px-4 pb-3 bg-surface border-b border-line">{platformAndSearch}</div>
 
       {/* UNIFIED BADGE ROW — desktop only (properties first, then separator, then platforms) */}
       <div className="hidden sm:flex px-4 pt-3 pb-1 overflow-x-auto items-center gap-3 text-xs text-muted min-w-max" style={{ scrollbarWidth: 'none' }}>
@@ -1114,6 +1040,7 @@ export default function Calendar() {
           { source: 'booking', label: 'Booking.com' },
           { source: 'smoobu', label: 'Smoobu' },
           { source: 'direct', label: 'Direct' },
+          { source: 'blocked', label: getSourceLabel('blocked', lang === 'fr') },
         ].map(({ source, label }) => (
           <button
             key={source}
@@ -1127,7 +1054,7 @@ export default function Calendar() {
           >
             <div
               className="w-3 h-3 rounded-full flex-shrink-0 shadow-sm"
-              style={{ backgroundColor: getSourceColor(source) }}
+              style={source === 'blocked' ? BLOCK_STYLE : { backgroundColor: getSourceColor(source) }}
             />
             <span className="text-xs font-medium text-ink group-hover:text-gray-900 dark:group-hover:text-white">
               {label}
@@ -1199,7 +1126,7 @@ export default function Calendar() {
                       }}
                     >
                       <span className="block w-full text-center text-base leading-none">{day.getDate()}</span>
-                      <span className="block w-full text-center text-[9px] opacity-75 uppercase leading-none mt-0.5">{shortDayNames[day.getDay()]}</span>
+                      <span className="block w-full text-center text-[9px] opacity-75 uppercase leading-none mt-0.5">{shortDayNames[mondayIndex(day)]}</span>
                     </div>
                   ))}
 
@@ -1229,8 +1156,7 @@ export default function Calendar() {
                           style={{ gridRow: rowNum, gridColumn: `2 / ${timelineDays.length + 2}`, height: rowHeight }}
                         >
                           {bars.map((bar, bIdx) => {
-                            const guestName = cleanGuestName(bar.booking.guest_name);
-                            const sourceColor = getSourceColor(bar.booking.source);
+                            const { blocked, sourceColor, name, title } = barLook(bar.booking, lang);
                             return (
                               <div
                                 key={bar.booking.id}
@@ -1240,20 +1166,21 @@ export default function Calendar() {
                                   width: `${bar.widthFrac * 100}%`,
                                   top: `${bar.lane * 44 + 4}px`,
                                   height: '36px',
-                                  backgroundColor: sourceColor
+                                  backgroundColor: sourceColor,
+                                  ...(blocked && BLOCK_STYLE)
                                 }}
                                 onClick={() => setSelectedBooking(bar.booking)}
-                                title={`${guestName} • ${getSourceLabel(bar.booking.source)} • ${bar.booking.checkin_date} → ${bar.booking.checkout_date}`}
+                                title={`${title} • ${getSourceLabel(bar.booking.source)} • ${bar.booking.checkin_date} → ${bar.booking.checkout_date}`}
                               >
                                 <div 
                                   className="w-4 h-4 rounded-full bg-surface/90 flex items-center justify-center text-[9px] font-semibold flex-shrink-0"
                                   style={{ color: sourceColor }}
                                 >
-                                  {getSourceInitial(bar.booking.source).charAt(0)}
+                                  {blocked ? <Ban size={11} className="text-ink" aria-hidden /> : getSourceInitial(bar.booking.source).charAt(0)}
                                 </div>
-                                <span className="truncate text-[11px] font-medium text-white">
+                                <span className={`truncate text-[11px] font-medium ${blocked ? '' : 'text-white'}`}>
                                   {bar.isLeftClip && <span className="opacity-80 mr-1">← </span>}
-                                  {guestName.slice(0, 24)}
+                                  {name.slice(0, 24)}
                                   {bar.isRightClip && <span className="opacity-80 ml-1"> →</span>}
                                 </span>
                               </div>
@@ -1269,14 +1196,7 @@ export default function Calendar() {
         )}
       </div>
 
-      {/* Booking Popover */}
-      {selectedBooking && (
-        <BookingPopover
-          booking={selectedBooking}
-          onClose={() => setSelectedBooking(null)}
-          lang={lang}
-        />
-      )}
+      {selectedBooking && <BookingCard booking={selectedBooking} onClose={() => setSelectedBooking(null)} />}
     </div>
   );
 }
