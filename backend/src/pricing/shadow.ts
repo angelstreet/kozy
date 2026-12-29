@@ -134,16 +134,17 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   const history = read ?? await historyEarlierToday(propertyId, today);
   // Our table can miss a cancellation: what Smoobu calls cancelled is no stay, whatever the table says.
   const calledOff = new Set(history?.calledOff);
-  const inTable = new Set(rows.map((b) => String(b.reference_id)));
+  // Smoobu's own line stands for its reference: the table can hold older dates or prices, and never says what is a block.
+  const liveRefs = new Set((history?.stays ?? []).map((s) => s.reference));
   const model = learn({
     today, cleaningFee, cancelled: history?.cancelled,
     stays: [
-      ...rows.filter((b) => !calledOff.has(String(b.reference_id))).map((b) => ({
+      ...rows.filter((b) => !calledOff.has(String(b.reference_id)) && !liveRefs.has(String(b.reference_id))).map((b) => ({
         checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
         price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
       })),
-      // What the table lacks, over the same period. A line without a price holds its nights like a block.
-      ...(history?.stays ?? []).filter((s) => !inTable.has(s.reference) && s.checkout > from && s.checkin < until)
+      // Over the same period as the table. A line without a price holds its nights like a block.
+      ...(history?.stays ?? []).filter((s) => s.checkout > from && s.checkin < until)
         .map((s) => ({ checkin: s.checkin, checkout: s.checkout, price: s.blocked ? null : s.price, bookedOn: s.bookedOn })),
     ],
   });

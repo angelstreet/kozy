@@ -211,7 +211,7 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
 
   // Filling over the last twelve months; owner blocks and long lets were not for sale and do not count either way.
   // Before the first stay the home was not on the market.
-  const first = [...uses.keys()].sort()[0] ?? today;
+  const first = firstSold(uses) ?? today;
   const tally = Array.from({ length: 12 }, () => ({ sold: 0, open: 0 }));
   for (let i = 1; i <= 365; i++) {
     const date = shift(today, -i);
@@ -241,6 +241,9 @@ const PACE_WINDOW = 15;
 const PACE_STEP = 0.08;
 /** Under this difference in the share of nights sold, it is chance. */
 const PACE_QUIET = 0.05;
+/** The first night a guest paid for: an owner block before it does not put the home on the market. */
+const firstSold = (uses: Map<string, { kind: string }>) => [...uses].filter(([, u]) => u.kind === 'sold').map(([d]) => d).sort()[0];
+
 /**
  * The month around a night: share sold now, against the share that was on the books on the same day last year for the
  * same month, stays called off since then included (this year's future cancellations are still on the books too).
@@ -300,7 +303,7 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
   const free = new Map(calendar.map((n) => [n.date, n.available]));
   // Taken by guests, as far as is known: an owner block or a long let does not make a fortnight busy.
   const taken = (date: string) => free.get(date) === false && model.uses.get(date)?.kind !== 'held';
-  const first = [...model.uses.keys()].sort()[0] ?? today;
+  const first = firstSold(model.uses) ?? today;
   // The owner's usual price is a price for the whole week: weekdays a little under it, weekends over.
   const base = model.base ?? Array<number>(12).fill(rails.base * 7 / (5 + 2 * model.weekend));
   const filling = model.filling.map(fillingFactor);

@@ -134,7 +134,7 @@ const MAX_PAGES = 30;
 export const BOOKING_HISTORY_MS = 15_000;
 const dayOf = (stamp: string | undefined) => (stamp && /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null);
 /**
- * The reservations of an apartment for arrivals between two dates, with the day each was made (YYYY-MM-DD), and the
+ * The reservations of an apartment whose stay touches a period, with the day each was made (YYYY-MM-DD), and the
  * cancelled ones. Cancelled ones are asked for explicitly: whether Smoobu sends them by default is not documented.
  * Read only.
  */

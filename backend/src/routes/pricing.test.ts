@@ -256,7 +256,8 @@ test('the pace comes from the booking days read in Smoobu; without them the pric
   ].map((x, i) => ({ ...x, id: i + 1, ref: i % 2 ? `REF${i}` : `smoobu-${i + 1}` }));
   await db.batch(stays.map((x) => ({ sql: 'INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, 100)',
     args: [x.ref, x.from, new Date(Date.parse(x.from) + DAY).toISOString().slice(0, 10)] })), 'write');
-  reservations = stays.map((x) => ({ id: x.id, 'reference-id': x.ref.startsWith('REF') ? x.ref : '', 'created-at': `${x.booked} 10:00`, apartment: { id: 77 } }));
+  reservations = stays.map((x) => ({ id: x.id, 'reference-id': x.ref.startsWith('REF') ? x.ref : '', arrival: x.from,
+    departure: new Date(Date.parse(x.from) + DAY).toISOString().slice(0, 10), price: 100, 'created-at': `${x.booked} 10:00`, apartment: { id: 77 } }));
   closed = new Set(stays.map((x) => x.from));
   await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
   const at90 = async () => (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body.nights[90];
@@ -325,11 +326,16 @@ test('stays that only Smoobu knows count for the pace, faster or slower than las
   const { status, body } = await req('owner', 'GET', '/api/properties/1/pricing?refresh=1');
   assert.deepEqual([status, body.booking_days, body.nights.some((n: any) => n.reasons.includes('ahead'))], [200, true, false]);
 
-  // Last year everything was booked by this day; this year one night in five.
+  // Last year one night in three was booked by this day; this year one in five. Behind, but less than with none sold.
   const few = span(plus(60), plus(120)).filter((_, i) => i % 5 === 0 && i !== 30);
-  reservations = [...past.map((r) => ({ ...r, 'created-at': `${plus(-500)} 10:00` })), ...few.map((d, i) => line(1001 + i, d, 1, 100, plus(-1)))];
+  const slower = past.map((r, i) => (i % 3 ? r : { ...r, 'created-at': `${plus(-500)} 10:00` }));
   closed = new Set(few);
-  assert.ok((await night90()).reasons.includes('behind'));
+  reservations = [...slower, ...few.map((d, i) => line(1001 + i, d, 1, 100, plus(-1)))];
+  const some = await night90();
+  reservations = slower;
+  const none = await night90();
+  assert.ok(some.reasons.includes('behind') && none.reasons.includes('behind'));
+  assert.ok(some.kozy_raw > none.kozy_raw, `${some.kozy_raw} vs ${none.kozy_raw}`);
 });
 
 test('blocks and long lets that only Smoobu knows hold their nights: no sale, no busy fortnight', async () => {
@@ -348,17 +354,67 @@ test('blocks and long lets that only Smoobu knows hold their nights: no sale, no
   assert.ok(!reasons.includes('ahead') && !reasons.includes('busy'), reasons.join());
 });
 
+test('a priced block copied into the table is still a block: Smoobu says so', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const past = await lastYear(fiveBefore);
+  await db.batch(upcoming.map((d, i) => stay(d, 100, `REF${1001 + i}`)), 'write');
+  closed = new Set(upcoming);
+  const at90 = async (over: object) => {
+    reservations = [...past, ...upcoming.map((d, i) => line(1001 + i, d, 1, 100, plus(-1), over))];
+    return (await night90()).reasons;
+  };
+  assert.ok((await at90({})).includes('ahead')); // the same lines as guests' stays
+  const reasons = await at90({ 'is-blocked-booking': true });
+  assert.ok(!reasons.includes('ahead') && !reasons.includes('busy'), reasons.join());
+});
+
+test('a future stay moved in Smoobu counts on its new dates, not on the ones our table still has', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const past = await lastYear(fiveBefore);
+  const later = upcoming.map((d) => new Date(Date.parse(d) + 140 * DAY).toISOString().slice(0, 10));
+  closed = new Set([...upcoming, ...later]);
+  const reasonsAt = async (table: string[], smoobu: string[]) => {
+    await db.execute("DELETE FROM booking WHERE CAST(substr(reference_id, 4) AS INTEGER) > 1000");
+    await db.batch(table.map((d, i) => stay(d, 100, `REF${1001 + i}`)), 'write');
+    reservations = [...past, ...smoobu.map((d, i) => line(1001 + i, d, 1, 100, plus(-1)))];
+    const { nights } = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
+    return [nights[90], nights[230]].map((n: any) => n.reasons.includes('ahead'));
+  };
+  assert.deepEqual(await reasonsAt(later, upcoming), [true, false]);
+  assert.deepEqual(await reasonsAt(upcoming, later), [false, true]);
+});
+
+test('an old block, or a stay outside the period looked at, does not put the home on the market earlier', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const guests = span(plus(-150), plus(-1)).map((d, i) => line(i + 1, d, 1, 100, fiveBefore(d)));
+  const prices = async (...more: any[]) => {
+    reservations = [...guests, ...more];
+    const { history_nights, nights } = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
+    return { history_nights, nights };
+  };
+  const plain = await prices();
+  assert.equal(plain.history_nights, 150);
+  assert.ok(!plain.nights.some((n: any) => n.reasons.includes('quiet_month')));
+  assert.deepEqual(await prices(line(901, plus(-600), 1, 0, plus(-610), { 'is-blocked-booking': true })), plain);
+  assert.deepEqual(await prices(line(902, plus(-740), 3, 300, plus(-760)), line(903, plus(370), 3, 300, plus(-1))), plain);
+  // Inside the period, a guest's stay does: the empty months after it were for sale.
+  assert.ok((await prices(line(904, plus(-600), 1, 100, plus(-610)))).nights.some((n: any) => n.reasons.includes('quiet_month')));
+});
+
 test('a reservation both in the table and in Smoobu counts once; one that only Smoobu has is added, whatever the table holds', async () => {
   const nights = async () => (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body.history_nights;
   // An empty table first: Smoobu is read all the same.
   reservations = [line(1, plus(-10), 2, 200, plus(-30))];
   assert.equal(await nights(), 2);
-  // The table's line stands for its reference, also when Smoobu now says other dates.
+  // Smoobu's line stands for its reference: the table's old dates add nothing.
   await db.batch([stay(plus(-20), 100, 'REF1')], 'write');
-  assert.equal(await nights(), 1);
+  assert.equal(await nights(), 2);
+  // A line Smoobu does not return is only in the table: it still counts.
+  await db.batch([stay(plus(-25), 100, 'REF9')], 'write');
+  assert.equal(await nights(), 3);
   reservations = [...reservations, line(2, plus(-15), 3, 300, plus(-30))];
-  assert.equal(await nights(), 4);
-  // Cancelled in our table but live in Smoobu: it was made again.
+  assert.equal(await nights(), 6);
+  // Cancelled in our table: gone, unless it is live in Smoobu, where it was made again.
   await db.execute("UPDATE booking SET status = 'cancelled'");
   assert.equal(await nights(), 5);
 });
@@ -407,7 +463,8 @@ test('a stay Smoobu calls cancelled is left out, even when our table still has i
   const nights = span(plus(-200), plus(-1));
   await db.batch(nights.map((d, i) => stay(d, i % 2 ? 100 : 900, `REF${i}`)), 'write');
   reservations = nights.flatMap((d, i) => {
-    const line = { id: i + 1, 'reference-id': `REF${i}`, arrival: d, departure: d, 'created-at': `${plus(-260)} 10:00`, 'modified-at': `${plus(-250)} 10:00`, apartment: { id: 77 } };
+    const line = { id: i + 1, 'reference-id': `REF${i}`, arrival: d, departure: new Date(Date.parse(d) + DAY).toISOString().slice(0, 10), price: 100,
+      'created-at': `${plus(-260)} 10:00`, 'modified-at': `${plus(-250)} 10:00`, apartment: { id: 77 } };
     // REF1 was called off and made again under the same reference: it stands.
     return i === 1 ? [{ ...line, type: 'reservation' }, { ...line, id: 9000, type: 'cancellation' }] : [{ ...line, type: i % 2 ? 'reservation' : 'cancellation' }];
   });
@@ -420,15 +477,15 @@ test('a stay Smoobu calls cancelled is left out, even when our table still has i
 });
 
 test('an owner block that was lifted is no stay, and no lost demand either', async () => {
-  const line = { arrival: plus(-30), departure: plus(-28), 'created-at': `${plus(-60)} 10:00`, 'modified-at': `${plus(-40)} 10:00`, apartment: { id: 77 } };
+  const line = { arrival: plus(-30), departure: plus(-28), price: 100, 'created-at': `${plus(-60)} 10:00`, 'modified-at': `${plus(-40)} 10:00`, apartment: { id: 77 } };
   reservations = [{ ...line, id: 1, type: 'cancellation', 'is-blocked-booking': true }, { ...line, id: 2, type: 'cancellation', 'is-blocked-booking': false },
     { ...line, id: 3, type: 'cancellation', 'is-blocked-booking': true }, { ...line, id: 3, type: 'reservation' }];
   const { calledOff, cancelled } = await fetchBookingHistory({ keyId: 'x' }, 77, plus(-60), today);
   assert.deepEqual(calledOff, ['smoobu-1', 'smoobu-2']);
   assert.deepEqual(cancelled.map((c) => c.reference), ['smoobu-2']);
-  // Still in our table: the block and the stay are both left out.
+  // Still in our table: the block and the stay are both left out. The third stands, with the two nights Smoobu gives it.
   await db.batch([stay(plus(-30), 100, 'smoobu-1'), stay(plus(-20), 100, 'smoobu-2'), stay(plus(-10), 100, 'smoobu-3')], 'write');
-  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.history_nights, 1);
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.history_nights, 2);
 });
 
 test('a sync brings back a stay made again under a reference that was cancelled', async () => {
