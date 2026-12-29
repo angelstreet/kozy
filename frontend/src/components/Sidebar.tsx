@@ -16,7 +16,7 @@ export default function Sidebar() {
       <nav aria-label="Main" className="flex-1 px-2 xl:px-3 space-y-1">
         {items.map(({ to, icon: Icon, label }) => (
           <NavLink key={to} to={to} title={t(label, lang)} className={({ isActive }) =>
-            `flex items-center gap-3 h-11 px-3 rounded-xl text-sm ${isActive ? 'bg-tint text-accent font-semibold' : 'text-muted hover:bg-page hover:text-ink'}`
+            `flex items-center gap-3 h-11 px-3 rounded-xl text-sm ${isActive ? 'bg-tint text-accent font-semibold' : 'text-muted hover:bg-soft hover:text-ink'}`
           }>
             <span className="relative">
               <Icon size={20} strokeWidth={1.75} aria-hidden />

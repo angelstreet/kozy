@@ -34,19 +34,21 @@ export default function AnalyticsFilters({
       <select
         value={selectedPropertyId ?? ''}
         onChange={e => setSelectedPropertyId(e.target.value === '' ? null : Number(e.target.value))}
-        className="px-3 py-2 border border-line bg-surface text-sm font-medium rounded-xl focus:ring-2 focus:ring-accent"
+        aria-label={lang === 'fr' ? 'Logement' : 'Property'}
+        className="min-h-[44px] px-3 py-2 border border-line bg-surface text-sm font-medium rounded-xl focus:ring-2 focus:ring-accent"
       >
-        <option value="">{lang === 'fr' ? 'Toutes proprietes' : 'All Properties'}</option>
+        <option value="">{lang === 'fr' ? 'Tous les logements' : 'All Properties'}</option>
         {properties.map(property => (
           <option key={property.id} value={property.id}>{property.name}</option>
         ))}
       </select>
-      <div className="flex gap-1 bg-page rounded-xl p-1 flex-wrap">
+      <div className="flex gap-1 bg-soft rounded-xl p-1 flex-wrap">
         {periods.map(item => (
           <button
             key={item.value}
+            aria-pressed={period === item.value}
             onClick={() => setPeriod(item.value)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+            className={`min-h-[44px] px-3 rounded-lg text-xs font-medium transition-colors ${
               period === item.value
                 ? 'bg-surface text-accent'
                 : 'text-muted hover:text-ink'

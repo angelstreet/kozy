@@ -95,7 +95,7 @@ export default function Thread({ bookingRef, fr, replies, onBack, onOpened, onSe
 
       <div ref={end} tabIndex={0} role="log" aria-busy={loading} aria-label="Messages" className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2">
         {loading && !booking && [0, 1, 2].map(i => (
-          <div key={i} aria-hidden className={`h-12 w-3/5 rounded-xl bg-page animate-pulse ${i === 1 ? 'ml-auto' : ''}`} />
+          <div key={i} aria-hidden className={`h-12 w-3/5 rounded-xl bg-soft animate-pulse ${i === 1 ? 'ml-auto' : ''}`} />
         ))}
         {loadError && (
           <div role="alert" className="text-center py-8 space-y-4">
@@ -112,7 +112,7 @@ export default function Thread({ bookingRef, fr, replies, onBack, onOpened, onSe
         )}
         {messages.map(m => (
           <div key={m.id} className={`flex ${m.from === 'host' ? 'justify-end' : ''}`}>
-            <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words ${m.from === 'host' ? 'bg-tint' : 'bg-page border border-line'}`}>
+            <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words ${m.from === 'host' ? 'bg-tint' : 'bg-soft border border-line'}`}>
               <span className="sr-only">{m.from === 'host' ? (fr ? 'Vous : ' : 'You: ') : `${booking?.guestName}: `}</span>
               {m.text || <span className="text-muted">{fr ? 'Message sans texte' : 'Message without text'}</span>}
             </div>

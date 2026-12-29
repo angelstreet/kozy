@@ -45,6 +45,9 @@ const STORAGE_KEYS = {
   propertyId: 'kozy_analytics_property_id',
 } as const;
 
+/** No source sends guest reviews yet. Set from the data once one does: the Quality tab then shows again. */
+const HAS_REVIEW_DATA: boolean = false;
+
 function startOfMonth(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
@@ -88,7 +91,7 @@ function escapeCsvValue(value: string | number) {
 
 function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const content = [headers, ...rows].map(row => row.map(escapeCsvValue).join(',')).join('\n');
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\ufeff' + content], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -246,7 +249,7 @@ export default function Analytics() {
     enriched.forEach(booking => {
       if (!map[booking.property_id]) {
         map[booking.property_id] = {
-          name: booking.property_name || `Property ${booking.property_id}`,
+          name: booking.property_name || `${lang === 'fr' ? 'Logement' : 'Property'} ${booking.property_id}`,
           color: booking.property_color || '#6B7280',
           bookings: 0,
           revenue: 0,
@@ -375,11 +378,11 @@ export default function Analytics() {
   }, [enriched, lang, range.end, range.start, visibleProperties]);
 
   const fmt = (value: number) =>
-    value.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', { maximumFractionDigits: 0 });
+    value.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 
   const selectedPropertyName = useMemo(() => {
-    if (selectedPropertyId === null) return lang === 'fr' ? 'Toutes proprietes' : 'All properties';
-    return properties.find(property => property.id === selectedPropertyId)?.name || (lang === 'fr' ? 'Propriete' : 'Property');
+    if (selectedPropertyId === null) return lang === 'fr' ? 'Tous les logements' : 'All properties';
+    return properties.find(property => property.id === selectedPropertyId)?.name || (lang === 'fr' ? 'Logement' : 'Property');
   }, [lang, properties, selectedPropertyId]);
 
   const periodLabel = useMemo(() => {
@@ -403,19 +406,19 @@ export default function Analytics() {
 
     return [
       {
-        label: lang === 'fr' ? 'Reservations nommees' : 'Named bookings',
+        label: lang === 'fr' ? 'Réservations nommées' : 'Named bookings',
         value: `${guestPct}%`,
-        hint: lang === 'fr' ? 'Part des reservations avec un nom exploitable.' : 'Share of bookings with a usable guest name.',
+        hint: lang === 'fr' ? 'Part des réservations avec un nom exploitable.' : 'Share of bookings with a usable guest name.',
       },
       {
-        label: lang === 'fr' ? 'Canal identifie' : 'Channel tagged',
+        label: lang === 'fr' ? 'Canal identifié' : 'Channel tagged',
         value: `${sourcePct}%`,
-        hint: lang === 'fr' ? 'Part des reservations avec une source exploitable.' : 'Share of bookings with a usable channel source.',
+        hint: lang === 'fr' ? 'Part des réservations avec une source exploitable.' : 'Share of bookings with a usable channel source.',
       },
       {
-        label: lang === 'fr' ? 'Menage journalise' : 'Cleaning logged',
+        label: lang === 'fr' ? 'Ménage enregistré' : 'Cleaning logged',
         value: `${cleaningPct}%`,
-        hint: lang === 'fr' ? 'Paiements de menage saisis par rapport aux sejours visibles.' : 'Cleaning payments logged relative to visible stays.',
+        hint: lang === 'fr' ? 'Paiements de ménage saisis par rapport aux séjours visibles.' : 'Cleaning payments logged relative to visible stays.',
       },
     ];
   }, [enriched, lang, payments, rangeEndStr, rangeStartStr, selectedPropertyId]);
@@ -423,34 +426,34 @@ export default function Analytics() {
   const reportSummary = useMemo(() => {
     return [
       {
-        label: lang === 'fr' ? 'Fenetre' : 'Window',
+        label: lang === 'fr' ? 'Période' : 'Period',
         value: periodLabel,
         hint: selectedPropertyName,
       },
       {
-        label: lang === 'fr' ? 'Reservations' : 'Bookings',
+        label: lang === 'fr' ? 'Réservations' : 'Bookings',
         value: String(enriched.length),
-        hint: lang === 'fr' ? 'Reservations visibles dans cette vue.' : 'Bookings visible in this view.',
+        hint: lang === 'fr' ? 'Réservations visibles dans cette vue.' : 'Bookings visible in this view.',
       },
       {
         label: lang === 'fr' ? 'Revenus' : 'Revenue',
-        value: `€${fmt(totalRevenue)}`,
-        hint: lang === 'fr' ? 'Total exportable pour la selection courante.' : 'Exportable total for the current selection.',
+        value: fmt(totalRevenue),
+        hint: lang === 'fr' ? 'Total exportable pour la sélection en cours.' : 'Exportable total for the current selection.',
       },
     ];
   }, [enriched.length, fmt, lang, periodLabel, selectedPropertyName, totalRevenue]);
 
   const exportPrefix = useMemo(() => {
-    const propertySlug = selectedPropertyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const propertySlug = selectedPropertyName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     return `analytics-${period}-${propertySlug || 'all-properties'}`;
   }, [period, selectedPropertyName]);
 
   const handleExportBookings = () => {
     downloadCsv(
       `${exportPrefix}-bookings.csv`,
-      ['Property', 'Guest', 'Source', 'Check-in', 'Check-out', 'Nights', 'Revenue'],
+      lang === 'fr' ? ['Logement', 'Voyageur', 'Source', 'Arrivée', 'Départ', 'Nuits', 'Revenu'] : ['Property', 'Guest', 'Source', 'Check-in', 'Check-out', 'Nights', 'Revenue'],
       enriched.map(booking => [
-        booking.property_name || `Property ${booking.property_id}`,
+        booking.property_name || `${lang === 'fr' ? 'Logement' : 'Property'} ${booking.property_id}`,
         booking.guest_name || '',
         getSourceLabel(booking.source || ''),
         booking.checkin_date,
@@ -464,7 +467,7 @@ export default function Analytics() {
   const handleExportProperties = () => {
     downloadCsv(
       `${exportPrefix}-properties.csv`,
-      ['Property', 'Stays', 'Nights', 'Occupancy %', 'Revenue', 'Avg Rate', 'Cleaning', 'Net'],
+      lang === 'fr' ? ['Logement', 'Séjours', 'Nuits', 'Occupation %', 'Revenu', 'Prix moyen', 'Ménage', 'Net'] : ['Property', 'Stays', 'Nights', 'Occupancy %', 'Revenue', 'Avg Rate', 'Cleaning', 'Net'],
       propertyStats.map(property => [
         property.name,
         property.bookings,
@@ -479,7 +482,7 @@ export default function Analytics() {
   };
 
   const handleExportRevenue = () => {
-    const headers = ['Month', ...visibleProperties.map(property => property.name), 'Total'];
+    const headers = [lang === 'fr' ? 'Mois' : 'Month', ...visibleProperties.map(property => property.name), 'Total'];
     downloadCsv(
       `${exportPrefix}-monthly-revenue.csv`,
       headers,
@@ -490,6 +493,8 @@ export default function Analytics() {
       ])
     );
   };
+
+  const shownTab = activeTab === 'quality' && !HAS_REVIEW_DATA ? 'earnings' : activeTab;
 
   if (loading || propsLoading) {
     return (
@@ -505,12 +510,12 @@ export default function Analytics() {
         <div>
           <h1 className="page-title flex items-center gap-2">
             <TrendingUp size={20} className="text-accent" />
-            {lang === 'fr' ? 'Analytique' : 'Analytics'}
+            {lang === 'fr' ? 'Résultats' : 'Results'}
           </h1>
           <p className="text-sm text-muted mt-1">
             {lang === 'fr'
-              ? 'Structuree comme Airbnb: revenus, performance, qualite, rapports.'
-              : 'Structured like Airbnb: earnings, performance, quality, reports.'}
+              ? 'Revenus, performance et rapports.'
+              : 'Earnings, performance and reports.'}
           </p>
         </div>
         <AnalyticsFilters
@@ -524,9 +529,9 @@ export default function Analytics() {
         />
       </div>
 
-      <AnalyticsTabs activeTab={activeTab} onChange={setActiveTab} lang={lang} />
+      <AnalyticsTabs activeTab={shownTab} showQuality={HAS_REVIEW_DATA} onChange={setActiveTab} lang={lang} />
 
-      {activeTab === 'earnings' && (
+      {shownTab === 'earnings' && (
         <EarningsTab
           lang={lang}
           histogramTitle={histogramTitle}
@@ -542,7 +547,7 @@ export default function Analytics() {
         />
       )}
 
-      {activeTab === 'performance' && (
+      {shownTab === 'performance' && (
         <PerformanceTab
           lang={lang}
           occupancyPct={occupancyPct}
@@ -556,11 +561,11 @@ export default function Analytics() {
         />
       )}
 
-      {activeTab === 'quality' && (
+      {shownTab === 'quality' && (
         <QualityTab lang={lang} qualityMetrics={qualityMetrics} />
       )}
 
-      {activeTab === 'reports' && (
+      {shownTab === 'reports' && (
         <ReportsTab
           lang={lang}
           reportSummary={reportSummary}

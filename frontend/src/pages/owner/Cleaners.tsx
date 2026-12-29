@@ -44,13 +44,13 @@ export default function Cleaners() {
 
   useEffect(() => { loadCleaners(); }, []);
 
-  if (loading || propLoading) return <div className="p-4 text-center text-muted pt-20">Loading...</div>;
+  if (loading || propLoading) return <div className="p-4 text-center text-muted pt-20">{lang === 'fr' ? 'Chargement…' : 'Loading…'}</div>;
 
   if (isEmpty) {
     return (
       <div className="p-4">
         <h1 className="page-title mb-4">{t('cleaners', lang)}</h1>
-        <EmptyState emoji="🧹" title="Add a property first" subtitle="Once you have a property, you can add cleaners and assign them." ctaLabel="+ Add Property" ctaTo="/add-property" />
+        <EmptyState emoji="🧹" title={lang === 'fr' ? 'Ajoutez d’abord un logement' : 'Add a property first'} subtitle={lang === 'fr' ? 'Vous pourrez ensuite ajouter votre équipe de ménage.' : 'Then you can add your cleaners.'} ctaLabel={lang === 'fr' ? 'Ajouter un logement' : 'Add property'} ctaTo="/add-property" />
       </div>
     );
   }
@@ -101,20 +101,20 @@ export default function Cleaners() {
     <div className="p-4">
       <div className="flex items-center justify-between mb-6">
         <h1 className="page-title">{t('cleaners', lang)}</h1>
-        <button onClick={() => setView('add')} className="bg-accent text-accent-ink p-2 rounded-xl shadow-sm hover:bg-accent-hover transition-colors">
+        <button onClick={() => setView('add')} aria-label={lang === 'fr' ? 'Ajouter' : 'Add'} className="bg-accent text-accent-ink w-11 h-11 flex items-center justify-center rounded-xl shadow-sm hover:bg-accent-hover transition-colors">
           <Plus size={20} />
         </button>
       </div>
 
       {cleaners.length === 0 ? (
-        <EmptyState emoji="🧹" title="No cleaners yet" subtitle="Add your first cleaner to start assigning them to properties." ctaLabel="+ Add Cleaner" ctaTo="" />
+        <EmptyState emoji="🧹" title={lang === 'fr' ? 'Personne pour l’instant' : 'No cleaners yet'} subtitle={lang === 'fr' ? 'Touchez + pour ajouter une première personne.' : 'Tap + to add your first cleaner.'} />
       ) : (
         <div className="space-y-3">
           {cleaners.map(c => (
             <button
               key={c.id}
               onClick={() => openDetail(c.id)}
-              className="w-full bg-surface rounded-xl p-4 flex items-center gap-4 text-left hover:bg-page transition-colors border border-line"
+              className="w-full bg-surface rounded-xl p-4 flex items-center gap-4 text-left hover:bg-soft transition-colors border border-line"
             >
               <div className="w-11 h-11 rounded-full bg-tint text-accent flex items-center justify-center flex-shrink-0">
                 <Sparkles size={20} strokeWidth={1.75} />
@@ -125,7 +125,7 @@ export default function Cleaners() {
                 {c.phone && <p className="text-sm text-muted">{c.phone}</p>}
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
-                <span className="text-xs bg-page text-muted px-2 py-1 rounded-full flex items-center gap-1">
+                <span className="text-xs bg-soft text-muted px-2 py-1 rounded-full flex items-center gap-1">
                   <Users size={11} />
                   {c.property_count}
                 </span>
@@ -219,7 +219,7 @@ function CleanerDetail({
               <span className={`text-xs px-2 py-0.5 rounded-full ${
                 cleaner.status === 'active' ? 'bg-tint text-accent' :
                 cleaner.status === 'invited' ? 'bg-warn-tint text-warn' :
-                'bg-page text-muted'
+                'bg-soft text-muted'
               }`}>{cleaner.status}</span>
             </div>
           </div>
@@ -282,11 +282,11 @@ function CleanerDetail({
                   {assignments[p.id] && (
                     <div className="flex gap-2 mt-2 ml-8">
                       <button onClick={() => setRole(p.id, 'primary')}
-                        className={`px-3 py-1 rounded-full text-xs font-medium ${assignments[p.id] === 'primary' ? 'bg-accent text-accent-ink' : 'bg-page text-muted'}`}>
+                        className={`px-3 py-1 rounded-full text-xs font-medium ${assignments[p.id] === 'primary' ? 'bg-accent text-accent-ink' : 'bg-soft text-muted'}`}>
                         Primary
                       </button>
                       <button onClick={() => setRole(p.id, 'backup')}
-                        className={`px-3 py-1 rounded-full text-xs font-medium ${assignments[p.id] === 'backup' ? 'bg-orange-500 text-white' : 'bg-page text-muted'}`}>
+                        className={`px-3 py-1 rounded-full text-xs font-medium ${assignments[p.id] === 'backup' ? 'bg-orange-500 text-white' : 'bg-soft text-muted'}`}>
                         Backup
                       </button>
                     </div>

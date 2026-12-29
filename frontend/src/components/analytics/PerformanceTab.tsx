@@ -40,7 +40,7 @@ export default function PerformanceTab({
         </div>
         <div className="bg-surface rounded-2xl p-4 border border-line">
           <p className="text-xs text-muted uppercase tracking-wide">
-            {lang === 'fr' ? 'Sejour moyen' : 'Avg stay'}
+            {lang === 'fr' ? 'Séjour moyen' : 'Avg stay'}
           </p>
           <p className="text-3xl font-semibold mt-2 text-ink">{avgStay}</p>
           <p className="text-sm text-muted">{lang === 'fr' ? 'nuits' : 'nights'}</p>
@@ -49,15 +49,15 @@ export default function PerformanceTab({
           <p className="text-xs text-muted uppercase tracking-wide">
             {lang === 'fr' ? 'Tarif moyen' : 'Avg rate'}
           </p>
-          <p className="text-3xl font-semibold mt-2 text-ink">€{fmt(avgRate)}</p>
+          <p className="text-3xl font-semibold mt-2 text-ink">{fmt(avgRate)}</p>
           <p className="text-sm text-muted">/ {lang === 'fr' ? 'nuit' : 'night'}</p>
         </div>
         <div className="bg-surface rounded-2xl p-4 border border-line">
           <p className="text-xs text-muted uppercase tracking-wide">
-            {lang === 'fr' ? 'Nuits reservees' : 'Booked nights'}
+            {lang === 'fr' ? 'Nuits réservées' : 'Booked nights'}
           </p>
           <p className="text-3xl font-semibold mt-2 text-ink">{totalBookedNights}</p>
-          <p className="text-sm text-muted">{actualPeriodDays} {lang === 'fr' ? 'jours dans la fenetre' : 'days in range'}</p>
+          <p className="text-sm text-muted">{actualPeriodDays} {lang === 'fr' ? 'jours dans la période' : 'days in range'}</p>
         </div>
       </div>
 
@@ -87,11 +87,11 @@ export default function PerformanceTab({
                   <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: channel.color }} />
                   <p className="font-semibold truncate text-ink">{channel.label}</p>
                 </div>
-                <p className="text-sm font-semibold text-ink">€{fmt(channel.revenue)}</p>
+                <p className="text-sm font-semibold text-ink">{fmt(channel.revenue)}</p>
               </div>
               <div className="grid grid-cols-3 gap-2 mt-3 text-xs">
                 <div>
-                  <p className="text-muted">{lang === 'fr' ? 'Sejours' : 'Stays'}</p>
+                  <p className="text-muted">{lang === 'fr' ? 'Séjours' : 'Stays'}</p>
                   <p className="font-semibold text-ink">{channel.bookings}</p>
                 </div>
                 <div>
@@ -99,9 +99,9 @@ export default function PerformanceTab({
                   <p className="font-semibold text-ink">{channel.nights}</p>
                 </div>
                 <div>
-                  <p className="text-muted">{lang === 'fr' ? 'ADR' : 'ADR'}</p>
+                  <p className="text-muted">{lang === 'fr' ? 'Prix moyen' : 'ADR'}</p>
                   <p className="font-semibold text-ink">
-                    €{fmt(channel.avgRate)}
+                    {fmt(channel.avgRate)}
                   </p>
                 </div>
               </div>
@@ -113,22 +113,22 @@ export default function PerformanceTab({
       <section className="bg-surface rounded-2xl overflow-hidden border border-line">
         <div className="px-4 py-3 border-b">
           <p className="text-xs text-muted uppercase tracking-[0.2em]">
-            {lang === 'fr' ? 'Portefeuille' : 'Portfolio'}
+            {lang === 'fr' ? 'Ensemble' : 'Portfolio'}
           </p>
           <h2 className="text-lg font-semibold text-ink">
-            {lang === 'fr' ? 'Performance par propriete' : 'Performance by property'}
+            {lang === 'fr' ? 'Performance par logement' : 'Performance by property'}
           </h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-muted border-b">
-                <th className="text-left px-4 py-3">{lang === 'fr' ? 'Propriete' : 'Property'}</th>
-                <th className="text-right px-4 py-3">{lang === 'fr' ? 'Sejours' : 'Stays'}</th>
+                <th className="text-left px-4 py-3">{lang === 'fr' ? 'Logement' : 'Property'}</th>
+                <th className="text-right px-4 py-3">{lang === 'fr' ? 'Séjours' : 'Stays'}</th>
                 <th className="text-right px-4 py-3">{lang === 'fr' ? 'Nuits' : 'Nights'}</th>
-                <th className="text-right px-4 py-3">Occ%</th>
-                <th className="text-right px-4 py-3">{lang === 'fr' ? 'ADR' : 'ADR'}</th>
-                <th className="text-right px-4 py-3">{lang === 'fr' ? 'Menage' : 'Cleaning'}</th>
+                <th className="text-right px-4 py-3">{lang === 'fr' ? 'Occup.' : 'Occ.'} %</th>
+                <th className="text-right px-4 py-3">{lang === 'fr' ? 'Prix moyen' : 'ADR'}</th>
+                <th className="text-right px-4 py-3">{lang === 'fr' ? 'Ménage' : 'Cleaning'}</th>
                 <th className="text-right px-4 py-3">{lang === 'fr' ? 'Net' : 'Net'}</th>
               </tr>
             </thead>
@@ -136,7 +136,7 @@ export default function PerformanceTab({
               {propertyStats.map(property => (
                 <tr
                   key={property.id}
-                  className="border-b last:border-0 hover:bg-page"
+                  className="border-b last:border-0 hover:bg-soft"
                   style={{ borderLeft: `3px solid ${property.color}` }}
                 >
                   <td className="px-4 py-3">
@@ -150,10 +150,10 @@ export default function PerformanceTab({
                   <td className="text-right px-4 py-3 tabular-nums">{property.bookings}</td>
                   <td className="text-right px-4 py-3 tabular-nums">{property.nights}</td>
                   <td className="text-right px-4 py-3 tabular-nums">{property.occupancy}%</td>
-                  <td className="text-right px-4 py-3 tabular-nums">€{fmt(property.avgRate)}</td>
-                  <td className="text-right px-4 py-3 tabular-nums text-danger">-€{fmt(property.cleaningCost)}</td>
+                  <td className="text-right px-4 py-3 tabular-nums">{fmt(property.avgRate)}</td>
+                  <td className="text-right px-4 py-3 tabular-nums text-danger">{property.cleaningCost > 0 ? '-' : ''}{fmt(property.cleaningCost)}</td>
                   <td className={`text-right px-4 py-3 tabular-nums font-semibold ${property.net >= 0 ? 'text-accent' : 'text-danger'}`}>
-                    {property.net >= 0 ? '+' : ''}€{fmt(property.net)}
+                    {property.net >= 0 ? '+' : ''}{fmt(property.net)}
                   </td>
                 </tr>
               ))}

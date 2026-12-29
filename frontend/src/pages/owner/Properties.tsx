@@ -1,34 +1,80 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Building2, CheckCircle2, Clock, Eye, EyeOff, MoreVertical, PauseCircle, Pencil, Plus, Trash2 } from 'lucide-react';
+import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import { useProperties, Property } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
-import { useNavigate } from 'react-router-dom';
-import { Plus, Pencil, Trash2, MoreVertical, X, EyeOff, Eye } from 'lucide-react';
+import { isBlock } from './Dashboard';
+
+interface Stay {
+  property_id: number;
+  checkin_date: string;
+  checkout_date: string;
+  channel_name?: string | null;
+  source?: string | null;
+  price?: number | null;
+  status?: string | null;
+}
 
 export default function Properties() {
   const { lang } = useApp();
+  const fr = lang === 'fr';
+  const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty, deleteProperty, toggleEnabled } = useProperties();
   const navigate = useNavigate();
+  const [stays, setStays] = useState<Stay[] | null>(null);
   const [menuOpen, setMenuOpen] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Property | null>(null);
 
-  if (loading) return <div className="p-4 text-center text-muted">Loading...</div>;
+  useEffect(() => {
+    apiFetch('/bookings').then(r => r.json())
+      .then(d => { if (Array.isArray(d)) setStays(d.filter((b: Stay) => !isBlock(b) && !/^cancell?ed$/i.test(b.status || ''))); })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenuOpen(null); setConfirmDelete(null); } };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, []);
+
+  if (loading && !properties.length) return <div className="p-4 text-center text-muted" role="status">{fr ? 'Chargement…' : 'Loading…'}</div>;
 
   if (isEmpty) {
     return (
-      <div className="p-4">
+      <div className="px-4 lg:px-8 pt-2">
         <h1 className="page-title mb-4">{t('properties', lang)}</h1>
         <EmptyState
           emoji="🏘️"
-          title="No properties yet"
-          subtitle="Add your first rental property to get started with Kozy."
-          ctaLabel="+ Add Property"
+          title={fr ? 'Aucun logement' : 'No properties yet'}
+          subtitle={fr ? 'Ajoutez votre premier logement pour commencer avec Kozy.' : 'Add your first rental property to get started with Kozy.'}
+          ctaLabel={fr ? 'Ajouter un logement' : 'Add a property'}
           ctaTo="/add-property"
         />
       </div>
     );
   }
+
+  const today = new Date().toLocaleDateString('sv-SE');
+  const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(locale, { weekday: 'short', day: 'numeric' });
+  const money = (n: number) => n.toLocaleString(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+
+  const status = (p: Property) => {
+    if (!stays) return null;
+    const mine = stays.filter(b => b.property_id === p.id);
+    const current = mine.find(b => b.checkin_date <= today && b.checkout_date > today);
+    if (current) {
+      return <span className="flex items-center gap-1.5 text-accent"><CheckCircle2 size={14} className="flex-none" aria-hidden />{fr ? 'Occupé jusqu’au' : 'Occupied until'} {short(current.checkout_date)}</span>;
+    }
+    const next = mine.filter(b => b.checkin_date > today).sort((x, y) => x.checkin_date.localeCompare(y.checkin_date))[0];
+    return (
+      <span className="flex items-center gap-1.5 text-muted"><Clock size={14} className="flex-none" aria-hidden />
+        {next ? `${fr ? 'Libre jusqu’au' : 'Free until'} ${short(next.checkin_date)}` : (fr ? 'Libre' : 'Free')}
+      </span>
+    );
+  };
 
   const handleDelete = async (p: Property) => {
     await deleteProperty(p.id);
@@ -36,110 +82,94 @@ export default function Properties() {
   };
 
   const handleToggle = async (p: Property) => {
-    await toggleEnabled(p.id, !p.enabled);
     setMenuOpen(null);
+    await toggleEnabled(p.id, !p.enabled);
   };
 
+  const item = 'w-full min-h-[44px] px-4 text-left text-sm flex items-center gap-3 hover:bg-soft';
+
   return (
-    <div className="p-4">
-      <div className="flex items-center justify-between mb-4">
+    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-4 max-w-3xl">
+      <div className="flex items-center justify-between">
         <h1 className="page-title">{t('properties', lang)}</h1>
-        <button
-          onClick={() => navigate('/add-property')}
-          className="bg-accent text-accent-ink p-2 rounded-xl shadow-sm"
-        >
-          <Plus size={20} />
-        </button>
+        <Link to="/add-property" className="w-11 h-11 rounded-xl bg-accent text-accent-ink hover:bg-accent-hover flex items-center justify-center"
+          aria-label={fr ? 'Ajouter un logement' : 'Add a property'} title={fr ? 'Ajouter un logement' : 'Add a property'}>
+          <Plus size={20} aria-hidden />
+        </Link>
       </div>
-      <div className="space-y-2">
-        {properties.map(p => (
-          <div
-            key={p.id}
-            className={`bg-surface rounded-xl relative transition-opacity ${!p.enabled ? 'opacity-50' : ''} border border-line`}
-          >
-            {/* Compact 2-line card */}
-            <div className="flex items-center gap-3 px-3 py-2.5">
-              <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: p.color }} />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-semibold text-sm truncate">{p.name}</h3>
-                  {!p.enabled && (
-                    <span className="text-[10px] bg-line text-muted px-1.5 py-0.5 rounded-full flex-shrink-0">Off</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 text-xs text-muted">
-                  <span className="truncate">{p.address}</span>
-                  <span className="flex-shrink-0">€{p.rate}</span>
-                  {p.ical_airbnb && <span className="text-[10px] bg-danger-tint text-danger px-1.5 py-0.5 rounded-full flex-shrink-0">Airbnb</span>}
-                  {p.ical_booking && <span className="text-[10px] bg-tint text-accent px-1.5 py-0.5 rounded-full flex-shrink-0">Booking</span>}
-                  {(() => {
-                    const cf = (p.monthly_revenue || 0) - (p.monthly_charges || 0) - (p.credit_mensuel || 0);
-                    return cf !== 0 ? (
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0 ${cf >= 0 ? 'bg-tint text-accent' : 'bg-danger-tint text-danger'}`}>
-                        {cf >= 0 ? '+' : ''}{cf}€/m
+
+      <div className="card divide-y divide-line">
+        {properties.map(p => {
+          const cashflow = (p.monthly_revenue || 0) - (p.monthly_charges || 0) - (p.credit_mensuel || 0);
+          return (
+            <div key={p.id} className="pl-4 pr-2 py-3 flex items-start gap-3">
+              <span className="tile" style={{ color: `color-mix(in srgb, ${p.color} 65%, rgb(var(--ink)))`, backgroundColor: `color-mix(in srgb, ${p.color} 15%, transparent)` }}>
+                <Building2 size={20} strokeWidth={1.75} aria-hidden />
+              </span>
+              <div className="flex-1 min-w-0 text-[13px] space-y-1">
+                <h2 className="text-[15px] font-semibold flex items-center gap-2">
+                  <span className="truncate">{p.name}</span>
+                  {!p.enabled && <span className="pill bg-soft text-muted"><PauseCircle size={14} aria-hidden />{fr ? 'Désactivé' : 'Off'}</span>}
+                </h2>
+                {status(p)}
+                <p className="text-muted">
+                  {p.address && <>{p.address} · </>}{fr ? 'Ménage' : 'Cleaning'} {money(Number(p.rate) || 0)}
+                </p>
+                {(p.ical_airbnb || p.ical_booking || cashflow !== 0) && (
+                  <p className="flex flex-wrap gap-1.5 pt-0.5">
+                    {p.ical_airbnb && <span className="pill bg-air-tint text-air">Airbnb</span>}
+                    {p.ical_booking && <span className="pill bg-info-tint text-info">Booking.com</span>}
+                    {cashflow !== 0 && (
+                      <span className={`pill ${cashflow > 0 ? 'bg-tint text-accent' : 'bg-danger-tint text-danger'}`}>
+                        {cashflow > 0 ? '+' : ''}{money(cashflow)} / {fr ? 'mois' : 'month'}
                       </span>
-                    ) : null;
-                  })()}
-                </div>
+                    )}
+                  </p>
+                )}
               </div>
-              <div className="relative flex-shrink-0">
-                <button
-                  onClick={() => setMenuOpen(menuOpen === p.id ? null : p.id)}
-                  className="p-2 rounded-lg hover:bg-page transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center"
-                >
-                  <MoreVertical size={16} className="text-muted" />
+
+              <div className="relative flex-none">
+                <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={menuOpen === p.id}
+                  aria-label={fr ? `Actions pour ${p.name}` : `Actions for ${p.name}`}
+                  onClick={() => setMenuOpen(menuOpen === p.id ? null : p.id)}>
+                  <MoreVertical size={20} className="text-muted" aria-hidden />
                 </button>
                 {menuOpen === p.id && (
-                  <div className="absolute right-0 top-10 bg-surface rounded-xl shadow-lg border py-1 z-10 min-w-[160px]">
-                    <button
-                      onClick={() => { setMenuOpen(null); navigate(`/edit-property/${p.id}`); }}
-                      className="w-full px-4 py-2.5 text-left text-sm hover:bg-page flex items-center gap-2"
-                    >
-                      <Pencil size={14} /> Edit
-                    </button>
-                    <button
-                      onClick={() => handleToggle(p)}
-                      className="w-full px-4 py-2.5 text-left text-sm hover:bg-page flex items-center gap-2"
-                    >
-                      {p.enabled ? <EyeOff size={14} /> : <Eye size={14} />} {p.enabled ? 'Disable' : 'Enable'}
-                    </button>
-                    <hr className="my-1" />
-                    <button
-                      onClick={() => { setMenuOpen(null); setConfirmDelete(p); }}
-                      className="w-full px-4 py-2.5 text-left text-sm text-danger hover:bg-red-50 flex items-center gap-2"
-                    >
-                      <Trash2 size={14} /> Delete
-                    </button>
-                  </div>
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(null)} aria-hidden />
+                    <div role="menu" className="card absolute right-0 top-11 shadow-lg py-1 z-20 min-w-[180px]">
+                      <button type="button" role="menuitem" className={item} onClick={() => navigate(`/edit-property/${p.id}`)}>
+                        <Pencil size={16} aria-hidden />{fr ? 'Modifier' : 'Edit'}
+                      </button>
+                      <button type="button" role="menuitem" className={item} onClick={() => handleToggle(p)}>
+                        {p.enabled ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+                        {p.enabled ? (fr ? 'Désactiver' : 'Disable') : (fr ? 'Activer' : 'Enable')}
+                      </button>
+                      <button type="button" role="menuitem" className={`${item} text-danger border-t border-line`}
+                        onClick={() => { setMenuOpen(null); setConfirmDelete(p); }}>
+                        <Trash2 size={16} aria-hidden />{fr ? 'Supprimer' : 'Delete'}
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* Delete confirmation modal */}
       {confirmDelete && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setConfirmDelete(null)}>
-          <div className="bg-surface rounded-2xl p-6 max-w-sm w-full-xl border border-line" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold">Delete Property</h3>
-              <button onClick={() => setConfirmDelete(null)} className="p-1 rounded-lg hover:bg-page">
-                <X size={18} />
-              </button>
-            </div>
-            <p className="text-sm text-muted mb-1">Are you sure you want to delete:</p>
-            <p className="font-semibold mb-4">{confirmDelete.name}</p>
-            <p className="text-xs text-danger mb-6">This will permanently remove the property and all associated bookings, tasks, and payments.</p>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4" onClick={() => setConfirmDelete(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-title" className="card p-6 max-w-sm w-full space-y-4" onClick={e => e.stopPropagation()}>
+            <h2 id="delete-title" className="text-lg font-semibold">{fr ? `Supprimer ${confirmDelete.name} ?` : `Delete ${confirmDelete.name}?`}</h2>
+            <p className="text-sm text-danger">
+              {fr
+                ? 'Le logement et toutes ses réservations, tâches et paiements seront supprimés définitivement.'
+                : 'This will permanently remove the property and all associated bookings, tasks, and payments.'}
+            </p>
             <div className="flex gap-3">
-              <button onClick={() => setConfirmDelete(null)}
-                className="flex-1 py-2.5 rounded-xl border font-medium">
-                Cancel
-              </button>
-              <button onClick={() => handleDelete(confirmDelete)}
-                className="flex-1 py-2.5 rounded-xl bg-danger text-accent-ink font-medium">
-                Delete
-              </button>
+              <button type="button" autoFocus onClick={() => setConfirmDelete(null)} className="btn-secondary flex-1">{fr ? 'Annuler' : 'Cancel'}</button>
+              <button type="button" onClick={() => handleDelete(confirmDelete)} className="btn bg-danger text-accent-ink flex-1">{fr ? 'Supprimer' : 'Delete'}</button>
             </div>
           </div>
         </div>

@@ -26,12 +26,12 @@ export default function ReportsTab({
           {lang === 'fr' ? 'Rapports' : 'Reports'}
         </p>
         <h2 className="text-2xl font-semibold mt-2 text-ink">
-          {lang === 'fr' ? 'Exports operationnels pour cette vue' : 'Operational exports for this view'}
+          {lang === 'fr' ? 'Exports pour cette vue' : 'Exports for this view'}
         </h2>
         <p className="text-sm text-muted mt-2 max-w-3xl">
           {lang === 'fr'
-            ? 'Cette section donne les exports utiles tout de suite. Les PDF et rapports planifies pourront venir ensuite sans rebouger toute la page.'
-            : 'This section provides the useful exports immediately. PDF statements and scheduled reports can come later without rebuilding the whole page.'}
+            ? 'Téléchargez les chiffres affichés, pour la période et le logement choisis.'
+            : 'Download the figures on screen, for the selected period and property.'}
         </p>
       </section>
 
@@ -55,10 +55,10 @@ export default function ReportsTab({
             {lang === 'fr' ? 'CSV' : 'CSV'}
           </p>
           <p className="text-lg font-semibold mt-2 text-ink">
-            {lang === 'fr' ? 'Exporter les reservations' : 'Export bookings'}
+            {lang === 'fr' ? 'Exporter les réservations' : 'Export bookings'}
           </p>
           <p className="text-sm text-muted mt-2">
-            {lang === 'fr' ? 'Une ligne par reservation visible avec dates, source, nuits et revenu.' : 'One row per visible booking with dates, source, nights, and revenue.'}
+            {lang === 'fr' ? 'Une ligne par réservation visible avec dates, source, nuits et revenu.' : 'One row per visible booking with dates, source, nights, and revenue.'}
           </p>
         </button>
 
@@ -71,10 +71,10 @@ export default function ReportsTab({
             {lang === 'fr' ? 'CSV' : 'CSV'}
           </p>
           <p className="text-lg font-semibold mt-2 text-ink">
-            {lang === 'fr' ? 'Exporter par propriete' : 'Export property summary'}
+            {lang === 'fr' ? 'Exporter par logement' : 'Export property summary'}
           </p>
           <p className="text-sm text-muted mt-2">
-            {lang === 'fr' ? 'Synthese portefeuille avec occupation, ADR, menage et net.' : 'Portfolio summary with occupancy, ADR, cleaning, and net.'}
+            {lang === 'fr' ? 'Synthèse par logement : occupation, prix moyen, ménage et net.' : 'Portfolio summary with occupancy, ADR, cleaning, and net.'}
           </p>
         </button>
 
@@ -87,10 +87,10 @@ export default function ReportsTab({
             {lang === 'fr' ? 'CSV' : 'CSV'}
           </p>
           <p className="text-lg font-semibold mt-2 text-ink">
-            {lang === 'fr' ? 'Exporter revenus mensuels' : 'Export monthly revenue'}
+            {lang === 'fr' ? 'Exporter les revenus mensuels' : 'Export monthly revenue'}
           </p>
           <p className="text-sm text-muted mt-2">
-            {lang === 'fr' ? 'Histogramme exporte avec une ligne par mois et les colonnes par propriete.' : 'Histogram export with one row per month and columns per property.'}
+            {lang === 'fr' ? 'Une ligne par mois et une colonne par logement.' : 'Histogram export with one row per month and columns per property.'}
           </p>
         </button>
       </div>

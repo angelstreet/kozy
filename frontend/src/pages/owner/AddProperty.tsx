@@ -4,8 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
 import { API_BASE } from '@/apiBase';
-
-const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16'];
+import FormField from '@/components/FormField';
 
 interface FormData {
   name: string;
@@ -20,7 +19,9 @@ interface FormData {
 
 export default function AddProperty() {
   const navigate = useNavigate();
-  const { invalidateCache } = useApp();
+  const { invalidateCache, lang } = useApp();
+  const fr = lang === 'fr';
+  const [saveFailed, setSaveFailed] = useState(false);
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
   const [airbnbValid, setAirbnbValid] = useState<boolean | null>(null);
@@ -63,6 +64,7 @@ export default function AddProperty() {
 
   const submit = async () => {
     setSaving(true);
+    setSaveFailed(false);
     try {
       let cleanerId = form.cleaner_id;
       if (form.cleaner_option === 'invite' && form.cleaner_name && form.cleaner_email) {
@@ -70,11 +72,12 @@ export default function AddProperty() {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: form.cleaner_name, email: form.cleaner_email })
         });
+        if (!res.ok) throw new Error('invite failed');
         const cleaner = await res.json();
         cleanerId = cleaner.id;
       }
 
-      await apiFetch(`/properties`, {
+      const saved = await apiFetch(`/properties`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: form.name, address: '',
@@ -84,166 +87,121 @@ export default function AddProperty() {
           cleaner_id: cleanerId,
         })
       });
+      if (!saved.ok) throw new Error('save failed');
 
       invalidateCache(`${API_BASE}/properties`);
       navigate('/dashboard');
-    } catch (e) { alert('Failed to save property'); }
+    } catch { setSaveFailed(true); }
     setSaving(false);
   };
 
+  const ical = [
+    { type: 'airbnb' as const, field: 'ical_airbnb' as const, name: 'Airbnb', placeholder: 'https://www.airbnb.com/calendar/ical/...', valid: airbnbValid, setValid: setAirbnbValid, testing: testingAirbnb, preview: airbnbPreview },
+    { type: 'booking' as const, field: 'ical_booking' as const, name: 'Booking.com', placeholder: 'https://admin.booking.com/...', valid: bookingValid, setValid: setBookingValid, testing: testingBooking, preview: bookingPreview },
+  ];
+  const options = [
+    { id: 'skip' as const, title: fr ? 'Plus tard' : 'Skip for now', detail: fr ? 'Vous pourrez choisir quelqu’un ensuite' : 'You can assign cleaners later' },
+    { id: 'invite' as const, title: fr ? 'Inviter par e-mail' : 'Invite by email', detail: fr ? 'Envoyer une invitation à une nouvelle personne' : 'Send an invite to a new cleaner' },
+    ...(existingCleaners.length > 0 ? [{ id: 'existing' as const, title: fr ? 'Choisir dans l’équipe' : 'Select existing cleaner', detail: fr ? 'Une personne déjà enregistrée' : 'Choose from your team' }] : []),
+  ];
+
   return (
     <div className="min-h-screen bg-page text-ink">
-      <header className="flex items-center gap-3 px-4 py-3 bg-surface border-b">
-        <button onClick={() => step > 1 ? setStep(s => s - 1) : navigate(-1)}>
-          <ArrowLeft size={20} />
-        </button>
-        <h1 className="font-semibold text-lg flex-1">Add Property</h1>
-        <span className="text-sm text-muted">Step {step}/2</span>
+      <header className="flex items-center gap-1 px-2 py-1.5 bg-surface border-b border-line">
+        <button type="button" className="icon-btn" aria-label={fr ? 'Retour' : 'Back'} onClick={() => (step > 1 ? setStep(s => s - 1) : navigate(-1))}><ArrowLeft size={20} aria-hidden /></button>
+        <h1 className="font-semibold text-lg flex-1">{fr ? 'Ajouter un logement' : 'Add property'}</h1>
+        <span className="text-sm text-muted pr-2">{fr ? 'Étape' : 'Step'} {step}/2</span>
       </header>
 
-      <div className="flex gap-1 px-4 pt-3">
-        {[1, 2].map(s => (
-          <div key={s} className={`h-1 flex-1 rounded-full transition-all ${s <= step ? 'bg-accent' : 'bg-line'}`} />
-        ))}
+      <div className="flex gap-1 px-4 pt-3 max-w-2xl" aria-hidden>
+        {[1, 2].map(s => <div key={s} className={`h-1 flex-1 rounded-full ${s <= step ? 'bg-accent' : 'bg-line'}`} />)}
       </div>
 
-      <div className="p-4">
-        {/* Step 1: Name + iCal URLs */}
+      <div className="p-4 max-w-2xl">
+        {/* Step 1: name and iCal links */}
         {step === 1 && (
           <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Property Name *</label>
-              <input
-                value={form.name} onChange={e => upd('name', e.target.value)}
-                placeholder="e.g. Studio Montmartre"
-                className="w-full px-3 py-2.5 rounded-xl border bg-surface focus:ring-2 focus:ring-accent outline-none"
-              />
-            </div>
+            <FormField label={fr ? 'Nom du logement *' : 'Property name *'} value={form.name} onValue={v => upd('name', v)}
+              placeholder={fr ? 'ex. Studio Montmartre' : 'e.g. Studio Montmartre'} />
 
             {!smoobuKeyExists && (
               <>
-                <div className="bg-tint rounded-xl p-4 text-sm mt-4">
-                  <p className="font-medium text-accent mb-1">Connect your calendars</p>
-                  <p className="text-accent">Import bookings from Airbnb and/or Booking.com. Both optional.</p>
+                <div className="bg-tint text-accent rounded-xl p-4 text-sm">
+                  <p className="font-semibold mb-1">{fr ? 'Connectez vos calendriers' : 'Connect your calendars'}</p>
+                  <p>{fr ? 'Importez les réservations d’Airbnb et de Booking.com. Les deux sont facultatifs.' : 'Import bookings from Airbnb and/or Booking.com. Both optional.'}</p>
                 </div>
 
-                <div>
-                  <label className="block text-xs text-muted mb-1">Airbnb iCal URL</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={form.ical_airbnb} onChange={e => { upd('ical_airbnb', e.target.value); setAirbnbValid(null); }}
-                      placeholder="https://www.airbnb.com/calendar/ical/..."
-                      className="flex-1 px-3 py-2.5 rounded-xl border bg-surface outline-none text-sm"
-                    />
-                    <button disabled={!form.ical_airbnb.trim()} onClick={() => testIcal(form.ical_airbnb, 'airbnb')}
-                        className="px-3 py-2 bg-page rounded-xl text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed">
-                        {testingAirbnb ? <Loader2 size={16} className="animate-spin" /> : 'Test'}
+                {ical.map(c => (
+                  <div key={c.type}>
+                    <FormField label={fr ? `Lien iCal ${c.name}` : `${c.name} iCal URL`} value={form[c.field]}
+                      onValue={v => { upd(c.field, v); c.setValid(null); }} placeholder={c.placeholder}>
+                      <button type="button" disabled={!form[c.field].trim() || c.testing} onClick={() => testIcal(form[c.field], c.type)} className="btn-secondary">
+                        {c.testing ? <Loader2 size={16} className="animate-spin" aria-label={fr ? 'Test en cours' : 'Testing'} /> : (fr ? 'Tester' : 'Test')}
                       </button>
-                  </div>
-                  {airbnbValid === true && <p className="text-accent text-sm mt-1">Valid iCal feed</p>}
-                  {airbnbValid === false && <p className="text-danger text-sm mt-1">Could not validate URL</p>}
-                  {airbnbPreview && airbnbPreview.length > 0 && (
-                    <div className="mt-2 bg-surface rounded-lg border p-3 max-h-40 overflow-y-auto">
-                      <p className="text-xs font-medium text-muted mb-2">{airbnbPreview.length} booking(s) found:</p>
-                      {airbnbPreview.slice(0, 5).map((b: any, i: number) => (
-                        <div key={i} className="text-xs py-1 border-b last:border-0">
-                          <span className="font-medium">{b.guest_name || 'Unknown'}</span> · {b.checkin_date} → {b.checkout_date}
-                        </div>
-                      ))}
-                      {airbnbPreview.length > 5 && <p className="text-xs text-muted mt-1">...and {airbnbPreview.length - 5} more</p>}
+                    </FormField>
+                    <div aria-live="polite">
+                      {c.valid === true && <p className="text-accent text-sm mt-1">{fr ? 'Lien iCal valide' : 'Valid iCal feed'}</p>}
+                      {c.valid === false && <p className="text-danger text-sm mt-1">{fr ? 'Lien impossible à vérifier' : 'Could not validate URL'}</p>}
                     </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-xs text-muted mb-1">Booking.com iCal URL</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={form.ical_booking} onChange={e => { upd('ical_booking', e.target.value); setBookingValid(null); }}
-                      placeholder="https://admin.booking.com/..."
-                      className="flex-1 px-3 py-2.5 rounded-xl border bg-surface outline-none text-sm"
-                    />
-                    <button disabled={!form.ical_booking.trim()} onClick={() => testIcal(form.ical_booking, 'booking')}
-                        className="px-3 py-2 bg-page rounded-xl text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed">
-                        {testingBooking ? <Loader2 size={16} className="animate-spin" /> : 'Test'}
-                      </button>
+                    {c.preview && c.preview.length > 0 && (
+                      <div className="card mt-2 p-3 max-h-40 overflow-y-auto">
+                        <p className="text-xs font-semibold text-muted mb-2">{c.preview.length} {fr ? 'réservation(s) trouvée(s) :' : 'booking(s) found:'}</p>
+                        {c.preview.slice(0, 5).map((b: any, i: number) => (
+                          <div key={i} className="text-xs py-1 border-b border-line last:border-0">
+                            <span className="font-semibold">{b.guest_name || (fr ? 'Inconnu' : 'Unknown')}</span> · {b.checkin_date} → {b.checkout_date}
+                          </div>
+                        ))}
+                        {c.preview.length > 5 && <p className="text-xs text-muted mt-1">{fr ? `… et ${c.preview.length - 5} de plus` : `… and ${c.preview.length - 5} more`}</p>}
+                      </div>
+                    )}
                   </div>
-                  {bookingValid === true && <p className="text-accent text-sm mt-1">Valid iCal feed</p>}
-                  {bookingValid === false && <p className="text-danger text-sm mt-1">Could not validate URL</p>}
-                  {bookingPreview && bookingPreview.length > 0 && (
-                    <div className="mt-2 bg-surface rounded-lg border p-3 max-h-40 overflow-y-auto">
-                      <p className="text-xs font-medium text-muted mb-2">{bookingPreview.length} booking(s) found:</p>
-                      {bookingPreview.slice(0, 5).map((b: any, i: number) => (
-                        <div key={i} className="text-xs py-1 border-b last:border-0">
-                          <span className="font-medium">{b.guest_name || 'Unknown'}</span> · {b.checkin_date} → {b.checkout_date}
-                        </div>
-                      ))}
-                      {bookingPreview.length > 5 && <p className="text-xs text-muted mt-1">...and {bookingPreview.length - 5} more</p>}
-                    </div>
-                  )}
-                </div>
+                ))}
               </>
             )}
 
             {smoobuKeyExists && (
-              <div className="bg-tint rounded-xl p-4 text-sm mt-4">
-                <p className="font-medium text-accent mb-1">Smoobu Integration Active</p>
-                <p className="text-accent">Bookings will be automatically synced from Smoobu with full guest details.</p>
+              <div className="bg-tint text-accent rounded-xl p-4 text-sm">
+                <p className="font-semibold mb-1">{fr ? 'Smoobu est connecté' : 'Smoobu is connected'}</p>
+                <p>{fr ? 'Les réservations arriveront de Smoobu avec les informations des voyageurs.' : 'Bookings will be synced from Smoobu with full guest details.'}</p>
               </div>
             )}
 
-            <button
-              disabled={!form.name.trim()}
-              onClick={() => setStep(2)}
-              className="w-full bg-accent disabled:bg-gray-300 text-accent-ink font-semibold py-3 rounded-xl flex items-center justify-center gap-2 mt-4"
-            >
-              Next <ArrowRight size={18} />
+            <button type="button" disabled={!form.name.trim()} onClick={() => setStep(2)} className="btn-primary w-full">
+              {fr ? 'Suivant' : 'Next'} <ArrowRight size={18} aria-hidden />
             </button>
           </div>
         )}
 
-        {/* Step 2: Assign Cleaner */}
+        {/* Step 2: who cleans */}
         {step === 2 && (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold">Assign a Cleaner</h2>
-            <p className="text-sm text-muted">Optionally assign a cleaner to this property now, or do it later.</p>
+            <div>
+              <h2 className="text-lg font-semibold">{fr ? 'Qui fait le ménage ?' : 'Assign a cleaner'}</h2>
+              <p className="text-sm text-muted mt-1">{fr ? 'Facultatif : vous pouvez le faire maintenant ou plus tard.' : 'Optionally assign a cleaner to this property now, or do it later.'}</p>
+            </div>
 
             <div className="space-y-3">
-              <button onClick={() => upd('cleaner_option', 'skip')}
-                className={`w-full p-4 rounded-xl border-2 text-left transition-all ${form.cleaner_option === 'skip' ? 'border-accent bg-tint' : 'border-line'}`}>
-                <p className="font-medium">⏭️ Skip for now</p>
-                <p className="text-sm text-muted">You can assign cleaners later</p>
-              </button>
-
-              <button onClick={() => upd('cleaner_option', 'invite')}
-                className={`w-full p-4 rounded-xl border-2 text-left transition-all ${form.cleaner_option === 'invite' ? 'border-accent bg-tint' : 'border-line'}`}>
-                <p className="font-medium">Invite by email</p>
-                <p className="text-sm text-muted">Send an invite to a new cleaner</p>
-              </button>
+              {options.map(o => (
+                <button key={o.id} type="button" onClick={() => upd('cleaner_option', o.id)} aria-pressed={form.cleaner_option === o.id}
+                  className={`w-full p-4 rounded-xl border-2 text-left ${form.cleaner_option === o.id ? 'border-accent bg-tint' : 'border-line'}`}>
+                  <p className="font-semibold">{o.title}</p>
+                  <p className="text-sm text-muted">{o.detail}</p>
+                </button>
+              ))}
 
               {form.cleaner_option === 'invite' && (
                 <div className="pl-4 space-y-3">
-                  <input value={form.cleaner_name} onChange={e => upd('cleaner_name', e.target.value)}
-                    placeholder="Cleaner name" className="w-full px-3 py-2.5 rounded-xl border bg-surface outline-none" />
-                  <input value={form.cleaner_email} onChange={e => upd('cleaner_email', e.target.value)}
-                    placeholder="cleaner@email.com" type="email" className="w-full px-3 py-2.5 rounded-xl border bg-surface outline-none" />
+                  <FormField label={fr ? 'Nom' : 'Name'} value={form.cleaner_name} onValue={v => upd('cleaner_name', v)} />
+                  <FormField label="E-mail" type="email" value={form.cleaner_email} onValue={v => upd('cleaner_email', v)} placeholder="cleaner@email.com" />
                 </div>
-              )}
-
-              {existingCleaners.length > 0 && (
-                <button onClick={() => upd('cleaner_option', 'existing')}
-                  className={`w-full p-4 rounded-xl border-2 text-left transition-all ${form.cleaner_option === 'existing' ? 'border-accent bg-tint' : 'border-line'}`}>
-                  <p className="font-medium">Select existing cleaner</p>
-                  <p className="text-sm text-muted">Choose from your team</p>
-                </button>
               )}
 
               {form.cleaner_option === 'existing' && (
                 <div className="pl-4 space-y-2">
                   {existingCleaners.map(c => (
-                    <button key={c.id} onClick={() => upd('cleaner_id', c.id)}
+                    <button key={c.id} type="button" onClick={() => upd('cleaner_id', c.id)} aria-pressed={form.cleaner_id === c.id}
                       className={`w-full p-3 rounded-xl border text-left ${form.cleaner_id === c.id ? 'border-accent bg-tint' : 'border-line'}`}>
-                      <p className="font-medium">{c.name}</p>
+                      <p className="font-semibold">{c.name}</p>
                       <p className="text-sm text-muted">{c.email}</p>
                     </button>
                   ))}
@@ -251,10 +209,11 @@ export default function AddProperty() {
               )}
             </div>
 
-            <button disabled={saving} onClick={submit}
-              className="w-full bg-accent hover:bg-accent-hover disabled:bg-gray-300 text-accent-ink font-semibold py-3 rounded-xl flex items-center justify-center gap-2 mt-6 shadow-lg shadow-green-500/25">
-              {saving ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />}
-              {saving ? 'Saving...' : 'Create Property'}
+            {saveFailed && <p role="alert" className="bg-danger-tint text-danger rounded-xl p-3 text-sm">{fr ? 'Enregistrement impossible. Réessayez.' : 'Could not save. Try again.'}</p>}
+
+            <button type="button" disabled={saving} onClick={submit} className="btn-primary w-full">
+              {saving ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Check size={18} aria-hidden />}
+              {saving ? (fr ? 'Enregistrement…' : 'Saving…') : (fr ? 'Créer le logement' : 'Create property')}
             </button>
           </div>
         )}

@@ -240,7 +240,7 @@ function MonthGrid({
           {new Date(year, month).toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
         </h2>
       </div>
-      <div className="grid grid-cols-7 border-b border-line bg-page">
+      <div className="grid grid-cols-7 border-b border-line bg-soft">
         {dayNames.map((day, idx) => (
           <div key={day} className={`text-center text-[10px] font-semibold py-1.5 ${idx >= 5 ? 'text-accent' : 'text-muted'}`}>
             {day}
@@ -425,7 +425,7 @@ function WeekGrid({
           {week[0].date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} - {week[6].date.toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' })}
         </h2>
       </div>
-      <div className="grid grid-cols-7 border-b border-line bg-page">
+      <div className="grid grid-cols-7 border-b border-line bg-soft">
         {dayNames.map((day, idx) => (
           <div key={day} className={`text-center text-[10px] font-semibold py-1.5 ${idx >= 5 ? 'text-accent' : 'text-muted'}`}>
             {day}
@@ -863,7 +863,7 @@ export default function Calendar() {
             <button
               onClick={goPrev}
               aria-label={lang === 'fr' ? 'Période précédente' : 'Previous period'}
-              className="p-3 -ml-3 sm:ml-0 sm:p-1.5 hover:bg-page rounded transition-colors"
+              className="p-3 -ml-3 sm:ml-0 sm:p-1.5 hover:bg-soft rounded transition-colors"
             >
               <ChevronLeft size={20} />
             </button>
@@ -879,7 +879,7 @@ export default function Calendar() {
             <button
               onClick={goNext}
               aria-label={lang === 'fr' ? 'Période suivante' : 'Next period'}
-              className="p-3 -mr-3 sm:mr-0 sm:p-1.5 hover:bg-page rounded transition-colors"
+              className="p-3 -mr-3 sm:mr-0 sm:p-1.5 hover:bg-soft rounded transition-colors"
             >
               <ChevronRight size={20} />
             </button>
@@ -920,7 +920,7 @@ export default function Calendar() {
                 className={`p-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 transition-colors flex items-center justify-center rounded-l-lg ${
                   viewMode === 'calendar'
                     ? 'bg-accent text-accent-ink'
-                    : 'bg-surface text-muted hover:bg-page'
+                    : 'bg-surface text-muted hover:bg-soft'
                 } border border-line`}
                 title={lang === 'fr' ? 'Calendrier' : 'Calendar'}
               >
@@ -931,7 +931,7 @@ export default function Calendar() {
                 className={`p-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 transition-colors flex items-center justify-center rounded-r-lg ${
                   viewMode === 'timeline'
                     ? 'bg-accent text-accent-ink'
-                    : 'bg-surface text-muted hover:bg-page'
+                    : 'bg-surface text-muted hover:bg-soft'
                 } border border-line`}
                 title={lang === 'fr' ? 'Timeline' : 'Timeline'}
               >
@@ -1013,7 +1013,7 @@ export default function Calendar() {
                 setSelectedPropertyIds([p.id]);
               }
             }}
-            className={`group flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-page transition-all cursor-pointer whitespace-nowrap ${
+            className={`group flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-soft transition-all cursor-pointer whitespace-nowrap ${
               activeCalendarPropertyId === p.id
                 ? 'bg-tint shadow-sm ring-1 ring-accent/50'
                 : ''
@@ -1046,7 +1046,7 @@ export default function Calendar() {
             key={source}
             type="button"
             onClick={() => toggleSource(source)}
-            className={`group flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-page transition-all cursor-pointer whitespace-nowrap ${
+            className={`group flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-soft transition-all cursor-pointer whitespace-nowrap ${
               selectedSources.includes(normalizeSource(source))
                 ? 'bg-tint shadow-sm ring-1 ring-accent/50'
                 : ''
@@ -1105,7 +1105,7 @@ export default function Calendar() {
             >
                   {/* Property header (sticky) */}
                   <div 
-                    className="sticky left-0 z-40 p-3 font-semibold text-sm bg-page border-b border-r border-line text-ink"
+                    className="sticky left-0 z-40 p-3 font-semibold text-sm bg-soft border-b border-r border-line text-ink"
                     style={{ gridRow: 1, gridColumn: 1 }}
                   >
                     {lang === 'fr' ? 'Propriétés' : 'Properties'}

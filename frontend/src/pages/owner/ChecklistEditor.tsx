@@ -159,7 +159,7 @@ export default function ChecklistEditor() {
                     </div>
                   </div>
                 ))}
-                <button onClick={() => add(r.room)} className="w-full min-h-[44px] px-4 flex items-center gap-2 text-sm font-semibold text-accent hover:bg-page">
+                <button onClick={() => add(r.room)} className="w-full min-h-[44px] px-4 flex items-center gap-2 text-sm font-semibold text-accent hover:bg-soft">
                   <Plus size={16} />{fr ? 'Ajouter une étape' : 'Add a step'}
                 </button>
               </section>

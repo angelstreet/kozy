@@ -93,8 +93,8 @@ export default function GuestsTab({ fr, bookingRef, onOpen, onClose }: {
           <div className="card divide-y divide-line" role="status" aria-label={fr ? 'Chargement des conversations' : 'Loading conversations'}>
             {[0, 1, 2].map(i => (
               <div key={i} className="px-4 py-3 h-[68px] flex items-center gap-3 animate-pulse">
-                <span className="w-10 h-10 rounded-full bg-page flex-none" />
-                <span className="flex-1 space-y-2"><span className="block h-3 w-1/2 rounded bg-page" /><span className="block h-3 w-3/4 rounded bg-page" /></span>
+                <span className="w-10 h-10 rounded-full bg-soft flex-none" />
+                <span className="flex-1 space-y-2"><span className="block h-3 w-1/2 rounded bg-soft" /><span className="block h-3 w-3/4 rounded bg-soft" /></span>
               </div>
             ))}
           </div>
@@ -113,7 +113,7 @@ export default function GuestsTab({ fr, bookingRef, onOpen, onClose }: {
               return (
                 <li key={c.bookingId}>
                   <button type="button" id={`conversation-${c.bookingId}`} aria-current={current || undefined} onClick={() => onOpen(`smoobu-${c.bookingId}`)}
-                    className={`w-full px-4 py-3 flex items-center gap-3 text-left focus-visible:-outline-offset-2 ${current ? 'bg-tint' : 'hover:bg-page'}`}>
+                    className={`w-full px-4 py-3 flex items-center gap-3 text-left focus-visible:-outline-offset-2 ${current ? 'bg-tint' : 'hover:bg-soft'}`}>
                     <span aria-hidden className="tile rounded-full font-semibold">{(c.guestName.trim()[0] || '?').toUpperCase()}</span>
                     <span className="flex-1 min-w-0">
                       <span className="flex items-baseline gap-2">
