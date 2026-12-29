@@ -91,22 +91,44 @@ export async function seedDemo(db: Database, call: Call) {
   for (const id of homes) await call('POST', `/properties/${id}/sync`);
 
   cleanings(insert, stays, homes, [maria, maria, karim], today);
+  // Free texts of the demo, in the language the visitor reads the app in.
+  const fr = globalThis.localStorage?.getItem('kozy_lang') === 'fr';
   for (const [i, id] of homes.entries()) {
     const { steps } = await call('GET', `/checklist/${id}`);
-    // The last cleaning of each home was done step by step
-    const last = db.exec("SELECT id, finished_at FROM cleaning_task WHERE property_id = ? AND status = 'done' ORDER BY date DESC LIMIT 1", [id])[0].values[0];
-    for (const s of steps) insert('task_step', { task_id: last[0], step_id: s.id, done_at: last[1] });
-    if (i === 0) insert('cleaning_report', { property_id: id, task_id: last[0], cleaner_id: maria, type: 'broken', what: 'Lampe du salon', note: 'L’ampoule a grillé, il n’y en a plus en réserve.', status: 'open' });
-    if (i === 1) insert('cleaning_report', { property_id: id, task_id: last[0], cleaner_id: maria, type: 'missing', what: '2 serviettes de bain', note: null, status: 'open' });
+    // Past cleanings were done step by step, with their photos (one drawing per photo step, shared between them).
+    const photos = new Map<number, number>(steps.filter((s: any) => s.needsPhoto)
+      .map((s: any) => [s.id, insert('cleaning_photo', { property_id: id, mime: 'image/svg+xml', data: drawing(s.label) })]));
+    const done = db.exec("SELECT id, finished_at FROM cleaning_task WHERE property_id = ? AND status = 'done' ORDER BY date DESC", [id])[0].values;
+    db.run('BEGIN');
+    for (const [task, at] of done) {
+      for (const s of steps) insert('task_step', { task_id: task, step_id: s.id, done_at: at, photo_id: photos.get(s.id) ?? null });
+    }
+    db.run('COMMIT');
+    const last = done[0];
+    if (i === 0) insert('cleaning_report', { property_id: id, task_id: last[0], cleaner_id: maria, type: 'broken', what: fr ? 'Lampe du salon' : 'Living-room lamp', note: fr ? 'L’ampoule a grillé, il n’y en a plus en réserve.' : 'The bulb has blown and there is no spare left.', status: 'open' });
+    if (i === 1) insert('cleaning_report', { property_id: id, task_id: last[0], cleaner_id: maria, type: 'missing', what: fr ? '2 serviettes de bain' : '2 bath towels', note: null, status: 'open' });
   }
   await call('PUT', `/visit/stock/${homes[0]}`, { item: 'Café et thé', level: 'low' }, DEMO_CLEANER);
   await call('PUT', `/visit/stock/${homes[1]}`, { item: 'Papier toilette', level: 'out' }, DEMO_CLEANER);
-  insert('shopping_request', { property_id: homes[0], cleaner_id: maria, items: 'Éponges, sacs poubelle', status: 'pending' });
-  insert('shopping_request', { property_id: homes[1], cleaner_id: maria, items: 'Gel douche', status: 'resolved' });
+  insert('shopping_request', { property_id: homes[0], cleaner_id: maria, items: fr ? 'Éponges, sacs poubelle' : 'Sponges, bin bags', status: 'pending' });
+  insert('shopping_request', { property_id: homes[1], cleaner_id: maria, items: fr ? 'Gel douche' : 'Shower gel', status: 'resolved' });
 
   await talks(insert, stays, today, call);
   await call('POST', '/cleaning/run', { sendNow: true }); // the coming cleanings, and each cleaner's planning
   await call('POST', '/messaging/run-mine');
+}
+
+/** Stands in for the cleaner's phone photo: a small drawing of what the step shows. */
+function drawing(label: string): string {
+  const shapes: [RegExp, string][] = [
+    [/Lit/, '<rect x="60" y="130" width="280" height="90" rx="12" fill="#fff"/><rect x="60" y="90" width="24" height="160" fill="#8a6d55"/><rect x="96" y="112" width="80" height="34" rx="10" fill="#dbe7f3"/><rect x="190" y="130" width="150" height="90" fill="#7f9fbf"/>'],
+    [/Douche/, '<rect x="90" y="170" width="220" height="60" rx="28" fill="#fff"/><path d="M200 170V100h50" stroke="#7d8a94" stroke-width="12" fill="none"/><circle cx="256" cy="132" r="7" fill="#7fb6d9"/>'],
+    [/Plan de travail/, '<rect x="30" y="150" width="340" height="30" fill="#8a6d55"/><rect x="60" y="180" width="280" height="90" fill="#fff"/><circle cx="140" cy="140" r="26" fill="#3f4448"/><circle cx="240" cy="140" r="26" fill="#3f4448"/>'],
+    [/Canapé/, '<rect x="70" y="110" width="260" height="80" rx="22" fill="#6f8f7a"/><rect x="50" y="165" width="300" height="70" rx="20" fill="#7fa58c"/><rect x="100" y="135" width="70" height="55" rx="12" fill="#e9c46a"/>'],
+    [/Clés/, '<circle cx="150" cy="150" r="44" fill="none" stroke="#c99a2e" stroke-width="18"/><path d="M192 150h120v36m-44-36v28" stroke="#c99a2e" stroke-width="18" fill="none"/>'],
+  ];
+  const shape = shapes.find(([about]) => about.test(label))?.[1] ?? '';
+  return btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300"><rect width="400" height="300" fill="#e8e2d8"/><rect y="230" width="400" height="70" fill="#cbbfae"/>${shape}</svg>`);
 }
 
 type Insert = (table: string, row: Record<string, SqlValue>) => number;

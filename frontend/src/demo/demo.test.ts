@@ -68,6 +68,18 @@ test('the host finds something on every screen', async () => {
   }
 });
 
+test('finished demo cleanings have their required photos', async () => {
+  as('owner');
+  const done = (await get('/cleaning/activity')).recent.filter((t: any) => t.status === 'done');
+  assert.ok(done.length);
+  for (const t of done) {
+    const { progress, rooms } = await get(`/visit/tasks/${t.id}`);
+    assert.ok(progress.photosNeeded > 0);
+    assert.equal(progress.photos, progress.photosNeeded, `task ${t.id}`);
+    assert.equal((await send('GET', `/visit/photos/${rooms.flatMap((r: any) => r.steps).find((s: any) => s.photoId).photoId}`)).status, 200);
+  }
+});
+
 test('the cleaner has a cleaning today and can do it, and the host sees it', async () => {
   as('cleaner');
   const planning = await get('/cleaner/planning');
@@ -76,6 +88,7 @@ test('the cleaner has a cleaning today and can do it, and the host sees it', asy
   const detail = await get(`/visit/tasks/${task.id}`);
   const step = (detail.steps ?? detail.rooms?.[0]?.steps)[0];
   assert.equal((await send('PUT', `/visit/tasks/${task.id}/steps/${step.id}`, { done: true })).status, 200);
+  assert.equal((await send('POST', `/visit/tasks/${task.id}/finish`, {})).status, 400, 'photos are still missing');
   const propertyId = (await get('/visit/stock')).properties[0].id;
   const photo = await send('POST', '/visit/photos', { propertyId, taskId: task.id, data: `data:image/jpeg;base64,${Buffer.from('photo').toString('base64')}` });
   assert.equal(photo.status, 201, JSON.stringify(photo.body));

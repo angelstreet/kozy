@@ -86,7 +86,7 @@ export default function Report() {
 
         <div className="space-y-1.5">
           <label htmlFor="what" className="text-sm font-semibold">{fr ? 'Quoi ?' : 'What?'}</label>
-          <input id="what" value={what} onChange={e => setWhat(e.target.value)} placeholder={fr ? 'Ex. : serviettes de bain' : 'E.g. bath towels'}
+          <input id="what" value={what} onChange={e => setWhat(e.target.value)} placeholder={REPORT_TYPES.find(r => r.id === type)?.example[fr ? 'fr' : 'en']}
             className="w-full min-h-[44px] rounded-xl border border-line bg-surface px-3 text-[15px] focus:outline-none focus:ring-2 focus:ring-accent" />
         </div>
         <div className="space-y-1.5">

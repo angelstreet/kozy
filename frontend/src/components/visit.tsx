@@ -16,11 +16,11 @@ export interface VisitDetail {
   progress: { done: number; total: number; photos: number; photosNeeded: number };
 }
 
-export const REPORT_TYPES: { id: string; fr: [string, string]; en: [string, string] }[] = [
-  { id: 'missing', fr: ['Il manque', 'linge, ustensile, clé'], en: ['Missing', 'linen, utensil, key'] },
-  { id: 'broken', fr: ['Cassé', 'ne marche plus'], en: ['Broken', 'not working'] },
-  { id: 'product', fr: ['Produit à racheter', 'ménage, café, papier'], en: ['Product to buy', 'cleaning, coffee, paper'] },
-  { id: 'damage', fr: ['Dégât voyageur', 'tache, casse, saleté'], en: ['Guest damage', 'stain, breakage, dirt'] },
+export const REPORT_TYPES: { id: string; fr: [string, string]; en: [string, string]; example: { fr: string; en: string } }[] = [
+  { id: 'missing', fr: ['Il manque', 'linge, ustensile, clé'], en: ['Missing', 'linen, utensil, key'], example: { fr: 'Ex. : serviettes de bain', en: 'E.g. bath towels' } },
+  { id: 'broken', fr: ['Cassé', 'ne marche plus'], en: ['Broken', 'not working'], example: { fr: 'Ex. : lampe du salon', en: 'E.g. living-room lamp' } },
+  { id: 'product', fr: ['Produit à racheter', 'ménage, café, papier'], en: ['Product to buy', 'cleaning, coffee, paper'], example: { fr: 'Ex. : café, papier toilette', en: 'E.g. coffee, toilet paper' } },
+  { id: 'damage', fr: ['Dégât voyageur', 'tache, casse, saleté'], en: ['Guest damage', 'stain, breakage, dirt'], example: { fr: 'Ex. : tache sur le canapé', en: 'E.g. stained sofa' } },
 ];
 export const reportLabel = (type: string, fr: boolean) => {
   const t = REPORT_TYPES.find(r => r.id === type);
@@ -73,7 +73,7 @@ export function AuthImage({ id, alt, className }: { id: number; alt: string; cla
 
 /** Camera button: opens the phone camera, resizes, uploads, returns the photo id. */
 export function PhotoButton({ propertyId, taskId, onUploaded, label, className }: {
-  propertyId: number; taskId: number | null; onUploaded: (id: number) => void; label: string; className?: string;
+  propertyId: number; taskId: number | null; onUploaded: (id: number) => void | Promise<void>; label: string; className?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -81,7 +81,7 @@ export function PhotoButton({ propertyId, taskId, onUploaded, label, className }
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true); setError('');
-    try { onUploaded(await uploadPhoto(f, propertyId, taskId)); } catch (e: any) { setError(e.message); }
+    try { await onUploaded(await uploadPhoto(f, propertyId, taskId)); } catch (e: any) { setError(e.message); }
     setBusy(false);
     if (input.current) input.current.value = '';
   };

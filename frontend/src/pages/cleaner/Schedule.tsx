@@ -68,7 +68,7 @@ export default function Schedule() {
         </p>
         {!!t.nextGuests && (
           <p className="text-sm text-muted flex items-center gap-1.5">
-            <Users size={14} aria-hidden />{fr ? `${t.nextGuests} pers. ensuite` : `${t.nextGuests} guests next`}
+            <Users size={14} aria-hidden />{fr ? `${t.nextGuests} pers. ensuite` : `${t.nextGuests} ${t.nextGuests === 1 ? 'guest' : 'guests'} arriving`}
           </p>
         )}
         {t.date <= data.today && (

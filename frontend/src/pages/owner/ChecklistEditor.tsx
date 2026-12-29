@@ -2,6 +2,7 @@ import { apiFetch } from '@/api';
 import { AuthImage, PhotoButton } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
+import { defaultText } from '@/i18n/checklistDefaults';
 import { ArrowDown, ArrowUp, Camera, ChevronLeft, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -15,6 +16,8 @@ const call = (path: string, method: string, body?: unknown) =>
 export default function ChecklistEditor() {
   const { lang } = useApp();
   const fr = lang === 'fr';
+  // Untouched default texts are shown in the app's language; what the host types is kept and shown as written.
+  const tx = (text: string) => defaultText(text, lang);
   const { properties } = useProperties();
   const [pid, setPid] = useState<number | null>(null);
   const [tab, setTab] = useState<'steps' | 'stock'>('steps');
@@ -42,27 +45,29 @@ export default function ChecklistEditor() {
     await call(`/checklist/steps/${s.id}`, 'PATCH', change);
   };
   const remove = async (s: Step) => {
-    if (!confirm(fr ? `Supprimer « ${s.label} » ?` : `Delete “${s.label}”?`)) return;
+    if (!confirm(fr ? `Supprimer « ${tx(s.label)} » ?` : `Delete “${tx(s.label)}”?`)) return;
     await call(`/checklist/steps/${s.id}`, 'DELETE');
     load();
   };
   const add = async (room: string) => {
-    const label = prompt(fr ? `Nouvelle étape dans ${room}` : `New step in ${room}`);
+    const label = prompt(fr ? `Nouvelle étape dans ${tx(room)}` : `New step in ${tx(room)}`);
     if (!label?.trim()) return;
     await call(`/checklist/${pid}/steps`, 'POST', { room, label });
     load();
   };
+  // Typing the name shown for an existing room means that room.
+  const storedRoom = (name: string) => rooms.find(r => tx(r.room) === name.trim())?.room ?? name.trim();
   const addRoom = async () => {
     if (!newRoom.trim()) return;
     const label = prompt(fr ? `Première étape dans ${newRoom}` : `First step in ${newRoom}`);
     if (!label?.trim()) return;
-    await call(`/checklist/${pid}/steps`, 'POST', { room: newRoom.trim(), label });
+    await call(`/checklist/${pid}/steps`, 'POST', { room: storedRoom(newRoom), label });
     setNewRoom('');
     load();
   };
   const renameRoom = async (from: string, to: string) => {
-    if (!to.trim() || to === from) return;
-    await call(`/checklist/${pid}/rooms`, 'PUT', { from, to });
+    if (!to.trim() || to === tx(from)) return;
+    await call(`/checklist/${pid}/rooms`, 'PUT', { from, to: storedRoom(to) });
     load();
   };
   /** Move a step up/down inside its room, or a whole room up/down. */
@@ -128,19 +133,19 @@ export default function ChecklistEditor() {
             {rooms.map((r, ri) => (
               <section key={r.room} className="card overflow-hidden">
                 <div className="px-3 py-2 flex items-center gap-1 border-b border-line">
-                  <input defaultValue={r.room} aria-label={fr ? 'Nom de la pièce' : 'Room name'} onBlur={e => renameRoom(r.room, e.target.value)}
+                  <input key={lang} defaultValue={tx(r.room)} aria-label={fr ? 'Nom de la pièce' : 'Room name'} onBlur={e => renameRoom(r.room, e.target.value)}
                     className="flex-1 min-w-0 bg-transparent font-semibold text-[15px] px-1 py-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent" />
                   <button className="icon-btn w-9 h-9" disabled={ri === 0} onClick={() => moveRoom(r.room, -1)} aria-label={fr ? 'Monter la pièce' : 'Move room up'}><ArrowUp size={16} /></button>
                   <button className="icon-btn w-9 h-9" disabled={ri === rooms.length - 1} onClick={() => moveRoom(r.room, 1)} aria-label={fr ? 'Descendre la pièce' : 'Move room down'}><ArrowDown size={16} /></button>
                 </div>
                 {r.steps.map((s, si) => (
                   <div key={s.id} className="px-3 py-2 border-b border-line last:border-0 space-y-1">
-                    <input defaultValue={s.label} aria-label={fr ? 'Étape' : 'Step'} onBlur={e => e.target.value.trim() && e.target.value !== s.label && patch(s, { label: e.target.value })}
+                    <input key={lang} defaultValue={tx(s.label)} aria-label={fr ? 'Étape' : 'Step'} onBlur={e => e.target.value.trim() && e.target.value !== tx(s.label) && patch(s, { label: e.target.value })}
                       className="w-full bg-transparent text-sm px-1 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent" />
                     <div className="flex items-center gap-0.5 flex-wrap">
                       <button onClick={() => patch(s, { needsPhoto: !s.needsPhoto })} aria-pressed={s.needsPhoto}
                         className={`chip min-h-[32px] px-2.5 ${s.needsPhoto ? 'chip-on' : 'text-muted'}`}>
-                        <Camera size={14} aria-hidden />{s.needsPhoto ? 'Photo' : (fr ? 'Sans photo' : 'No photo')}
+                        <Camera size={14} aria-hidden />{s.needsPhoto ? (fr ? 'Photo obligatoire' : 'Photo required') : (fr ? 'Sans photo' : 'No photo')}
                       </button>
                       {s.needsPhoto && pid && (
                         <>
@@ -179,8 +184,8 @@ export default function ChecklistEditor() {
             <section className="card overflow-hidden">
               {stock.map(item => (
                 <div key={item} className="min-h-[48px] pl-4 pr-2 flex items-center gap-2 border-b border-line last:border-0">
-                  <span className="flex-1 text-sm">{item}</span>
-                  <button className="icon-btn w-9 h-9 text-danger" onClick={() => removeItem(item)} aria-label={`${fr ? 'Retirer' : 'Remove'} ${item}`}><Trash2 size={16} /></button>
+                  <span className="flex-1 text-sm">{tx(item)}</span>
+                  <button className="icon-btn w-9 h-9 text-danger" onClick={() => removeItem(item)} aria-label={`${fr ? 'Retirer' : 'Remove'} ${tx(item)}`}><Trash2 size={16} /></button>
                 </div>
               ))}
               {stock.length === 0 && <p className="p-4 text-sm text-muted">{fr ? 'Aucun produit.' : 'No products.'}</p>}

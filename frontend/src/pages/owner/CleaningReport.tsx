@@ -1,6 +1,7 @@
 import { apiFetch } from '@/api';
 import { AuthImage, fmtClock, fmtDate, reportLabel, type VisitDetail } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
+import { defaultText } from '@/i18n/checklistDefaults';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -24,7 +25,7 @@ export default function CleaningReport() {
   if (error) return <div className="p-4"><div className="card p-5 text-sm text-danger">{fr ? 'Ménage introuvable.' : 'Cleaning not found.'}</div></div>;
   if (!d) return <div className="flex justify-center pt-16"><Loader2 className="animate-spin text-muted" size={28} aria-label="Loading" /></div>;
   const t = d.task;
-  const photos = d.rooms.flatMap(r => r.steps.filter(s => s.photoId).map(s => ({ id: s.photoId!, label: s.label })));
+  const photos = d.rooms.flatMap(r => r.steps.filter(s => s.photoId).map(s => ({ id: s.photoId!, label: defaultText(s.label, lang) })));
 
   return (
     <div className="max-w-[720px] mx-auto">
@@ -81,7 +82,7 @@ export default function CleaningReport() {
                 {r.note && <p className="text-sm text-muted">{r.note}</p>}
               </div>
               {r.status === 'open'
-                ? <button className="btn-secondary text-sm shrink-0" onClick={() => resolve(r.id)}>{fr ? 'C’est réglé' : 'Resolved'}</button>
+                ? <button className="btn-secondary text-sm shrink-0" onClick={() => resolve(r.id)}>{fr ? 'Marquer comme réglé' : 'Mark as resolved'}</button>
                 : <span className="pill bg-tint text-accent shrink-0">{fr ? 'Réglé' : 'Resolved'}</span>}
             </div>
           ))}
@@ -91,10 +92,10 @@ export default function CleaningReport() {
           <h2 className="section-title px-4 pt-4 pb-2">{fr ? 'Liste' : 'Checklist'}</h2>
           {d.rooms.map(room => (
             <div key={room.room} className="px-4 py-2 border-t border-line">
-              <p className="text-xs font-semibold text-muted uppercase tracking-wide py-1">{room.room}</p>
+              <p className="text-xs font-semibold text-muted uppercase tracking-wide py-1">{defaultText(room.room, lang)}</p>
               {room.steps.map(s => (
                 <p key={s.id} className={`text-sm py-1 ${s.done ? '' : 'text-muted line-through decoration-transparent'}`}>
-                  {s.done ? '✓' : '○'} {s.label}
+                  {s.done ? '✓' : '○'} {defaultText(s.label, lang)}
                 </p>
               ))}
             </div>
