@@ -99,3 +99,21 @@ Execute an integration action.
 
 - 401 Unauthorized - No user authenticated
 - 404 Not Found - Unknown action ID
+
+## Assistant Endpoints
+
+The owner's own AI provider key, stored encrypted and never returned.
+
+| Endpoint | Body | Answer |
+|---|---|---|
+| `GET /api/assistant/config` | | `{config: {provider, model} \| null}` |
+| `POST /api/assistant/models` | `{provider, key?}` | `{models: [{id, name}]}` |
+| `PUT /api/assistant/config` | `{provider, key?, model}` | the config; the model is tried before saving |
+| `DELETE /api/assistant/config` | | removes the key |
+| `POST /api/assistant/chat` | `{messages: [{role, text}], lang}` | a stream, one JSON object per line |
+
+`provider` is `anthropic`, `openai`, `gemini` or `openrouter`. Without `key`, the saved key is used, for its own provider only.
+
+Stream events: `tool` (`name`), `text` (`text`), `proposal` (`proposal`), `error` (`code`, `detail?`), `done`.
+A proposal changes nothing: the app shows it, and on Confirm calls `PATCH /api/bookings/:id`,
+`PATCH /api/properties/:id` or `PUT /api/properties/:id/pricing/settings`.

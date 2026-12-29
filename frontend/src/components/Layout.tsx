@@ -1,6 +1,6 @@
-import { Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { UserButton } from '@clerk/clerk-react';
-import { ArrowLeftRight, Globe, LogOut, Moon, Sun } from 'lucide-react';
+import { ArrowLeftRight, Bot, Globe, LogOut, Moon, Sun } from 'lucide-react';
 import Sidebar from './Sidebar';
 import BottomNav from './BottomNav';
 import Logo from './Logo';
@@ -31,6 +31,12 @@ export default function Layout() {
           <span className="lg:hidden pl-2"><Logo /></span>
           <span className="hidden lg:block text-sm text-muted">{role === 'owner' ? (fr ? 'Propriétaire' : 'Owner') : (fr ? 'Ménage' : 'Cleaner')}</span>
           <div className="flex items-center">
+            {/* On a phone the bottom bar is full: the assistant opens from here. */}
+            {role === 'owner' && (
+              <Link to="/assistant" className={`icon-btn lg:hidden ${path.endsWith('/assistant') ? 'bg-tint text-accent' : ''}`} title="Assistant" aria-label="Assistant">
+                <Bot size={20} strokeWidth={1.75} />
+              </Link>
+            )}
             <button className="icon-btn" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
               <span className="relative"><Globe size={20} strokeWidth={1.75} /><span className="absolute -bottom-1.5 -right-2 text-[9px] font-semibold">{lang.toUpperCase()}</span></span>
             </button>

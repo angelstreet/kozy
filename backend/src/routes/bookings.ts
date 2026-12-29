@@ -23,14 +23,12 @@ export function idFromReference(reference: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-// One booking with every stored field and the cleaning after it, if there is one.
-app.get('/api/bookings/:id', async (c) => {
-  const booking = await ownedBooking(c.get('userId'), c.req.param('id'));
-  if (!booking) return c.json({ error: 'not_found' }, 404);
+/** The cleaning after a booking, if there is one. */
+export async function cleaningAfter(booking: any) {
   const smoobuId = idFromReference(booking.reference_id || '');
   // Tasks built from Smoobu carry its reservation id. When we only know the channel's reference, the cleaning is
   // the one on the check-out day: a property has a single check-out per day.
-  const cleaning = (await db.execute({
+  return (await db.execute({
     sql: `SELECT ct.id, ct.date, ct.status, ct.start_time, cl.name AS cleaner_name
           FROM cleaning_task ct LEFT JOIN cleaner cl ON cl.id = ct.assigned_to
           WHERE ct.property_id = ? AND (ct.booking_id = ? OR ct.booking_ref = ?
@@ -38,8 +36,14 @@ app.get('/api/bookings/:id', async (c) => {
           ORDER BY ct.booking_id = ? DESC, ct.id LIMIT 1`,
     args: [booking.property_id, booking.id, smoobuId === null ? null : String(smoobuId),
       smoobuId === null ? 1 : 0, booking.checkout_date, booking.id],
-  })).rows[0];
-  return c.json({ ...booking, cleaning: cleaning ?? null });
+  })).rows[0] ?? null;
+}
+
+// One booking with every stored field and the cleaning after it, if there is one.
+app.get('/api/bookings/:id', async (c) => {
+  const booking = await ownedBooking(c.get('userId'), c.req.param('id'));
+  if (!booking) return c.json({ error: 'not_found' }, 404);
+  return c.json({ ...booking, cleaning: await cleaningAfter(booking) });
 });
 
 type Field = 'checkin_time' | 'checkout_time' | 'adults' | 'children' | 'phone' | 'notice';

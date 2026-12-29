@@ -1,4 +1,4 @@
-import { Home, CalendarDays, MessageSquare, LineChart, Building2, Menu, Package, AlertTriangle, type LucideIcon } from 'lucide-react';
+import { Bot, Home, CalendarDays, MessageSquare, LineChart, Building2, Menu, Package, AlertTriangle, type LucideIcon } from 'lucide-react';
 
 export interface NavItem { to: string; icon: LucideIcon; label: string; desktopOnly?: boolean }
 
@@ -8,6 +8,7 @@ export const ownerNav: NavItem[] = [
   { to: '/messages', icon: MessageSquare, label: 'messages' },
   { to: '/analytics', icon: LineChart, label: 'results' },
   { to: '/properties', icon: Building2, label: 'properties', desktopOnly: true },
+  { to: '/assistant', icon: Bot, label: 'assistant', desktopOnly: true },
   { to: '/more', icon: Menu, label: 'more' },
 ];
 
