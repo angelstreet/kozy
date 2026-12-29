@@ -7,6 +7,7 @@ import { addDays, type Lang } from '../messaging/schedule.js';
 import {
   creditLine, deltaMessage, diffTasks, mergeSnapshot, planDelta, planningMessage, planTasks, reminderMessage, snapshotOf, topUpDates,
   type ExistingTask, type PlanningRow, type PlanSnapshot, type StayForCleaning,
+  isKozyBlock,
 } from './plan.js';
 
 export type CleanerMode = 'off' | 'dry_run' | 'live';
@@ -179,7 +180,7 @@ export async function runCleaning(userId: string, now = new Date()) {
         ref: String(r.id), apartmentId: r.apartment.id, arrival: r.arrival, departure: r.departure,
         checkIn: r['check-in'] || null, checkOut: r['check-out'] || null,
         guests: (Number(r.adults) || 0) + (Number(r.children) || 0),
-        isBlocked: Boolean(r['is-blocked-booking']), cancelled: r.type === 'cancellation',
+        isBlocked: Boolean(r['is-blocked-booking']) || isKozyBlock(r), cancelled: r.type === 'cancellation',
       }));
     const planned = planTasks(stays, today, horizon, { checkIn: p.checkin_time || '16:00', checkOut: p.checkout_time || '12:00' });
     const existingRows = (await db.execute({

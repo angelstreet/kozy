@@ -15,7 +15,7 @@ export default function FormField({ label, hint, onValue, children, className = 
           className="flex-1 min-w-0 w-full min-h-[44px] px-3 rounded-xl border border-line bg-surface text-ink placeholder:text-muted outline-none focus:ring-2 focus:ring-accent" />
         {children}
       </div>
-      {hint && <p className="text-xs text-muted mt-1">{hint}</p>}
+      {hint && <p className={`text-xs mt-1 ${input['aria-invalid'] ? 'text-danger' : 'text-muted'}`}>{hint}</p>}
     </div>
   );
 }

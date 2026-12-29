@@ -13,6 +13,7 @@ export interface Property {
   rate: number;
   sunday_rate: number;
   color: string;
+  smoobu_apartment_id?: number | null;
   enabled: number;
   purchase_price?: number;
   travaux?: number;

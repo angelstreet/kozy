@@ -4,6 +4,8 @@ import { t } from '@/i18n';
 import { useProperties } from '@/hooks/useProperties';
 import { bookingSource, cleanGuestName, getSourceColor, getSourceLabel, mondayIndex, normalizeSource } from '@/components/owner/bookingActivityUtils';
 import BookingCard from '@/components/BookingCard';
+import CalendarAction from '@/components/CalendarAction';
+import { localDate } from '@/components/nightRates';
 import type { BookingRecord } from '@/components/bookingFormat';
 import EmptyState from '@/components/EmptyState';
 import { useEffect, useState, useMemo, useCallback } from 'react';
@@ -13,6 +15,7 @@ import {
   ChevronRight, 
   Calendar as CalendarIcon, 
   Ban,
+  Plus,
   Search,
   BarChart3
 } from 'lucide-react';
@@ -115,6 +118,7 @@ function MonthGrid({
   dayNames,
   lang,
   onBookingClick,
+  onDayClick,
 }: {
   year: number;
   month: number;
@@ -125,6 +129,7 @@ function MonthGrid({
   dayNames: string[];
   lang: string;
   onBookingClick: (booking: Booking, event: React.MouseEvent) => void;
+  onDayClick: (date: Date) => void;
 }) {
   const locale = lang === 'fr' ? 'fr-FR' : 'en-US';
 
@@ -260,7 +265,8 @@ function MonthGrid({
                 return (
                   <div
                     key={dayIdx}
-                    className={`relative p-1 border-r border-line flex justify-center ${!cell.isCurrentMonth ? 'opacity-30' : ''} ${isWeekend ? 'bg-tint/20' : ''} ${isToday ? 'ring-2 ring-inset ring-accent' : ''}`}
+                    onClick={() => onDayClick(cell.date as Date)}
+                    className={`relative p-1 border-r border-line flex justify-center ${localDate(cell.date) >= localDate(today) ? 'cursor-pointer hover:bg-soft' : ''} ${!cell.isCurrentMonth ? 'opacity-30' : ''} ${isWeekend ? 'bg-tint/20' : ''} ${isToday ? 'ring-2 ring-inset ring-accent' : ''}`}
                   >
                     <div className={`text-[11px] font-semibold text-center ${isToday ? 'bg-accent text-accent-ink rounded-full w-5 h-5 flex items-center justify-center text-[10px]' : `w-full ${isWeekend ? 'text-accent' : 'text-ink'}`}`}>
                       {cell.date.getDate()}
@@ -318,6 +324,7 @@ function WeekGrid({
   dayNames,
   lang,
   onBookingClick,
+  onDayClick,
 }: {
   startDate: Date;
   filteredBookings: Booking[];
@@ -326,6 +333,7 @@ function WeekGrid({
   dayNames: string[];
   lang: string;
   onBookingClick: (booking: Booking, event: React.MouseEvent) => void;
+  onDayClick: (date: Date) => void;
 }) {
   const locale = lang === 'fr' ? 'fr-FR' : 'en-US';
   const week = useMemo(
@@ -439,7 +447,8 @@ function WeekGrid({
           return (
             <div
               key={dayIdx}
-              className={`relative p-1 border-r border-line flex justify-center ${isWeekend ? 'bg-tint/20' : ''} ${isToday ? 'ring-2 ring-inset ring-accent' : ''}`}
+              onClick={() => onDayClick(cell.date as Date)}
+              className={`relative p-1 border-r border-line flex justify-center ${localDate(cell.date) >= localDate(today) ? 'cursor-pointer hover:bg-soft' : ''} ${isWeekend ? 'bg-tint/20' : ''} ${isToday ? 'ring-2 ring-inset ring-accent' : ''}`}
             >
               <div className={`text-[11px] font-semibold text-center ${isToday ? 'bg-accent text-accent-ink rounded-full w-6 h-6 flex items-center justify-center text-[10px]' : `w-full ${isWeekend ? 'text-accent' : 'text-ink'}`}`}>
                 {cell.date.getDate()}
@@ -487,6 +496,7 @@ export default function Calendar() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [currentDate, setCurrentDate] = useState(() => savedPrefs.currentDate ? new Date(savedPrefs.currentDate) : new Date());
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [action, setAction] = useState<{ date: string | null } | null>(null);
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<number[]>(
     () => Array.isArray(savedPrefs.selectedPropertyIds) ? savedPrefs.selectedPropertyIds : []
   );
@@ -574,14 +584,15 @@ export default function Calendar() {
 
   // This page stays mounted while hidden: load again each time it is shown, so an edited booking is up to date.
   const visible = useLocation().pathname.endsWith('/calendar');
+  const loadBookings = useCallback(() => {
+    apiFetch('/bookings')
+      .then(r => r.json())
+      .then(d => setBookings(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, []);
   useEffect(() => {
-    if (!isEmpty && visible) {
-      apiFetch('/bookings')
-        .then(r => r.json())
-        .then(d => setBookings(Array.isArray(d) ? d : []))
-        .catch(() => {});
-    }
-  }, [isEmpty, visible]);
+    if (!isEmpty && visible) loadBookings();
+  }, [isEmpty, visible, loadBookings]);
 
   // Smoobu is single source of truth — no deduplication needed.
   // Filter bookings by selected properties and search
@@ -703,6 +714,11 @@ export default function Calendar() {
     return { property, bars: barsWithLanes, maxLanes };
   });
 }, [propertyData, timelineDays, timelineStartDate]);
+
+  /** Today or later: open that day to see its price, block it or add a booking. */
+  const handleDayClick = (date: Date) => {
+    if (localDate(date) >= localDate(new Date())) setAction({ date: localDate(date) });
+  };
 
   const handleBookingClick = (booking: Booking, _event: React.MouseEvent) => {
     setSelectedBooking(booking);
@@ -850,6 +866,9 @@ export default function Calendar() {
           className="pl-8 pr-3 py-1.5 min-h-[44px] sm:min-h-0 border border-line rounded-lg bg-surface text-base sm:text-sm focus:ring-2 focus:ring-accent focus:border-transparent w-full sm:w-40"
         />
       </div>
+      <button type="button" onClick={() => setAction({ date: null })} className="btn-primary flex-none sm:!min-h-[38px]">
+        <Plus size={18} aria-hidden />{lang === 'fr' ? 'Ajouter' : 'Add'}
+      </button>
     </>
   );
 
@@ -1080,6 +1099,7 @@ export default function Calendar() {
                   dayNames={shortDayNames}
                   lang={lang}
                   onBookingClick={handleBookingClick}
+                  onDayClick={handleDayClick}
                 />
               ) : (
                 <WeekGrid
@@ -1091,6 +1111,7 @@ export default function Calendar() {
                   dayNames={shortDayNames}
                   lang={lang}
                   onBookingClick={handleBookingClick}
+                  onDayClick={handleDayClick}
                 />
               )
             ))}
@@ -1196,7 +1217,11 @@ export default function Calendar() {
         )}
       </div>
 
-      {selectedBooking && <BookingCard booking={selectedBooking} onClose={() => setSelectedBooking(null)} />}
+      {selectedBooking && <BookingCard booking={selectedBooking} onClose={() => setSelectedBooking(null)} onChanged={loadBookings} />}
+      {action && (
+        <CalendarAction properties={properties} propertyId={activeCalendarPropertyId ?? selectedPropertyIds[0] ?? null}
+          date={action.date} onClose={() => setAction(null)} onDone={loadBookings} />
+      )}
     </div>
   );
 }

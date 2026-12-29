@@ -6,7 +6,7 @@ import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 const app = new Hono<{ Variables: { userId: string } }>();
 
 /** The booking when it sits in one of the user's own properties, else null. */
-async function ownedBooking(userId: string, id: string): Promise<any | null> {
+export async function ownedBooking(userId: string, id: string): Promise<any | null> {
   if (!/^\d+$/.test(id)) return null;
   const row = (await db.execute({
     sql: `SELECT b.*, p.name AS property_name, p.color AS property_color, p.smoobu_apartment_id
@@ -18,7 +18,7 @@ async function ownedBooking(userId: string, id: string): Promise<any | null> {
 }
 
 /** Reservation id for bookings stored as "smoobu-<id>"; others carry the Airbnb or Booking.com reference. */
-function idFromReference(reference: string): number | null {
+export function idFromReference(reference: string): number | null {
   const m = /^smoobu-(\d+)$/.exec(reference);
   return m ? Number(m[1]) : null;
 }
@@ -51,8 +51,8 @@ const SMOOBU_FIELD: Record<Field, string> = {
 };
 
 const isTime = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-const isCount = (v: unknown, min: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= 50;
-const VALID: Record<Field, (v: unknown) => boolean> = {
+export const isCount = (v: unknown, min: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= 50;
+export const VALID: Record<Field, (v: unknown) => boolean> = {
   checkin_time: isTime,
   checkout_time: isTime,
   adults: (v) => isCount(v, 1),
@@ -73,7 +73,7 @@ async function findSmoobuId(creds: SmoobuCredentials, booking: any): Promise<num
 }
 
 /** Smoobu's own words for a refusal, e.g. its validation messages. */
-async function refusal(res: Response): Promise<string> {
+export async function refusal(res: Response): Promise<string> {
   const body = await res.json().catch(() => null) as any;
   const messages = Object.values(body?.validation_messages ?? {})
     .flatMap((m) => (m && typeof m === 'object' ? Object.values(m) : [m])).map(String);
