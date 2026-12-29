@@ -59,7 +59,7 @@ export default function SendDialog({ message, fr, onSent, onProblem, onCancel }:
         {message.subject && <><dt className="text-muted">{fr ? 'Objet' : 'Subject'}</dt><dd className="font-semibold break-words">{message.subject}</dd></>}
       </dl>
       <p tabIndex={0} aria-label={fr ? 'Texte exact' : 'Exact text'}
-        className="mt-3 max-h-[40vh] overflow-y-auto rounded-xl border border-line bg-page p-3 text-sm leading-relaxed whitespace-pre-wrap break-words">{message.text}</p>
+        className="mt-3 max-h-[40vh] overflow-y-auto rounded-xl border border-line bg-soft p-3 text-sm leading-relaxed whitespace-pre-wrap break-words">{message.text}</p>
       {lost && (
         <p role="alert" className="mt-3 text-sm text-danger flex items-start gap-2">
           <AlertCircle size={16} className="mt-0.5 flex-none" aria-hidden />

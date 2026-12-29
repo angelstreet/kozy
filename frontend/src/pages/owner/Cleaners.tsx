@@ -44,13 +44,13 @@ export default function Cleaners() {
 
   useEffect(() => { loadCleaners(); }, []);
 
-  if (loading || propLoading) return <div className="p-4 text-center text-muted pt-20">Loading...</div>;
+  if (loading || propLoading) return <div className="p-4 text-center text-muted pt-20">{lang === 'fr' ? 'Chargement…' : 'Loading…'}</div>;
 
   if (isEmpty) {
     return (
       <div className="p-4">
         <h1 className="page-title mb-4">{t('cleaners', lang)}</h1>
-        <EmptyState emoji="🧹" title="Add a property first" subtitle="Once you have a property, you can add cleaners and assign them." ctaLabel="+ Add Property" ctaTo="/add-property" />
+        <EmptyState emoji="🧹" title={lang === 'fr' ? 'Ajoutez d’abord un logement' : 'Add a property first'} subtitle={lang === 'fr' ? 'Vous pourrez ensuite ajouter votre équipe de ménage.' : 'Then you can add your cleaners.'} ctaLabel={lang === 'fr' ? 'Ajouter un logement' : 'Add property'} ctaTo="/add-property" />
       </div>
     );
   }
@@ -107,7 +107,7 @@ export default function Cleaners() {
       </div>
 
       {cleaners.length === 0 ? (
-        <EmptyState emoji="🧹" title="No cleaners yet" subtitle="Add your first cleaner to start assigning them to properties." ctaLabel="+ Add Cleaner" ctaTo="" />
+        <EmptyState emoji="🧹" title={lang === 'fr' ? 'Personne pour l’instant' : 'No cleaners yet'} subtitle={lang === 'fr' ? 'Touchez + pour ajouter une première personne.' : 'Tap + to add your first cleaner.'} />
       ) : (
         <div className="space-y-3">
           {cleaners.map(c => (

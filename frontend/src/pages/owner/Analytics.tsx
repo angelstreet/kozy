@@ -378,7 +378,7 @@ export default function Analytics() {
   }, [enriched, lang, range.end, range.start, visibleProperties]);
 
   const fmt = (value: number) =>
-    value.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', { maximumFractionDigits: 0 });
+    value.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 
   const selectedPropertyName = useMemo(() => {
     if (selectedPropertyId === null) return lang === 'fr' ? 'Tous les logements' : 'All properties';
@@ -437,7 +437,7 @@ export default function Analytics() {
       },
       {
         label: lang === 'fr' ? 'Revenus' : 'Revenue',
-        value: `€${fmt(totalRevenue)}`,
+        value: fmt(totalRevenue),
         hint: lang === 'fr' ? 'Total exportable pour la sélection en cours.' : 'Exportable total for the current selection.',
       },
     ];

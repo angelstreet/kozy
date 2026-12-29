@@ -52,18 +52,18 @@ export default function EarningsTab({
             {histogramTitle}
           </p>
           <div className="flex flex-col gap-1 mb-4">
-            <p className="text-3xl font-semibold text-ink">€{fmt(totalRevenue)}</p>
+            <p className="text-3xl font-semibold text-ink">{fmt(totalRevenue)}</p>
             <p className="text-sm text-muted">
               {totalBookedNights} {lang === 'fr' ? 'nuits réservées dans la période' : 'booked nights in range'}
             </p>
           </div>
           {revenueHistogramData.some(row => Number(row.total) > 0) ? (
             <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={revenueHistogramData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+              <BarChart data={revenueHistogramData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
                 <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} />
-                <YAxis tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} />
-                <Tooltip formatter={(value?: number, name?: string) => [`€${fmt(value ?? 0)}`, name ?? '']} />
+                <YAxis width={48} tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} />
+                <Tooltip formatter={(value?: number, name?: string) => [fmt(value ?? 0), name ?? '']} />
                 <Legend formatter={(name: string) => <span className="text-ink">{name}</span>} />
                 {visibleProperties.map(property => (
                   <Bar
@@ -108,7 +108,7 @@ export default function EarningsTab({
           <p className="text-xs text-muted uppercase tracking-wide">
             {lang === 'fr' ? 'Revenu réservé' : 'Booked revenue'}
           </p>
-          <p className="text-2xl font-semibold mt-2 text-ink">€{fmt(upcomingRevenue)}</p>
+          <p className="text-2xl font-semibold mt-2 text-ink">{fmt(upcomingRevenue)}</p>
         </div>
         <div className="bg-surface rounded-2xl p-4 border border-line">
           <p className="text-xs text-muted uppercase tracking-wide">
@@ -120,14 +120,14 @@ export default function EarningsTab({
           <p className="text-xs text-muted uppercase tracking-wide">
             {lang === 'fr' ? 'Ménage' : 'Cleaning'}
           </p>
-          <p className="text-2xl font-semibold mt-2 text-danger">-€{fmt(cleanerCost)}</p>
+          <p className="text-2xl font-semibold mt-2 text-danger">{cleanerCost > 0 ? '-' : ''}{fmt(cleanerCost)}</p>
         </div>
         <div className={`rounded-2xl p-4 shadow-sm ${netCashflow >= 0 ? 'bg-tint' : 'bg-danger-tint'}`}>
           <p className="text-xs text-muted uppercase tracking-wide">
             {lang === 'fr' ? 'Cash-flow net' : 'Net cashflow'}
           </p>
           <p className={`text-2xl font-semibold mt-2 ${netCashflow >= 0 ? 'text-accent' : 'text-danger'}`}>
-            {netCashflow >= 0 ? '+' : ''}€{fmt(netCashflow)}
+            {netCashflow >= 0 ? '+' : ''}{fmt(netCashflow)}
           </p>
         </div>
       </div>

@@ -49,7 +49,7 @@ export default function PerformanceTab({
           <p className="text-xs text-muted uppercase tracking-wide">
             {lang === 'fr' ? 'Tarif moyen' : 'Avg rate'}
           </p>
-          <p className="text-3xl font-semibold mt-2 text-ink">€{fmt(avgRate)}</p>
+          <p className="text-3xl font-semibold mt-2 text-ink">{fmt(avgRate)}</p>
           <p className="text-sm text-muted">/ {lang === 'fr' ? 'nuit' : 'night'}</p>
         </div>
         <div className="bg-surface rounded-2xl p-4 border border-line">
@@ -87,7 +87,7 @@ export default function PerformanceTab({
                   <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: channel.color }} />
                   <p className="font-semibold truncate text-ink">{channel.label}</p>
                 </div>
-                <p className="text-sm font-semibold text-ink">€{fmt(channel.revenue)}</p>
+                <p className="text-sm font-semibold text-ink">{fmt(channel.revenue)}</p>
               </div>
               <div className="grid grid-cols-3 gap-2 mt-3 text-xs">
                 <div>
@@ -101,7 +101,7 @@ export default function PerformanceTab({
                 <div>
                   <p className="text-muted">{lang === 'fr' ? 'Prix moyen' : 'ADR'}</p>
                   <p className="font-semibold text-ink">
-                    €{fmt(channel.avgRate)}
+                    {fmt(channel.avgRate)}
                   </p>
                 </div>
               </div>
@@ -150,10 +150,10 @@ export default function PerformanceTab({
                   <td className="text-right px-4 py-3 tabular-nums">{property.bookings}</td>
                   <td className="text-right px-4 py-3 tabular-nums">{property.nights}</td>
                   <td className="text-right px-4 py-3 tabular-nums">{property.occupancy}%</td>
-                  <td className="text-right px-4 py-3 tabular-nums">€{fmt(property.avgRate)}</td>
-                  <td className="text-right px-4 py-3 tabular-nums text-danger">-€{fmt(property.cleaningCost)}</td>
+                  <td className="text-right px-4 py-3 tabular-nums">{fmt(property.avgRate)}</td>
+                  <td className="text-right px-4 py-3 tabular-nums text-danger">{property.cleaningCost > 0 ? '-' : ''}{fmt(property.cleaningCost)}</td>
                   <td className={`text-right px-4 py-3 tabular-nums font-semibold ${property.net >= 0 ? 'text-accent' : 'text-danger'}`}>
-                    {property.net >= 0 ? '+' : ''}€{fmt(property.net)}
+                    {property.net >= 0 ? '+' : ''}{fmt(property.net)}
                   </td>
                 </tr>
               ))}

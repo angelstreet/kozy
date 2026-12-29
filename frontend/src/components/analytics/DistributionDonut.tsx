@@ -32,13 +32,13 @@ export default function DistributionDonut({ data, total, fmt }: Props) {
               ))}
             </Pie>
             <Tooltip
-              formatter={(value?: number, name?: string) => [`€${fmt(value ?? 0)}`, name ?? '']}
+              formatter={(value?: number, name?: string) => [fmt(value ?? 0), name ?? '']}
               contentStyle={{ background: '#111827', border: '1px solid #374151', borderRadius: 8, fontSize: 12 }}
             />
           </PieChart>
         </ResponsiveContainer>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-xs font-semibold text-ink">€{fmt(total)}</span>
+          <span className="text-xs font-semibold text-ink">{fmt(total)}</span>
         </div>
       </div>
       <div className="space-y-1.5 w-full">
@@ -52,7 +52,7 @@ export default function DistributionDonut({ data, total, fmt }: Props) {
               </div>
               <div className="flex items-center gap-2 ml-2">
                 <span className="text-muted">{pct.toFixed(1)}%</span>
-                <span className="font-medium text-ink">€{fmt(item.value)}</span>
+                <span className="font-medium text-ink">{fmt(item.value)}</span>
               </div>
             </div>
           );

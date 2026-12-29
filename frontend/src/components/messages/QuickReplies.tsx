@@ -80,7 +80,7 @@ export default function QuickReplies({ fr, replies, onSent }: { fr: boolean; rep
         {preview && (
           <>
             <textarea value={preview.text} rows={6} readOnly
-              className="w-full rounded-xl border border-line bg-page p-3 text-sm leading-relaxed" aria-label={fr ? 'Aperçu du message' : 'Message preview'} />
+              className="w-full rounded-xl border border-line bg-soft p-3 text-sm leading-relaxed" aria-label={fr ? 'Aperçu du message' : 'Message preview'} />
             <div className="flex items-center justify-between gap-3">
               <span role="status" className="text-[13px] text-muted">
                 {state === 'sent' ? (fr ? 'Envoyé via Smoobu.' : 'Sent through Smoobu.') : (fr ? 'Rien n’est envoyé avant votre confirmation.' : 'Nothing is sent until you confirm.')}

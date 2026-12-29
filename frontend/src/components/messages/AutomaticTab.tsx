@@ -117,7 +117,7 @@ export default function AutomaticTab({ fr }: { fr: boolean }) {
 
       <section className="card p-4 space-y-3" aria-busy={mode === null}>
         <h2 className="section-title">{fr ? 'Envoi' : 'Sending'}</h2>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-page border border-line" role="group" aria-label={fr ? 'Mode d’envoi' : 'Sending mode'}>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-soft border border-line" role="group" aria-label={fr ? 'Mode d’envoi' : 'Sending mode'}>
           {(['off', 'dry_run', 'live'] as Mode[]).map(m => (
             <button key={m} aria-pressed={mode === m} disabled={busyKey === 'settings' || mode === null}
               onClick={() => mode !== m && saveSettings(m)}
@@ -154,7 +154,7 @@ export default function AutomaticTab({ fr }: { fr: boolean }) {
           const Icon = RULE_ICONS[t.key] || MessageSquare;
           return (
             <div key={t.key} className="px-4 py-3.5 flex items-center gap-3">
-              <span className={`tile ${t.active ? '' : 'bg-page text-muted'}`}><Icon size={20} strokeWidth={1.75} aria-hidden /></span>
+              <span className={`tile ${t.active ? '' : 'bg-soft text-muted'}`}><Icon size={20} strokeWidth={1.75} aria-hidden /></span>
               <div className="flex-1 min-w-0">
                 <div className="text-[15px] font-semibold">{label(t.key)}</div>
                 <div className="text-[13px] text-muted mt-0.5">{timing(t, fr)}</div>
@@ -176,7 +176,7 @@ export default function AutomaticTab({ fr }: { fr: boolean }) {
             const expanded = open === id;
             return (
               <div key={id}>
-                <button className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-page" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : id)}>
+                <button className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-soft" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : id)}>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-semibold truncate">{label(m.templateKey)} · {m.guestName}</div>
                     <div className="text-[13px] text-muted mt-0.5 truncate">

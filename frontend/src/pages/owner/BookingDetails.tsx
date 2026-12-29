@@ -78,8 +78,10 @@ export default function BookingDetails() {
 function Details({ b, fr, saved }: { b: BookingDetail; fr: boolean; saved: boolean }) {
   const { icon: Icon, tone } = sourceLook(b, fr);
   const tel = telHref(b.phone);
+  // Airbnb collects the money itself, so Smoobu's "not paid" says nothing there.
+  const airbnb = /airbnb/i.test(b.channel_name || '');
   const amount = (value: number | null | undefined, paid: number | null | undefined) => (
-    <span className="inline-flex flex-wrap items-center justify-end gap-2">{moneyText(value, fr)}{value ? <PaidPill paid={Boolean(paid)} fr={fr} /> : null}</span>
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">{moneyText(value, fr)}{value && (paid || !airbnb) ? <PaidPill paid={Boolean(paid)} fr={fr} /> : null}</span>
   );
 
   const rows: Array<[string, ReactNode] | false> = [
