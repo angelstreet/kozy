@@ -4,6 +4,11 @@ Open-source property management for short-term rental owners.
 
 Manage your properties, coordinate cleaners, track payments — all in one clean app.
 
+## Try the demo
+
+Open **https://kozy-steel.vercel.app/?demo=1** as the host, or **https://kozy-steel.vercel.app/?demo=cleaner** as the cleaner. No account is
+needed. Everything works on made-up homes, guests and cleanings; it runs in your browser and nothing is sent to anyone.
+
 ## Features (MVP)
 
 - 📅 **Calendar** — Advanced views: timeline Gantt (multi-property rows, horizontal bars, upcoming check-ins), week/month with filters/modals/source colors/continuation indicators; popover details; iCal + primary Smoobu API sync (encrypted keys, full property/bookings sync); Moobu/Smoobu-style UX redesign V2 (gradients, shadows, typography, chips); mobile-optimised filter bar (icon-only toggle, viewport-friendly)

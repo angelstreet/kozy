@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AppProvider } from '@/contexts/AppContext';
+import DemoBar from '@/components/DemoBar';
 import Layout from '@/components/Layout';
 import Login from '@/pages/Login';
 import Dashboard from '@/pages/owner/Dashboard';
@@ -72,6 +73,7 @@ function AppRoutes() {
 export default function App() {
   return (
     <AppProvider>
+      <DemoBar />
       <AuthProvider>
         <BrowserRouter basename={window.location.pathname.startsWith('/kozy') ? (import.meta.env.VITE_BASE_PATH?.replace(/\/$/, '') || '') : ''}>
           <Routes>
