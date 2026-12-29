@@ -2,7 +2,8 @@ import db from '../db.js';
 
 /**
  * Kozy's own prices, in shadow mode (computed and shown, never sent).
- * - pricing_settings: the owner's usual, lowest and highest price for a property.
+ * - pricing_settings: the owner's usual, lowest and highest price for a property (all 0 = none set, only the
+ *   cleaning fee is), and the cleaning fee included in the total of each stay.
  * - pricing_snapshot: one row per property × day it was computed × night. Keeps, side by side, the price shown
  *   in Smoobu, Kozy's price, PriceLabs' price and the market around, so the comparison survives the end of the
  *   PriceLabs subscription.
@@ -53,11 +54,21 @@ export async function migratePricing() {
   // PriceLabs' own lowest / usual / highest, as last read: kept so that a day when PriceLabs is silent prices the same way.
   await db.execute(`CREATE TABLE IF NOT EXISTS pricelabs_rails (
     property_id INTEGER PRIMARY KEY, base_price INTEGER NOT NULL, min_price INTEGER NOT NULL, max_price INTEGER NOT NULL)`);
-  const cols = (await db.execute('PRAGMA table_info(user)')).rows.map((c: any) => c[1] || c.name);
-  if (!cols.includes('pricelabs_api_key_encrypted')) {
-    // Two first starts at once: the second finds the column already there.
-    await db.execute('ALTER TABLE user ADD COLUMN pricelabs_api_key_encrypted TEXT').catch((e) => {
-      if (!/duplicate column/i.test(String(e?.message))) throw e;
-    });
-  }
+  // The booking days and cancellations last read from Smoobu (references and dates only, as JSON), one row per property:
+  // used again when a later read fails the same day.
+  await db.execute(`CREATE TABLE IF NOT EXISTS pricing_booking_history (
+    property_id INTEGER PRIMARY KEY, read_on TEXT NOT NULL, history TEXT NOT NULL)`);
+  await addColumn('user', 'pricelabs_api_key_encrypted', 'TEXT');
+  await addColumn('pricing_settings', 'cleaning_fee', 'INTEGER NOT NULL DEFAULT 0');
+  // 0 = Smoobu did not give the booking days that time: the prices were computed without the pace, to be done again.
+  await addColumn('pricing_run', 'booking_days', 'INTEGER NOT NULL DEFAULT 1');
+}
+
+async function addColumn(table: string, column: string, type: string) {
+  const cols = (await db.execute(`PRAGMA table_info(${table})`)).rows.map((c: any) => c[1] || c.name);
+  if (cols.includes(column)) return;
+  // Two first starts at once: the second finds the column already there.
+  await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).catch((e) => {
+    if (!/duplicate column/i.test(String(e?.message))) throw e;
+  });
 }

@@ -2,7 +2,7 @@ import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { MessagingError } from '../messaging/access.js';
 import { getThread, listConversations } from '../messaging/inbox.js';
-import { loadShadow, savedRails } from '../pricing/shadow.js';
+import { loadShadow, savedSettings } from '../pricing/shadow.js';
 import { cleaningAfter, ownedBooking, VALID } from '../routes/bookings.js';
 import { averageRate, guestStays, isBlock, isCancelled, nightsBetween, nightsInPeriod, revenueInPeriod } from './stays.js';
 import type { ToolDef } from './providers.js';
@@ -315,7 +315,7 @@ const proposePriceLimits: Run = async (userId, input) => {
   if (![base, min, max].every((v) => Number.isInteger(v) && v >= 10 && v <= 10_000) || min > base || max < base) {
     throw new ToolError('base, min and max must be whole euros from 10 to 10000, with min ≤ base ≤ max.');
   }
-  const before = await savedRails(Number(property.id));
+  const { rails: before } = await savedSettings(Number(property.id));
   if (before && before.base === base && before.min === min && before.max === max) return propose({ kind: 'price_limits', id: Number(property.id), title: '', changes: [] });
   // The route saves the three together, so all three are shown.
   return propose({

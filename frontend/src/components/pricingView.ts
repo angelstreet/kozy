@@ -1,6 +1,6 @@
 // What the Prices page shows, worked out from the nights the API returns. Pure, so it can be tested.
 
-export type Reason = 'weekend' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
+export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
 export interface PricingNight {
   date: string; available: boolean;
   now: number | null; now_min_stay: number | null;
@@ -12,7 +12,12 @@ export interface Rails { base: number; min: number; max: number }
 export interface Pricing {
   snapshot_date: string; rails: Rails; rails_source: 'saved' | 'pricelabs' | 'smoobu';
   /** partial = no market today; stale = read earlier today; refused = PriceLabs refuses the key. */
-  pricelabs: 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error'; history_nights: number; nights: PricingNight[];
+  pricelabs: 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error'; history_nights: number;
+  /** False when Smoobu did not give the booking dates: these prices leave the pace out. */
+  booking_days: boolean;
+  /** Whole euros included in the total of each stay. */
+  cleaning_fee: number;
+  nights: PricingNight[];
 }
 
 /** PriceLabs figures are there to show (today's, or the ones read earlier today). */
@@ -55,3 +60,22 @@ export function railsErrors(r: { base: string; min: string; max: string }): Arra
   if (Number(r.max) < Number(r.base)) return ['max'];
   return [];
 }
+
+/**
+ * What the settings form would save: only what changed, so that a new fee does not turn a range taken from PriceLabs into
+ * the owner's own, and a starting range outside the limits does not hold the fee back. `send` is null when nothing can be saved.
+ */
+export function settingsToSave(form: { rails: Record<keyof Rails, string>; fee: string }, saved: Pick<Pricing, 'rails' | 'cleaning_fee'>) {
+  const railsChanged = (['base', 'min', 'max'] as const).some((k) => Number(form.rails[k]) !== saved.rails[k]);
+  const feeChanged = Number(form.fee) !== saved.cleaning_fee;
+  const wrongRails = railsChanged ? railsErrors(form.rails) : [];
+  const wrongFee = feeWrong(form.fee);
+  const send = !(railsChanged || feeChanged) || wrongRails.length || wrongFee ? null : {
+    ...(railsChanged ? { base: Number(form.rails.base), min: Number(form.rails.min), max: Number(form.rails.max) } : {}),
+    ...(feeChanged ? { cleaning_fee: Number(form.fee) } : {}),
+  };
+  return { wrongRails, wrongFee, send };
+}
+
+/** Whole euros from 0 to 1000. */
+export const feeWrong = (v: string) => !/^\d+$/.test(v.trim()) || Number(v) > 1000;
