@@ -1,4 +1,8 @@
 import { createClient, Client } from '@libsql/client';
+import fs from 'fs';
+
+// db/ is git-ignored, so a fresh clone does not have it and SQLite cannot open its file.
+if (!process.env.TURSO_DATABASE_URL) fs.mkdirSync('./db', { recursive: true });
 
 const db: Client = createClient({
   url: process.env.TURSO_DATABASE_URL || 'file:./db/kozy.db',
@@ -212,7 +216,8 @@ export async function seedTestData() {
     DELETE FROM notification;
     DELETE FROM cleaner;
     DELETE FROM property;
-  `);
+    DELETE FROM sqlite_sequence WHERE name IN ('property', 'cleaner', 'booking', 'cleaning_task');
+  `); // ids restart at 1: the demo rows below refer to each other by number
 
   await db.execute({ sql: 'INSERT INTO property (name,address,rate,sunday_rate,color) VALUES (?,?,?,?,?)', args: ['Studio Montmartre','12 Rue Lepic, Paris',50,70,'#3B82F6'] });
   await db.execute({ sql: 'INSERT INTO property (name,address,rate,sunday_rate,color) VALUES (?,?,?,?,?)', args: ['Apt Marais','8 Rue de Turenne, Paris',60,80,'#10B981'] });

@@ -15,6 +15,8 @@ import cleaningRoutes from './routes/cleaning.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
 import pricingRoutes from './routes/pricing.js';
+import assistantRoutes from './routes/assistant.js';
+import { PROPERTY_FIELDS } from './assistant/tools.js';
 
 type Variables = {
   userId: string;
@@ -59,6 +61,7 @@ app.route('', cleaningRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
 app.route('', pricingRoutes);
+app.route('', assistantRoutes);
 
 // Local auth login (bypasses Clerk)
 app.post('/api/auth/login', async (c) => {
@@ -368,6 +371,13 @@ app.put('/api/properties/:id', async (c) => {
 app.patch('/api/properties/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.json();
+  // A few settings can be changed one by one, unlike PUT which replaces them all.
+  const settings = Object.keys(PROPERTY_FIELDS).filter((k) => body[k] !== undefined);
+  const invalid = settings.filter((k) => !PROPERTY_FIELDS[k](body[k]));
+  if (invalid.length) return c.json({ error: 'invalid', fields: invalid }, 400);
+  if (settings.length) {
+    await db.execute({ sql: `UPDATE property SET ${settings.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, args: [...settings.map((k) => body[k]), id] });
+  }
   if (body.enabled !== undefined) {
     await db.execute({ sql: 'UPDATE property SET enabled = ? WHERE id = ?', args: [body.enabled ? 1 : 0, id] });
   }

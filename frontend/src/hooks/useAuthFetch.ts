@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+import { clerkEnabled } from '@/clerk';
 
 export function useAuthFetch() {
   const authFetch = useCallback(async (url: string, options: RequestInit = {}) => {

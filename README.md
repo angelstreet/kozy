@@ -4,6 +4,11 @@ Open-source property management for short-term rental owners.
 
 Manage your properties, coordinate cleaners, track payments — all in one clean app.
 
+## Try the demo
+
+Open **https://kozy-steel.vercel.app/?demo=1** as the host, or **https://kozy-steel.vercel.app/?demo=cleaner** as the cleaner. No account is
+needed. Everything works on made-up homes, guests and cleanings; it runs in your browser and nothing is sent to anyone.
+
 ## Features (MVP)
 
 - 📅 **Calendar** — Advanced views: timeline Gantt (multi-property rows, horizontal bars, upcoming check-ins), week/month with filters/modals/source colors/continuation indicators; popover details; iCal + primary Smoobu API sync (encrypted keys, full property/bookings sync); Moobu/Smoobu-style UX redesign V2 (gradients, shadows, typography, chips); mobile-optimised filter bar (icon-only toggle, viewport-friendly)
@@ -34,39 +39,45 @@ Manage your properties, coordinate cleaners, track payments — all in one clean
 
 ## Tech Stack
 
-- **Frontend:** React 18 + TypeScript + Tailwind CSS + shadcn/ui
+- **Frontend:** React 18 + TypeScript + Tailwind CSS
 - **Backend:** Node.js + Hono
-- **Database:** Turso (libSQL) — migrated from better-sqlite3
+- **Database:** Turso (libSQL) in production, a local SQLite file in development
 - **Deployment:** Vercel (serverless adapter)
 - **Auth:** Clerk
 - **PWA:** Vite PWA plugin
 
-## Deployment
-
-The app supports configurable base path routing via the `VITE_BASE_PATH` environment variable. Set it to the desired subpath (e.g. `/kozy/`) and the router will use it automatically. If not set, the app runs at the root path. Previously this was hardcoded to `/kozy`.
-
-Backend is deployed as a Vercel serverless function via `backend/api/index.ts`.
-
 ## Getting Started
 
-```bash
-# Install dependencies
-npm install
+You need Git and Node.js 22 or newer (tested on 24). No account, key or database to set up.
 
-# Start development
+```bash
+git clone https://github.com/angelstreet/kozy.git
+cd kozy
+npm install
 npm run dev
 ```
+
+Open http://localhost:3002/kozy/. You are the owner, with no sign-in, and the app answers on your machine only.
+
+To try it with demo homes, bookings and cleanings, in a second terminal: `npm run seed`.
+
+**Using an AI agent?** Ask it: *"Clone https://github.com/angelstreet/kozy, read AGENTS.md and install it locally."*
+[AGENTS.md](AGENTS.md) has the checks, the settings and the common problems.
+
+## Deployment
+
+Kozy runs on Vercel, with a Turso database and Clerk sign-in. The steps are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Project Structure
 
 ```
 kozy/
-├── frontend/          # React app
-├── backend/           # API server
-├── docs/              # PRD, mockups
-├── tests/             # Test suites
-├── LICENSE            # AGPL-3.0-only
-└── README.md
+├── frontend/          # React app (Vite)
+├── backend/           # API (Hono) and its tests
+├── api/               # Vercel entry point for the API
+├── scripts/           # Local setup, demo data, scheduled jobs
+├── docs/              # Product, goals, API, deployment
+└── AGENTS.md          # Guide for AI agents
 ```
 
 ## Integration

@@ -9,7 +9,7 @@ import { useParams } from 'react-router-dom';
 
 interface InviteData { name: string; status: string; properties: string[]; language: string }
 
-const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+import { clerkEnabled } from '@/clerk';
 
 /**
  * Cleaner invite (/invite/:token, sent by the owner on WhatsApp): create a Kozy account, then join. Joining ties

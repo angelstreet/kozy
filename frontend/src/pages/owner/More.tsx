@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Check, ChevronDown, ChevronRight, ClipboardList, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { Bot, Building2, Check, ChevronDown, ChevronRight, ClipboardList, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import FormField from '@/components/FormField';
+import { isDemo } from '@/demo/mode';
 
 interface SyncResult { synced?: number; totalEnriched?: number; error?: string }
 
@@ -103,6 +104,7 @@ export default function More() {
 
   const links = [
     { to: '/properties', icon: Building2, tone: '', title: t('properties', lang), detail: fr ? 'Vos logements et leurs réglages' : 'Your homes and their settings' },
+    { to: '/assistant', icon: Bot, tone: '', title: t('assistant', lang), detail: fr ? 'Questions et changements, avec votre clé IA' : 'Questions and changes, with your AI key' },
     { to: '/pricing', icon: Tag, tone: '', title: fr ? 'Prix' : 'Prices', detail: fr ? 'Les prix Kozy, à côté des prix du jour' : 'Kozy’s prices, next to today’s' },
     { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et ses messages' : 'Your team and their messages' },
     { to: '/checklist', icon: ClipboardList, tone: 'bg-info-tint text-info', title: fr ? 'Liste de ménage' : 'Checklist', detail: fr ? 'Étapes, photos et stock' : 'Steps, photos and stock' },
@@ -136,9 +138,9 @@ export default function More() {
                 <p className="text-sm text-muted">
                   {fr ? 'Synchronise vos réservations avec toutes les informations des voyageurs.' : 'Syncs your bookings with full guest details.'}
                 </p>
-                <FormField label={fr ? 'Clé API Smoobu' : 'Smoobu API key'} type="password" autoComplete="off" value={key} onValue={setKey}
-                  placeholder={keyExists ? (fr ? 'Enregistrée. Saisir pour remplacer' : 'Saved. Type to replace') : 'usr_live_...'} />
-                <FormField label={fr ? 'Secret API Smoobu' : 'Smoobu API secret'} type="password" autoComplete="off" value={secret} onValue={setSecret}
+                <FormField label={fr ? 'Clé API Smoobu' : 'Smoobu API key'} type="password" autoComplete="off" value={key} onValue={setKey} disabled={isDemo()}
+                  placeholder={isDemo() ? (fr ? 'Inutile dans la démo' : 'Not needed in the demo') : keyExists ? (fr ? 'Enregistrée. Saisir pour remplacer' : 'Saved. Type to replace') : 'usr_live_...'} />
+                <FormField label={fr ? 'Secret API Smoobu' : 'Smoobu API secret'} type="password" autoComplete="off" value={secret} onValue={setSecret} disabled={isDemo()}
                   placeholder={fr ? 'Affiché une seule fois' : 'Shown only once'}
                   hint={fr
                     ? 'Smoobu : Settings → Developers → API keys. Le secret s’affiche à la création de la clé et sert à signer les requêtes (HMAC).'

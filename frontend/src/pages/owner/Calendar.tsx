@@ -19,6 +19,7 @@ import {
   Search,
   BarChart3
 } from 'lucide-react';
+import { demoKey } from '@/demo/mode';
 
 interface Booking extends BookingRecord {
   property_id: number;
@@ -84,7 +85,7 @@ function addDays(date: Date, days: number) {
   return result;
 }
 
-const CALENDAR_PREFS_KEY = 'kozy.owner.calendar.preferences';
+const CALENDAR_PREFS_KEY = demoKey('kozy.owner.calendar.preferences');
 
 type CalendarPrefs = {
   currentDate?: string;

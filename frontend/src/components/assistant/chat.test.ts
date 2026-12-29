@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyEvent, compare, readEvents, saveRequest, toHistory, type ChatEvent, type Item, type Proposal } from './chat.ts';
+
+const stream = (...chunks: Uint8Array[]) => new ReadableStream<Uint8Array>({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } });
+const read = async (...chunks: Uint8Array[]) => { const seen: ChatEvent[] = []; await readEvents(stream(...chunks), (e) => seen.push(e)); return seen; };
+const bytes = (s: string) => new TextEncoder().encode(s);
+const proposal: Proposal = { kind: 'booking', id: 7, title: 'Ana · Studio', changes: [{ field: 'adults', before: 2, after: 3 }, { field: 'phone', before: null, after: '+33611111111' }] };
+
+test('events survive being cut anywhere, even inside a character', async () => {
+  const all = bytes('{"type":"tool","name":"get_results"}\n{"type":"text","text":"700 €"}\n{"type":"done"}\n');
+  for (let cut = 1; cut < all.length; cut++) {
+    assert.deepEqual(await read(all.slice(0, cut), all.slice(cut)), [{ type: 'tool', name: 'get_results' }, { type: 'text', text: '700 €' }, { type: 'done' }]);
+  }
+});
+
+test('an answer without its last event ends with an error', async () => {
+  assert.deepEqual((await read(bytes('{"type":"text","text":"Half"}\n'))).at(-1), { type: 'error', code: 'failed' });
+});
+
+test('the history tells the model what became of a proposal, without the phone number', () => {
+  let items: Item[] = [{ role: 'user', text: 'Three adults' }, { role: 'assistant', text: '', proposals: [] }];
+  items = applyEvent(applyEvent(items, { type: 'proposal', proposal }), { type: 'text', text: 'Please confirm.' });
+  assert.equal(toHistory(items)[1].text, 'Please confirm.\n[Proposed change to booking 7: adults = 3, phone. not confirmed yet.]');
+  (items[1] as any).proposals[0].state = 'done';
+  assert.match(toHistory(items)[1].text, /confirmed and saved/);
+  assert.equal(toHistory([{ role: 'assistant', text: '', proposals: [], error: { code: 'timeout' } }]).length, 0);
+});
+
+test('an old card does not write over a newer edit', () => {
+  assert.equal(compare(proposal, { adults: 2, phone: null }), 'same');
+  assert.equal(compare(proposal, { adults: 3, phone: '+33611111111' }), 'saved');
+  assert.equal(compare(proposal, { adults: 4, phone: null }), 'changed');
+});
+
+test('a confirmed proposal uses the normal edit route', () => {
+  assert.deepEqual(saveRequest(proposal), { path: '/bookings/7', method: 'PATCH', body: { adults: 3, phone: '+33611111111' } });
+  assert.equal(saveRequest({ ...proposal, kind: 'price_limits' }).path, '/properties/7/pricing/settings');
+});

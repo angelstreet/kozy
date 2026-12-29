@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AppProvider } from '@/contexts/AppContext';
+import DemoBar from '@/components/DemoBar';
 import Layout from '@/components/Layout';
 import Login from '@/pages/Login';
 import Dashboard from '@/pages/owner/Dashboard';
@@ -9,6 +10,7 @@ import More from '@/pages/owner/More';
 import Cleaners from '@/pages/owner/Cleaners';
 import Payments from '@/pages/owner/Payments';
 import Pricing from '@/pages/owner/Pricing';
+import Assistant from '@/pages/owner/Assistant';
 import Messages from '@/pages/owner/Messages';
 import AddProperty from '@/pages/owner/AddProperty';
 import EditProperty from '@/pages/owner/EditProperty';
@@ -46,6 +48,7 @@ function AppRoutes() {
           <Route path="/booking/:id/edit" element={<EditBooking />} />
           <Route path="/properties" element={<Properties />} />
           <Route path="/messages" element={<Messages />} />
+          <Route path="/assistant" element={<Assistant />} />
           <Route path="/more" element={<More />} />
           <Route path="/cleaners" element={<Cleaners />} />
           <Route path="/payments" element={<Payments />} />
@@ -72,6 +75,7 @@ function AppRoutes() {
 export default function App() {
   return (
     <AppProvider>
+      <DemoBar />
       <AuthProvider>
         <BrowserRouter basename={window.location.pathname.startsWith('/kozy') ? (import.meta.env.VITE_BASE_PATH?.replace(/\/$/, '') || '') : ''}>
           <Routes>

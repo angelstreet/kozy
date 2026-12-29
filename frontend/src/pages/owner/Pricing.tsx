@@ -7,6 +7,7 @@ import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import FormField from '@/components/FormField';
 import { gap, monthsOf, settingsToSave, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
+import { isDemo } from '@/demo/mode';
 
 // Kozy's own prices next to the price shown today, PriceLabs' and the market. Test mode: this page sends nothing.
 
@@ -341,7 +342,7 @@ export default function Pricing() {
               <form className="card p-4 lg:p-5 space-y-3" onSubmit={(e) => { e.preventDefault(); saveKey(); }}>
                 {priceLabsNote && <p className="text-sm flex items-center gap-2"><X size={16} className="flex-none text-danger" aria-hidden />{priceLabsNote}</p>}
                 <FormField label={tr('PriceLabs API key', 'Clé API PriceLabs')} type="password" autoComplete="off" value={key} onValue={(v) => { setKey(v); setKeyState('idle'); }}
-                  placeholder={data.pricelabs === 'missing' ? undefined : tr('Saved. Type to replace', 'Enregistrée. Saisir pour remplacer')}
+                  disabled={isDemo()} placeholder={isDemo() ? tr('Not needed in the demo', 'Inutile dans la démo') : data.pricelabs === 'missing' ? undefined : tr('Saved. Type to replace', 'Enregistrée. Saisir pour remplacer')}
                   hint={keyError ? (ERRORS[keyState] || ERRORS.pricelabs_unreachable)[fr ? 1 : 0]
                     : tr('Read only: adds PriceLabs’ prices and the market to compare.', 'Lecture seule : ajoute les prix PriceLabs et le marché pour comparer.')}
                   aria-invalid={keyError || undefined}>
