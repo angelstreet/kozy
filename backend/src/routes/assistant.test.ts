@@ -217,10 +217,28 @@ test('the history is checked and cut', () => {
 
 test('stay rules agree with the Today and Results pages', () => {
   const stay = (over: object) => ({ property_id: 1, checkin_date: '2027-01-30', checkout_date: '2027-02-03', source: 'airbnb', price: 100, guest_name: 'A', ...over });
-  const list = [stay({}), stay({ price: null }), stay({ status: 'Canceled' }), stay({ source: 'Direct booking', price: 0 }), stay({ property_id: 2, price: null, guest_name: 'Language: fr' }), stay({ property_id: 2, price: null, guest_name: 'Bo' })];
+  const list = [stay({}), stay({ price: null }), stay({ status: 'Canceled' }), stay({ source: 'Direct booking', price: 0 }), stay({ channel_name: 'Blocked channel', price: null }), stay({ property_id: 2, price: null, guest_name: 'Language: fr' }), stay({ property_id: 2, price: null, guest_name: 'Bo' })];
   assert.deepEqual(backStays.guestStays(list), frontStays.guestStays(list));
   for (const f of ['nightsInPeriod', 'revenueInPeriod'] as const) {
     for (const b of list) assert.equal(backStays[f](b, '2027-02-01', '2027-03-01'), frontStays[f](b, '2027-02-01', '2027-03-01'));
   }
   assert.equal(backStays.averageRate(list, '2027-01-01', '2027-02-01'), frontStays.averageRate(list, '2027-01-01', '2027-02-01'));
+});
+
+test('dates the owner blocked are not guest stays, and the cleaning is the one the app shows', async () => {
+  await db.execute(`INSERT INTO booking (id, property_id, reference_id, checkin_date, checkout_date, channel_name, source) VALUES
+    (14, 1, 'smoobu-504', '2027-03-01', '2027-03-11', 'Blocked channel', 'Blocked channel')`);
+  const results = await tool('owner', 'get_results', { from: '2027-03-01', to: '2027-04-01' });
+  assert.ok(!results.isError);
+  assert.doesNotMatch(results.content, /"nights":10/);
+  assert.equal((await tool('owner', 'find_bookings', { from: '2027-03-01', to: '2027-04-01' })).data.bookings[0].owner_block, true);
+  await db.execute("INSERT INTO cleaning_task (id, property_id, booking_ref, date, status) VALUES (3, 1, '501', '2027-02-03', 'pending')");
+  assert.equal((await tool('owner', 'get_booking', { booking_id: 11 })).data.cleaning.date, '2027-02-03');
+});
+
+test('a full quota per minute is not a lack of credit, and a refused account says why', async () => {
+  const listed = async (body: object, status: number) => { respond = () => Response.json(body, { status }); return (await as('owner', 'POST', '/api/assistant/models', { provider: 'openai', key: KEY })).json(); };
+  assert.deepEqual(await listed({ error: { message: 'You exceeded your current quota, please check your plan and billing details' } }, 429), { error: 'rate_limited' });
+  assert.deepEqual(await listed({ error: { message: 'Quota', code: 'insufficient_quota' } }, 429), { error: 'no_credit' });
+  assert.deepEqual(await listed({ error: { message: 'Your organization must be verified' } }, 403), { error: 'model_refused', detail: 'Your organization must be verified' });
 });

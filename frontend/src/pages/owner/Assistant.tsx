@@ -4,7 +4,7 @@ import { apiFetch } from '@/api';
 import AssistantSetup, { type AssistantConfig } from '@/components/assistant/AssistantSetup';
 import ProposalCard from '@/components/assistant/ProposalCard';
 import RichText from '@/components/assistant/RichText';
-import { applyEvent, errorText, readEvents, saveError, saveRequest, toHistory, toolLabel, type Item, type ProposalItem } from '@/components/assistant/chat';
+import { applyEvent, compare, errorText, readEvents, saveError, saveRequest, toHistory, toolLabel, type Item, type ProposalItem } from '@/components/assistant/chat';
 import { useApp } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -126,6 +126,17 @@ function Chat({ storageKey, fr, onSettings }: { storageKey: string; fr: boolean;
     const { path, method, body } = saveRequest(proposal);
     let error: string;
     try {
+      // A card can be old: do not write over a newer edit.
+      if (proposal.kind !== 'price_limits') {
+        const now = await apiFetch(proposal.kind === 'booking' ? path : '/properties');
+        if (!now.ok) return update(item, index, { state: 'failed', error: saveError(now.status === 404 ? 'not_found' : undefined, undefined, fr) });
+        const data = await now.json();
+        const row = proposal.kind === 'booking' ? data : (Array.isArray(data) ? data : data.properties).find((x: { id: number }) => x.id === proposal.id);
+        if (!row) return update(item, index, { state: 'failed', error: saveError('not_found', undefined, fr) });
+        const state = compare(proposal, row);
+        if (state === 'saved') return update(item, index, { state: 'done' });
+        if (state === 'changed') return update(item, index, { state: 'failed', error: saveError('changed', undefined, fr) });
+      }
       const res = await apiFetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (res.ok) {
         invalidateCache('/properties');

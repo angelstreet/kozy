@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEvent, readEvents, saveRequest, toHistory, type ChatEvent, type Item, type Proposal } from './chat.ts';
+import { applyEvent, compare, readEvents, saveRequest, toHistory, type ChatEvent, type Item, type Proposal } from './chat.ts';
 
 const stream = (...chunks: Uint8Array[]) => new ReadableStream<Uint8Array>({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } });
 const read = async (...chunks: Uint8Array[]) => { const seen: ChatEvent[] = []; await readEvents(stream(...chunks), (e) => seen.push(e)); return seen; };
@@ -21,10 +21,16 @@ test('an answer without its last event ends with an error', async () => {
 test('the history tells the model what became of a proposal, without the phone number', () => {
   let items: Item[] = [{ role: 'user', text: 'Three adults' }, { role: 'assistant', text: '', proposals: [] }];
   items = applyEvent(applyEvent(items, { type: 'proposal', proposal }), { type: 'text', text: 'Please confirm.' });
-  assert.equal(toHistory(items)[1].text, 'Please confirm.\n[Proposed change to Ana · Studio: adults = 3, phone. not confirmed yet.]');
+  assert.equal(toHistory(items)[1].text, 'Please confirm.\n[Proposed change to booking 7: adults = 3, phone. not confirmed yet.]');
   (items[1] as any).proposals[0].state = 'done';
   assert.match(toHistory(items)[1].text, /confirmed and saved/);
   assert.equal(toHistory([{ role: 'assistant', text: '', proposals: [], error: { code: 'timeout' } }]).length, 0);
+});
+
+test('an old card does not write over a newer edit', () => {
+  assert.equal(compare(proposal, { adults: 2, phone: null }), 'same');
+  assert.equal(compare(proposal, { adults: 3, phone: '+33611111111' }), 'saved');
+  assert.equal(compare(proposal, { adults: 4, phone: null }), 'changed');
 });
 
 test('a confirmed proposal uses the normal edit route', () => {

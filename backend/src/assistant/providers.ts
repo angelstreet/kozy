@@ -26,9 +26,11 @@ const LIST_TIMEOUT_MS = 15_000;
 
 function failure(status: number, message: string, code = ''): ProviderError {
   const detail = message.replace(/\s+/g, ' ').slice(0, 200);
-  if (status === 401 || status === 403 || code === 'invalid_api_key' || /valid api key|api key not valid/i.test(message)) return new ProviderError('key_refused');
-  if (status === 402 || code === 'insufficient_quota' || /credit balance|billing/i.test(message)) return new ProviderError('no_credit');
+  if (status === 401 || code === 'invalid_api_key' || /valid api key|api key not valid/i.test(message) || (status === 403 && /api[ _-]?key/i.test(message))) return new ProviderError('key_refused');
+  if (status === 402 || code === 'insufficient_quota') return new ProviderError('no_credit');
+  // Before the text: Gemini mentions billing in its per-minute limit too.
   if (status === 429) return new ProviderError('rate_limited');
+  if (/credit balance|billing/i.test(message)) return new ProviderError('no_credit');
   if (status >= 400 && status < 500) return new ProviderError('model_refused', detail);
   return new ProviderError('provider_unreachable');
 }

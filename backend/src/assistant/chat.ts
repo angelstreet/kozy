@@ -30,6 +30,16 @@ Answer in ${lang === 'fr' ? 'French, with "vous"' : 'English'}, unless the owner
 Today is ${weekday} ${day} (Paris time).`;
 }
 
+/** Stops waiting when the time is up: a slow Smoobu answer must not outlast the request. */
+function within<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new ProviderError('timeout'));
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
 export async function runChat(userId: string, config: AssistantConfig, history: ChatMessage[], lang: 'fr' | 'en', emit: (e: ChatEvent) => void, gone?: AbortSignal) {
   const deadline = AbortSignal.timeout(DEADLINE_MS);
   const signal = gone ? AbortSignal.any([deadline, gone]) : deadline;
@@ -42,13 +52,12 @@ export async function runChat(userId: string, config: AssistantConfig, history: 
       if (turn.text.trim()) emit({ type: 'text', text: turn.text });
       if (turn.stop === 'length') return emit({ type: 'error', code: 'too_long' });
       if (turn.stop === 'end') return emit(turn.text.trim() || round > 1 ? { type: 'done' } : { type: 'error', code: 'failed' });
-      results = await Promise.all(turn.calls.map(async (call) => {
+      results = await within(Promise.all(turn.calls.map(async (call) => {
         emit({ type: 'tool', name: call.name });
         const { content, isError, proposal } = await runTool(userId, call.name, call.input);
-        if (proposal) emit({ type: 'proposal', proposal });
+        if (proposal && !signal.aborted) emit({ type: 'proposal', proposal });
         return { id: call.id, content, isError };
-      }));
-      if (signal.aborted) throw new ProviderError('timeout');
+      })), signal);
     }
     emit({ type: 'error', code: 'failed' });
   } catch (e) {

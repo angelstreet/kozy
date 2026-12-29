@@ -58,12 +58,12 @@ const OUTCOME: Record<ProposalState, string> = {
   waiting: 'not confirmed yet', saving: 'not confirmed yet', done: 'confirmed and saved', cancelled: 'cancelled by the owner', failed: 'confirmed, but saving failed',
 };
 
-/** What the model reads of the conversation: the texts, and what became of each proposal. */
+/** What the model reads of the conversation: the texts, and what became of each proposal. Never a guest's name, note or phone. */
 export function toHistory(items: Item[]): { role: 'user' | 'assistant'; text: string }[] {
   return items.flatMap((item): { role: 'user' | 'assistant'; text: string }[] => {
     if (item.role === 'user') return [{ role: 'user', text: item.text }];
     const notes = item.proposals.map((p) =>
-      `[Proposed change to ${p.title}: ${p.changes.map((c) => (c.field === 'phone' ? 'phone' : `${c.field} = ${c.after}`)).join(', ')}. ${OUTCOME[p.state]}.]`);
+      `[Proposed change to ${p.kind} ${p.id}: ${p.changes.map((c) => (c.field === 'phone' || c.field === 'notice' ? c.field : `${c.field} = ${c.after}`)).join(', ')}. ${OUTCOME[p.state]}.]`);
     const text = [item.text, ...notes].filter(Boolean).join('\n');
     return text ? [{ role: 'assistant', text }] : [];
   });
@@ -75,6 +75,13 @@ export function saveRequest(p: Proposal): { path: string; method: 'PATCH' | 'PUT
   if (p.kind === 'booking') return { path: `/bookings/${p.id}`, method: 'PATCH', body };
   if (p.kind === 'property') return { path: `/properties/${p.id}`, method: 'PATCH', body };
   return { path: `/properties/${p.id}/pricing/settings`, method: 'PUT', body };
+}
+
+/** Whether the values are still those on the card. `saved`: the new ones are already there. */
+export function compare(p: Proposal, current: Record<string, unknown>): 'same' | 'saved' | 'changed' {
+  const text = (field: string, v: unknown) => (field.endsWith('_time') ? String(v ?? '').slice(0, 5) : String(v ?? ''));
+  const all = (side: 'before' | 'after') => p.changes.every((c) => text(c.field, current[c.field]) === text(c.field, c[side]));
+  return all('after') ? 'saved' : all('before') ? 'same' : 'changed';
 }
 
 const LABELS: Record<string, [string, string]> = {
@@ -135,6 +142,7 @@ export function saveError(code: string | undefined, detail: string | undefined, 
     case 'smoobu_unreachable': return fr ? 'Pas de réponse de Smoobu. Vérifiez dans Smoobu avant de réessayer.' : 'No answer from Smoobu. Check in Smoobu before trying again.';
     case 'smoobu_not_found': return fr ? 'Réservation introuvable dans Smoobu.' : 'Booking not found in Smoobu.';
     case 'no_smoobu_key': return fr ? 'Aucune clé Smoobu. Ajoutez-la dans Plus.' : 'No Smoobu key. Add it in More.';
+    case 'changed': return fr ? 'Ces valeurs ont changé entre-temps. Refaites la demande.' : 'These values have changed since. Ask again.';
     case 'nothing_to_change': return fr ? 'Ces valeurs sont déjà enregistrées.' : 'These values are already saved.';
     case 'not_found': return fr ? 'Introuvable. Il a peut-être été supprimé.' : 'Not found. It may have been deleted.';
     case 'invalid': return fr ? 'Une valeur n’est pas valable. Rien n’a changé.' : 'A value is not valid. Nothing was changed.';

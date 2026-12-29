@@ -3,7 +3,7 @@ import { parisClock } from '../cleaning/engine.js';
 import { MessagingError } from '../messaging/access.js';
 import { getThread, listConversations } from '../messaging/inbox.js';
 import { loadShadow, savedRails } from '../pricing/shadow.js';
-import { ownedBooking, VALID } from '../routes/bookings.js';
+import { cleaningAfter, ownedBooking, VALID } from '../routes/bookings.js';
 import { averageRate, guestStays, isBlock, isCancelled, nightsBetween, nightsInPeriod, revenueInPeriod } from './stays.js';
 import type { ToolDef } from './providers.js';
 
@@ -45,7 +45,7 @@ export const TOOLS: ToolDef[] = [
   }, ['from', 'to']),
   tool('list_cleanings', 'Cleanings in a period (`to` excluded): date, property, cleaner, status, rate.', { from: DATE, to: DATE, property_id: PROPERTY }, ['from', 'to']),
   tool('list_cleaner_payments', 'What the owner owes or has paid to the cleaners.', { unpaid_only: { type: 'boolean' } }),
-  tool('get_prices', 'Nightly prices from today on, 62 nights at most: the price shown to guests now, Kozy’s own suggestion, PriceLabs and the market median. Kozy’s price is only a suggestion and is not sent anywhere.', {
+  tool('get_prices', 'Nightly prices from today on, 62 nights at most: the price guests saw, Kozy’s own suggestion, PriceLabs and the market median. Kozy’s price is only a suggestion and is not sent anywhere. The figures date from computed_on; use find_bookings to know which nights are free today.', {
     property_id: PROPERTY, from: DATE, to: DATE,
   }, ['property_id', 'from', 'to']),
   tool('list_guest_conversations', 'The latest guest conversations, those that need a reply first.'),
@@ -154,15 +154,11 @@ const findBookings: Run = async (userId, input) => {
 
 const getBooking: Run = async (userId, input) => {
   const b = await oneBooking(userId, input.booking_id);
-  const cleaning = (await db.execute({
-    sql: `SELECT ct.date, ct.status, cl.name AS cleaner FROM cleaning_task ct LEFT JOIN cleaner cl ON cl.id = ct.assigned_to
-          WHERE ct.property_id = ? AND (ct.booking_id = ? OR ct.date = ?) ORDER BY ct.booking_id = ? DESC, ct.id LIMIT 1`,
-    args: [b.property_id, b.id, b.checkout_date, b.id],
-  })).rows[0];
+  const cleaning = await cleaningAfter(b);
   return {
     result: {
       ...summary(b), language: b.language ?? null, notice: b.notice ?? null, price_paid: Boolean(b.price_paid),
-      deposit: b.deposit ?? null, deposit_paid: Boolean(b.deposit_paid), cleaning: cleaning ? { ...cleaning } : null,
+      deposit: b.deposit ?? null, deposit_paid: Boolean(b.deposit_paid), cleaning: cleaning ? { date: cleaning.date, status: cleaning.status, cleaner: cleaning.cleaner_name } : null,
     },
   };
 };
@@ -278,8 +274,12 @@ function propose(proposal: Proposal): ToolOutcome {
   return { result: { status: 'waiting_for_owner', message: 'Shown to the owner with a Confirm button. Not changed yet.', fields: proposal.changes.map((c) => c.field) }, proposal };
 }
 
+/** Zero-width and text-direction characters: they would make the card differ from what is saved. */
+const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+
 const proposeBookingChange: Run = async (userId, input) => {
   const { booking_id, ...values } = input;
+  if (typeof values.notice === 'string') values.notice = values.notice.replace(INVISIBLE, '');
   const booking = await oneBooking(userId, booking_id);
   if (!booking.reference_id) throw new ToolError('This booking does not come from Smoobu, so it cannot be changed here.');
   const wrong = Object.entries(values).filter(([k, v]) => !Object.hasOwn(VALID, k) || !VALID[k as keyof typeof VALID](v)).map(([k]) => k);

@@ -21,9 +21,9 @@ export default function ProposalCard({ proposal: p, fr, onConfirm, onCancel }: {
           <div key={c.field} className="grid grid-cols-[7rem_1fr] gap-2">
             <dt className="text-muted">{fieldLabel(c.field, fr)}</dt>
             <dd className="min-w-0 flex flex-wrap items-center gap-x-2 break-words">
-              <span className="text-muted min-w-0 break-words">{fieldValue(c.field, c.before, fr)}</span>
+              <span className="text-muted min-w-0 break-words whitespace-pre-wrap">{fieldValue(c.field, c.before, fr)}</span>
               <ArrowRight size={16} className="text-muted flex-none" aria-label={fr ? 'devient' : 'becomes'} />
-              <span className="font-semibold min-w-0 break-words">{fieldValue(c.field, c.after, fr)}</span>
+              <span className="font-semibold min-w-0 break-words whitespace-pre-wrap">{fieldValue(c.field, c.after, fr)}</span>
             </dd>
           </div>
         ))}
