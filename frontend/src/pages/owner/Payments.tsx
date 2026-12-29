@@ -4,7 +4,7 @@ import { t } from '@/i18n';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { useEffect, useState } from 'react';
-import { Check, Clock } from 'lucide-react';
+import { CheckCircle2, Clock } from 'lucide-react';
 
 interface Payment {
   id: number;
@@ -20,6 +20,8 @@ interface Payment {
 
 export default function Payments() {
   const { lang } = useApp();
+  const fr = lang === 'fr';
+  const locale = fr ? 'fr-FR' : 'en-GB';
   const { loading, isEmpty } = useProperties();
   const [payments, setPayments] = useState<Payment[]>([]);
   const [filter, setFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
@@ -50,7 +52,7 @@ export default function Payments() {
 
   const totalUnpaid = payments.filter(p => !p.paid).reduce((s, p) => s + p.amount, 0);
 
-  if (loading) return <div className="p-4 text-center text-muted">Loading...</div>;
+  if (loading) return <div className="p-4 text-center text-muted" role="status">{fr ? 'Chargement…' : 'Loading…'}</div>;
 
   if (isEmpty) {
     return (
@@ -58,52 +60,54 @@ export default function Payments() {
         <h1 className="page-title mb-4">{t('payments', lang)}</h1>
         <EmptyState
           emoji="💰"
-          title="Nothing to track yet"
-          subtitle="Payment tracking will appear here once you have properties and cleanings scheduled."
-          ctaLabel="+ Add Property"
+          title={fr ? 'Rien à suivre pour le moment' : 'Nothing to track yet'}
+          subtitle={fr ? 'Les paiements apparaîtront ici dès que vous aurez des logements et des ménages prévus.' : 'Payment tracking will appear here once you have properties and cleanings scheduled.'}
+          ctaLabel={fr ? 'Ajouter un logement' : 'Add a property'}
           ctaTo="/add-property"
         />
       </div>
     );
   }
 
+  const money = (n: number) => n.toLocaleString(locale, { style: 'currency', currency: 'EUR' });
+  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  const labels = { all: fr ? 'Tous' : 'All', unpaid: fr ? 'À payer' : 'To pay', paid: fr ? 'Payés' : 'Paid' };
+
   return (
-    <div className="p-4">
-      <h1 className="page-title mb-2">{t('payments', lang)}</h1>
+    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-4 max-w-3xl">
+      <h1 className="page-title">{t('payments', lang)}</h1>
 
       {totalUnpaid > 0 && (
-        <div className="bg-warn-tint border border-amber-200 rounded-xl p-4 mb-4">
-          <p className="text-sm text-warn">{lang === 'fr' ? 'À payer' : 'Outstanding'}</p>
-          <p className="text-2xl font-semibold text-warn">{totalUnpaid.toFixed(2)} €</p>
+        <div className="bg-warn-tint text-warn rounded-xl p-4">
+          <p className="text-sm">{fr ? 'Reste à payer' : 'Outstanding'}</p>
+          <p className="text-2xl font-semibold tabular-nums">{money(totalUnpaid)}</p>
         </div>
       )}
 
-      <div className="flex gap-2 mb-4">
+      <div className="flex gap-2" role="group" aria-label={fr ? 'Filtrer' : 'Filter'}>
         {(['all', 'unpaid', 'paid'] as const).map(f => (
-          <button key={f} onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 text-sm rounded-full ${filter === f ? 'bg-accent text-accent-ink' : 'bg-page text-muted'}`}>
-            {f === 'all' ? (lang === 'fr' ? 'Tous' : 'All') : f === 'unpaid' ? (lang === 'fr' ? 'À payer' : 'Unpaid') : (lang === 'fr' ? 'Payés' : 'Paid')}
-          </button>
+          <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
+            className={`chip min-h-[44px] px-4 ${filter === f ? 'chip-on' : ''}`}>{labels[f]}</button>
         ))}
       </div>
 
       {filtered.length === 0 ? (
-        <p className="text-muted text-center py-8">{lang === 'fr' ? 'Aucun paiement' : 'No payments'}</p>
+        <p className="text-muted text-center py-8">{fr ? 'Aucun paiement' : 'No payments'}</p>
       ) : (
-        <div className="space-y-2">
+        <div className="card divide-y divide-line">
           {filtered.map(p => (
-            <div key={p.id} className="bg-surface rounded-xl p-4 flex items-center justify-between border border-line">
-              <div>
-                <p className="font-medium">{p.cleaner_name}</p>
-                <p className="text-sm text-muted">{p.property_name} · {p.task_date}</p>
+            <div key={p.id} className="px-4 py-3 flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-[15px] font-semibold truncate">{p.cleaner_name}</p>
+                <p className="text-[13px] text-muted mt-0.5">{p.property_name} · <span className="whitespace-nowrap">{day(p.task_date)}</span></p>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="font-semibold">{p.amount} €</span>
-                <button onClick={() => togglePaid(p)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center ${p.paid ? 'bg-tint text-accent' : 'bg-page text-muted'}`}>
-                  {p.paid ? <Check size={16} /> : <Clock size={16} />}
-                </button>
-              </div>
+              <span className="font-semibold tabular-nums">{money(p.amount)}</span>
+              <button type="button" onClick={() => togglePaid(p)}
+                title={p.paid ? (fr ? 'Marquer à payer' : 'Mark as to pay') : (fr ? 'Marquer payé' : 'Mark as paid')}
+                className={`btn text-[13px] px-3 min-w-[92px] flex-none ${p.paid ? 'bg-tint text-accent' : 'bg-warn-tint text-warn'}`}>
+                {p.paid ? <CheckCircle2 size={16} aria-hidden /> : <Clock size={16} aria-hidden />}
+                {p.paid ? (fr ? 'Payé' : 'Paid') : (fr ? 'À payer' : 'To pay')}
+              </button>
             </div>
           ))}
         </div>

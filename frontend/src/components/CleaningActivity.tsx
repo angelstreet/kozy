@@ -32,7 +32,7 @@ export default function CleaningActivity() {
     <section className="space-y-3 mt-8">
       <div className="flex items-center justify-between gap-3">
         <h2 className="section-title">{fr ? 'Ménages' : 'Cleanings'}</h2>
-        <Link to="/checklist" className="btn-secondary text-sm min-h-[40px]"><ClipboardList size={16} aria-hidden />{fr ? 'Liste de ménage' : 'Checklist'}</Link>
+        <Link to="/checklist" className="btn-secondary text-sm min-h-[44px]"><ClipboardList size={16} aria-hidden />{fr ? 'Liste de ménage' : 'Checklist'}</Link>
       </div>
 
       {a.reports.length > 0 && (
@@ -68,8 +68,8 @@ export default function CleaningActivity() {
         {a.recent.map(t => {
           const done = t.status === 'done';
           return (
-            <Link key={t.id} to={`/cleaning/${t.id}`} className="px-4 py-3 flex items-center gap-3 hover:bg-page">
-              <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${done ? 'bg-tint text-accent' : 'bg-page text-muted'}`}>
+            <Link key={t.id} to={`/cleaning/${t.id}`} className="px-4 py-3 flex items-center gap-3 hover:bg-soft">
+              <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${done ? 'bg-tint text-accent' : 'bg-soft text-muted'}`}>
                 {done ? <CheckCircle2 size={18} /> : <Clock size={18} />}
               </span>
               <div className="flex-1 min-w-0">

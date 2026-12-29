@@ -8,6 +8,7 @@ export default {
     extend: {
       colors: {
         page: token('page'),
+        soft: token('soft'),
         surface: token('surface'),
         line: token('line'),
         ink: token('ink'),

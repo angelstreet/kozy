@@ -99,7 +99,7 @@ export default function Task() {
                     <figure className="space-y-1">
                       {s.refPhotoId
                         ? <AuthImage id={s.refPhotoId} alt={fr ? 'Photo de référence' : 'Reference photo'} className="w-full h-36 rounded-xl" />
-                        : <div className="h-36 rounded-xl bg-page border border-line flex items-center justify-center text-xs text-muted text-center px-2">{fr ? 'Pas de photo de référence' : 'No reference photo'}</div>}
+                        : <div className="h-36 rounded-xl bg-soft border border-line flex items-center justify-center text-xs text-muted text-center px-2">{fr ? 'Pas de photo de référence' : 'No reference photo'}</div>}
                       <figcaption className="text-xs text-muted">{fr ? 'Comme ça' : 'Like this'}</figcaption>
                     </figure>
                     <figure className="space-y-1">

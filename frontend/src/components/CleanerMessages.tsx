@@ -8,7 +8,7 @@ interface Row { id: number; kind: string; status: string; body: string; error: s
 
 const STATUS: Record<string, { icon: typeof Clock; fr: string; en: string; cls: string }> = {
   dry_run: { icon: FlaskConical, fr: 'Test', en: 'Test', cls: 'bg-info-tint text-info' },
-  queued: { icon: Clock, fr: 'En attente', en: 'Queued', cls: 'bg-page text-muted' },
+  queued: { icon: Clock, fr: 'En attente', en: 'Queued', cls: 'bg-soft text-muted' },
   sent: { icon: CheckCircle2, fr: 'Envoyé', en: 'Sent', cls: 'bg-tint text-accent' },
   failed: { icon: XCircle, fr: 'Échec', en: 'Failed', cls: 'bg-danger-tint text-danger' },
   no_phone: { icon: PhoneOff, fr: 'Pas de numéro', en: 'No phone', cls: 'bg-warn-tint text-warn' },
@@ -84,11 +84,11 @@ export default function CleanerMessages() {
       </div>
 
       <div className="card p-4 space-y-3" aria-busy={mode === null}>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-page border border-line" role="group" aria-label={fr ? 'Mode d’envoi' : 'Sending mode'}>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-soft border border-line" role="group" aria-label={fr ? 'Mode d’envoi' : 'Sending mode'}>
           {(['off', 'dry_run', 'live'] as Mode[]).map(m => (
             <button key={m} aria-pressed={mode === m} disabled={busy !== null || mode === null}
               onClick={() => mode !== m && saveMode(m)}
-              className={`min-h-[36px] rounded-[9px] text-[13px] font-semibold ${mode === m ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted'}`}>
+              className={`min-h-[44px] rounded-[9px] text-[13px] font-semibold ${mode === m ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted'}`}>
               {m === 'off' ? (fr ? 'Arrêt' : 'Off') : m === 'dry_run' ? 'Test' : 'Live'}
             </button>
           ))}
@@ -132,7 +132,7 @@ export default function CleanerMessages() {
           const s = STATUS[r.status] || STATUS.queued;
           const Icon = s.icon;
           return (
-            <button key={r.id} className="w-full text-left px-4 py-3 hover:bg-page" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
+            <button key={r.id} className="w-full text-left px-4 py-3 hover:bg-soft" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
               <div className="flex items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate">{r.cleaner_name || '—'} · {(KIND[r.kind] || [r.kind, r.kind])[fr ? 0 : 1]}</p>

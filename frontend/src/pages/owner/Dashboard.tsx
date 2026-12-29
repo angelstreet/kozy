@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Clock, Eye, LogIn, LogOut, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
+import { reportLabel } from '@/components/visit';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
 import { guestStays, nightsBetween as nights, totalRevenue, ymd } from '@/lib/stays';
 
@@ -25,6 +26,7 @@ interface Booking {
 }
 
 interface PlannedMessage { bookingId: number; templateKey: string; guestName: string; sendAt: string; due: boolean }
+interface OpenReport { id: number; type: string; what: string | null; taskId: number | null; property: string; cleaner: string | null }
 interface MessagingPreview { settings: { mode: 'off' | 'dry_run' | 'live' }; messages: PlannedMessage[] }
 
 export { isBlock } from '@/lib/stays';
@@ -56,18 +58,30 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone?: stri
   );
 }
 
-function EventRow({ icon: Icon, warn, title, detail, badge }: { icon: LucideIcon; warn?: boolean; title: string; detail: string; badge?: React.ReactNode }) {
+/** One line of a card: opens `to`. */
+function Row({ to, icon: Icon, tone = '', title, detail, end }: { to: string; icon: LucideIcon; tone?: string; title: string; detail: string; end?: React.ReactNode }) {
   return (
-    <div className="card p-4 flex items-center gap-3">
-      <span className={`tile ${warn ? 'bg-warn-tint text-warn' : ''}`}><Icon size={20} strokeWidth={1.75} aria-hidden /></span>
-      <div className="flex-1 min-w-0">
-        <div className="text-[15px] font-semibold truncate">{title}</div>
-        <div className="text-[13px] text-muted mt-0.5 truncate">{detail}</div>
-      </div>
-      {badge}
-    </div>
+    <Link to={to} className="p-4 flex items-center gap-3 hover:bg-soft">
+      <span className={`tile ${tone}`}><Icon size={20} strokeWidth={1.75} aria-hidden /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[15px] font-semibold truncate">{title}</span>
+        <span className="block text-[13px] text-muted mt-0.5 truncate">{detail}</span>
+      </span>
+      {end ?? <ChevronRight size={20} className="text-muted flex-none" aria-hidden />}
+    </Link>
   );
 }
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="section-title">{title}</h2>
+      <div className="card divide-y divide-line overflow-hidden">{children}</div>
+    </section>
+  );
+}
+
+const WARN = 'bg-warn-tint text-warn';
 
 export default function Dashboard() {
   const { lang } = useApp();
@@ -75,11 +89,13 @@ export default function Dashboard() {
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty } = useProperties();
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [reports, setReports] = useState<OpenReport[]>([]);
   const [preview, setPreview] = useState<MessagingPreview | null | 'error'>(null);
 
   useEffect(() => {
     if (isEmpty || loading) return;
     apiFetch('/bookings').then(r => r.json()).then(d => setBookings(Array.isArray(d) ? d : [])).catch(() => {});
+    apiFetch('/cleaning/activity').then(r => (r.ok ? r.json() : null)).then(d => setReports(Array.isArray(d?.reports) ? d.reports : [])).catch(() => {});
     apiFetch('/messaging/preview?days=3').then(r => (r.ok ? r.json() : 'error')).then(setPreview).catch(() => setPreview('error'));
   }, [isEmpty, loading]);
 
@@ -160,7 +176,7 @@ export default function Dashboard() {
     ? <span className="pill bg-tint text-accent"><Send size={14} aria-hidden />{fr ? 'Actif' : 'Live'}</span>
     : mode === 'dry_run'
       ? <span className="pill bg-info-tint text-info"><Eye size={14} aria-hidden />{fr ? 'Mode test' : 'Test mode'}</span>
-      : <span className="pill bg-page text-muted"><PauseCircle size={14} aria-hidden />{fr ? 'Arrêté' : 'Off'}</span>;
+      : <span className="pill bg-soft text-muted"><PauseCircle size={14} aria-hidden />{fr ? 'Arrêté' : 'Off'}</span>;
 
   return (
     <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5">
@@ -177,75 +193,71 @@ export default function Dashboard() {
         <Kpi label={fr ? 'Arrivées 7 j' : 'Arrivals, 7 d'} value={String(view.weekArrivals)} />
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-5">
-        <section className="space-y-2">
-          <h2 className="section-title">{fr ? 'Arrivées et départs' : 'Arrivals and departures'}</h2>
-          {view.arrivals.map(b => (
-            <EventRow key={`in-${b.id}`} icon={LogIn} title={`${shortName(b.guest_name)} · ${guestsLabel(b)}`}
-              detail={`${b.property_name} · ${fr ? 'arrive' : 'arrives'} ${timeLabel(b.checkin_time, '16:00')} · ${plural(nights(b.checkin_date, b.checkout_date), 'night', 'nuit')}`} />
-          ))}
-          {view.departures.map(b => (
-            <EventRow key={`out-${b.id}`} icon={LogOut} warn title={`${shortName(b.guest_name)} · ${fr ? 'part à' : 'leaves'} ${timeLabel(b.checkout_time, '12:00')}`}
-              detail={`${b.property_name} · ${fr ? 'ménage à prévoir' : 'turnover today'}`} />
-          ))}
-          {view.arrivals.length + view.departures.length === 0 && (
-            <>
-              <p className="text-sm text-muted">{view.upcoming.length
-                ? (fr ? 'Rien aujourd’hui. Prochainement :' : 'Nothing today. Coming up:')
-                : (fr ? 'Aucune réservation à venir.' : 'No upcoming bookings.')}</p>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <div className="space-y-5">
+          {reports.length > 0 && (
+            <Section title={fr ? 'À traiter' : 'Needs you'}>
+              {reports.map(r => (
+                <Row key={r.id} to={r.taskId ? `/cleaning/${r.taskId}` : '/cleaners'} icon={AlertTriangle} tone={WARN}
+                  title={r.what || reportLabel(r.type, fr)} detail={[r.property, r.cleaner].filter(Boolean).join(' · ')} />
+              ))}
+            </Section>
+          )}
+          {view.arrivals.length > 0 && (
+            <Section title={fr ? 'Arrivées' : 'Arriving'}>
+              {view.arrivals.map(b => (
+                <Row key={b.id} to={`/booking/${b.id}`} icon={LogIn} title={`${shortName(b.guest_name)} · ${timeLabel(b.checkin_time, '16:00')}`}
+                  detail={`${b.property_name} · ${guestsLabel(b)} · ${plural(nights(b.checkin_date, b.checkout_date), 'night', 'nuit')}`} />
+              ))}
+            </Section>
+          )}
+          {view.departures.length > 0 && (
+            <Section title={fr ? 'Départs' : 'Leaving'}>
+              {view.departures.map(b => (
+                <Row key={b.id} to={`/booking/${b.id}`} icon={LogOut} tone={WARN} title={`${shortName(b.guest_name)} · ${timeLabel(b.checkout_time, '12:00')}`}
+                  detail={`${b.property_name} · ${fr ? 'ménage à prévoir' : 'cleaning to do'}`} />
+              ))}
+            </Section>
+          )}
+          {view.arrivals.length + view.departures.length === 0 && (view.upcoming.length ? (
+            <Section title={fr ? 'Rien aujourd’hui. Prochainement' : 'Nothing today. Coming up'}>
               {view.upcoming.map(({ b, kind, date }) => (
-                <EventRow key={`${kind}-${b.id}`} icon={kind === 'in' ? LogIn : LogOut} warn={kind === 'out'}
+                <Row key={`${kind}-${b.id}`} to={`/booking/${b.id}`} icon={kind === 'in' ? LogIn : LogOut} tone={kind === 'out' ? WARN : ''}
                   title={`${shortName(b.guest_name)} · ${kind === 'in' ? (fr ? 'arrivée' : 'arrives') : (fr ? 'départ' : 'leaves')}`}
                   detail={`${b.property_name} · ${short(date)}`} />
               ))}
-            </>
-          )}
-        </section>
+            </Section>
+          ) : (
+            <p className="text-sm text-muted">{fr ? 'Aucune réservation à venir.' : 'No upcoming bookings.'}</p>
+          ))}
+        </div>
 
         <div className="space-y-5">
-          <section className="card p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="section-title">{fr ? 'Messages automatiques' : 'Automatic messages'}</h2>
-              {ready && modeBadge}
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="tile"><MessageSquare size={20} strokeWidth={1.75} aria-hidden /></span>
-              <div className="flex-1 min-w-0">
-                {next ? (
-                  <>
-                    <div className="text-sm font-semibold truncate">{fr ? 'Prochain : ' : 'Next: '}{(TEMPLATE_LABELS[next.templateKey] || [next.templateKey, next.templateKey])[fr ? 1 : 0]}</div>
-                    <div className="text-[13px] text-muted mt-0.5 truncate">
-                      {shortName(next.guestName)} · {new Date(next.sendAt).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
-                    </div>
-                  </>
+          <Section title={fr ? 'Messages automatiques' : 'Automatic messages'}>
+            <Row to="/messages" icon={MessageSquare} tone="bg-info-tint text-info" end={ready ? modeBadge : undefined}
+              title={next
+                ? shortName(next.guestName)
+                : ready ? (fr ? 'Aucun message prévu' : 'No message planned') : 'Messages'}
+              detail={next
+                ? `${new Date(next.sendAt).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} · ${(TEMPLATE_LABELS[next.templateKey] || [next.templateKey, next.templateKey])[fr ? 1 : 0]}`
+                : preview === 'error'
+                  ? (fr ? 'Connectez Smoobu dans Plus.' : 'Connect Smoobu in More.')
+                  : ready ? (fr ? 'Dans les 3 jours' : 'In the next 3 days') : (fr ? 'Chargement…' : 'Loading…')} />
+          </Section>
+
+          <Section title={fr ? 'Logements' : 'Properties'}>
+            {view.byProperty.map(({ p, current, next: nb }) => (
+              <div key={p.id} className="px-4 py-3 flex items-center gap-3">
+                <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ backgroundColor: p.color }} aria-hidden />
+                <span className="flex-1 min-w-0 text-sm font-semibold truncate">{p.name}</span>
+                {current ? (
+                  <span className="pill bg-tint text-accent"><CheckCircle2 size={14} aria-hidden />{fr ? 'Occupé' : 'Occupied'} · {short(current.checkout_date)}</span>
                 ) : (
-                  <div className="text-sm text-muted">{preview === 'error'
-                    ? (fr ? 'Connectez Smoobu dans Plus pour activer les messages.' : 'Connect Smoobu in More to turn messages on.')
-                    : ready ? (fr ? 'Aucun message dans les 3 jours.' : 'No message in the next 3 days.') : (fr ? 'Chargement…' : 'Loading…')}</div>
+                  <span className="pill bg-soft text-muted"><Clock size={14} aria-hidden />{fr ? 'Libre' : 'Free'}{nb ? ` · ${short(nb.checkin_date)}` : ''}</span>
                 )}
               </div>
-            </div>
-            <Link to="/messages" className="min-h-[44px] flex items-center text-sm font-semibold text-accent">
-              {fr ? 'Voir les messages' : 'Review messages'}
-            </Link>
-          </section>
-
-          <section className="space-y-2">
-            <h2 className="section-title">{fr ? 'Logements' : 'Properties'}</h2>
-            <div className="card divide-y divide-line">
-              {view.byProperty.map(({ p, current, next: nb }) => (
-                <div key={p.id} className="px-4 py-3 flex items-center gap-3">
-                  <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ backgroundColor: p.color }} aria-hidden />
-                  <span className="flex-1 min-w-0 text-sm font-semibold truncate">{p.name}</span>
-                  {current ? (
-                    <span className="pill bg-tint text-accent"><CheckCircle2 size={14} aria-hidden />{fr ? 'Occupé' : 'Occupied'} · {short(current.checkout_date)}</span>
-                  ) : (
-                    <span className="pill bg-page text-muted"><Clock size={14} aria-hidden />{fr ? 'Libre' : 'Free'}{nb ? ` · ${short(nb.checkin_date)}` : ''}</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
+            ))}
+          </Section>
         </div>
       </div>
     </div>
