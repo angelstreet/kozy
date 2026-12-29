@@ -29,7 +29,7 @@ before(async () => {
   session = mode.demoSession;
   send = async (method, path, body) => {
     const res = await server.handle(path, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }) });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    return { status: res.status, body: await res.text().then((t: string) => { try { return JSON.parse(t); } catch { return t; } }) };
   };
   get = async (path) => {
     const { status, body } = await send('GET', path);
@@ -130,6 +130,27 @@ test('an invited cleaner joins from her link and gets her own planning', async (
   assert.equal((await send('POST', `/invite/${token}/accept`, {})).status, 200);
   assert.deepEqual(session(), { role: 'cleaner', userId: `demo-invite-${token}` });
   assert.equal((await get('/cleaner/planning')).name, 'Julie');
+});
+
+test('the assistant answers its suggested questions from the data, and prepares a change', async () => {
+  as('owner');
+  const chat = async (text: string, lang = 'en') => {
+    const { status, body } = await send('POST', '/assistant/chat', { messages: [{ role: 'user', text }], lang });
+    assert.equal(status, 200);
+    return String(body).trim().split('\n').map((line) => JSON.parse(line));
+  };
+  const said = (events: any[]) => events.find((e) => e.type === 'text').text;
+  const [arrivals, income, free, replies, french] = await Promise.all([
+    chat('Who arrives this week?'), chat('How much did I earn this month?'), chat('Which nights are still free next month?'),
+    chat('Which guests are waiting for a reply?'), chat('Qui arrive cette semaine ?', 'fr'),
+  ]);
+  assert.match(said(arrivals), /Arrivals[^]*Villa des Pins/);
+  assert.match(said(income), /€\*\*, \d+ nights/);
+  assert.match(said(free), /Studio du Port\*\*: \d+ nights/);
+  assert.match(said(replies), /waiting for your reply/);
+  assert.match(said(french), /Arrivées/);
+  const change = (await chat('Set check-in to 17:00 at the Studio')).find((e) => e.type === 'proposal').proposal;
+  assert.deepEqual(change.changes, [{ field: 'checkin_time', before: '16:00', after: '17:00' }]);
 });
 
 test('the demo has no way out', async () => {

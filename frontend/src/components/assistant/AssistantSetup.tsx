@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { AlertCircle, Check, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { apiFetch } from '@/api';
+import { isDemo } from '@/demo/mode';
 import FormField from '@/components/FormField';
 import { errorText } from './chat';
 
@@ -15,11 +16,14 @@ export const PROVIDERS = [
 ];
 const SELECT = 'w-full min-h-[44px] px-3 rounded-xl border border-line bg-surface text-ink outline-none focus:ring-2 focus:ring-accent';
 
+/** The demo's assistant has no AI behind it: nobody should type a real key there. */
+const NO_KEY = isDemo() ? 'demo' : '';
+
 /** Provider, key, then model. The key is checked twice before it is saved: for the list, then with the model. */
 export default function AssistantSetup({ config, fr, onSaved }: { config: AssistantConfig | null; fr: boolean; onSaved: (c: AssistantConfig | null) => void }) {
   const ids = useId();
   const [provider, setProvider] = useState(config?.provider ?? 'anthropic');
-  const [key, setKey] = useState('');
+  const [key, setKey] = useState(NO_KEY);
   const [models, setModels] = useState<Model[] | null>(null);
   const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,12 +69,12 @@ export default function AssistantSetup({ config, fr, onSaved }: { config: Assist
       <form className="card p-4 space-y-4" onSubmit={(e) => { e.preventDefault(); if (models) save(); else loadModels(); }}>
         <div>
           <label htmlFor={`${ids}p`} className="block text-sm font-medium mb-1">{fr ? 'Fournisseur' : 'Provider'}</label>
-          <select id={`${ids}p`} className={SELECT} value={provider} disabled={busy} onChange={(e) => { setProvider(e.target.value); setKey(''); }}>
+          <select id={`${ids}p`} className={SELECT} value={provider} disabled={busy} onChange={(e) => { setProvider(e.target.value); setKey(NO_KEY); }}>
             {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
         <div>
-          <FormField label={fr ? 'Clé API' : 'API key'} type="password" autoComplete="off" spellCheck={false} value={key} onValue={setKey} disabled={busy}
+          <FormField label={isDemo() ? (fr ? 'Clé API (inutile dans la démo)' : 'API key (not needed in the demo)') : (fr ? 'Clé API' : 'API key')} type="password" autoComplete="off" spellCheck={false} value={key} onValue={setKey} disabled={busy || isDemo()}
             placeholder={saved ? (fr ? 'Clé enregistrée' : 'Key saved') : ''} />
           <a href={chosen.keys} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 min-h-[44px] text-sm font-semibold text-accent">
             {fr ? 'Créer une clé' : 'Create a key'}<ExternalLink size={16} aria-hidden />

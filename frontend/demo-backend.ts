@@ -11,6 +11,8 @@ const STAND_INS: Record<string, string> = {
   'node-ical': stand('ical'),
   '@libsql/client': stand('libsql'),
 };
+/** The AI providers, with their SDK. */
+const ASSISTANT = path.resolve(__dirname, 'src/demo/assistant.ts').replace(/\\/g, '/');
 
 /** The module name in `from 'x'`, `import 'x'` and `import('x')`. */
 const IMPORT = /(\bfrom\s*|\bimport\s*\(?\s*)(['"])(?:node:)?([^'"\n]+)\2/g;
@@ -29,6 +31,7 @@ export const demoBackend = (): Plugin => ({
     if (!id.startsWith(`${backend}/`)) return;
     const swapped = code.replace(IMPORT, (all, before, quote, name) => {
       if (Object.hasOwn(STAND_INS, name)) return before + JSON.stringify(STAND_INS[name]);
+      if (name.endsWith('assistant/providers.js') || (name === './providers.js' && id.includes('/assistant/'))) return before + JSON.stringify(ASSISTANT);
       if (isBuiltin(name)) this.error(`The demo has no stand-in for the Node module "${name}": add one in demo-backend.ts`);
       return all;
     });

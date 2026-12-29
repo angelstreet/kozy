@@ -22,6 +22,7 @@ in the API shows up in the demo without extra work. It is downloaded only when t
 
 - **Nothing leaves the browser.** Backend code in the demo gets `outsideFetch` as its `fetch`: it answers for the pretend services
   and refuses every other address. A new outside service needs a pretend one in `outside.ts`.
+- The chat assistant has no AI there: `assistant.ts` recognises a few questions and never uses a key.
 - **A new Node module or SDK in the backend** needs a stand-in in `demo-backend.ts`; the build stops for a Node module without one.
 - **The data starts again each day**, so that there is always a cleaning today. Raise `VERSION` in `server.ts` when you change the
   made-up data.

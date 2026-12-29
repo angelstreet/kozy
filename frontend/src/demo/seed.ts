@@ -11,26 +11,26 @@ import { daysAgo, makeStays } from './stays';
 export type Call = (method: string, path: string, body?: unknown, user?: string) => Promise<any>;
 
 const TEMPLATES = [
-  { key: 'booking_thanks', name: 'Merci pour la réservation', anchor: 'booking', offset_days: 0, send_time: null,
+  { key: 'confirmation', name: 'Merci pour la réservation', anchor: 'booking', offset_days: 0, send_time: null,
     subject_fr: 'Votre réservation', subject_en: 'Your booking',
     body_fr: 'Bonjour {first_name},\nMerci pour votre réservation du {arrival} au {departure} ({nights}, {guests}). Je vous écris quelques jours avant votre arrivée avec toutes les informations.',
     body_en: 'Hello {first_name},\nThank you for booking from {arrival} to {departure} ({nights}, {guests}). I will write a few days before you arrive with everything you need.' },
-  { key: 'before_arrival', name: 'Avant l’arrivée', anchor: 'arrival', offset_days: -2, send_time: '10:00', subject_fr: 'Votre arrivée', subject_en: 'Your arrival',
+  { key: 'pre_arrival', name: 'Avant l’arrivée', anchor: 'arrival', offset_days: -2, send_time: '10:00', subject_fr: 'Votre arrivée', subject_en: 'Your arrival',
     body_fr: 'Bonjour {first_name},\nVotre séjour approche ! Arrivée {arrival} à partir de {checkin}.\nCode de la boîte à clés : [k_door]\nWifi : [k_wifi]\nParking : [k_parking]',
     body_en: 'Hello {first_name},\nYour stay is coming up! Check-in on {arrival} from {checkin}.\nKey box code: [k_door]\nWifi: [k_wifi]\nParking: [k_parking]' },
-  { key: 'before_departure', name: 'Veille du départ', anchor: 'departure', offset_days: -1, send_time: '18:00', subject_fr: 'Votre départ', subject_en: 'Your departure',
+  { key: 'checkout_reminder', name: 'Veille du départ', anchor: 'departure', offset_days: -1, send_time: '18:00', subject_fr: 'Votre départ', subject_en: 'Your departure',
     body_fr: 'Bonjour {first_name},\nLe départ est prévu demain avant {checkout}. Laissez simplement les clés dans la boîte. Bon retour !',
     body_en: 'Hello {first_name},\nCheck-out is tomorrow before {checkout}. Just leave the keys in the box. Have a safe trip!' },
   { key: 'review', name: 'Demande d’avis', anchor: 'departure', offset_days: 1, send_time: '11:00', subject_fr: 'Merci', subject_en: 'Thank you',
     body_fr: 'Bonjour {first_name},\nMerci pour votre séjour. Un petit avis nous aiderait beaucoup !', body_en: 'Hello {first_name},\nThank you for staying with us. A short review would help us a lot!' },
-  { key: 'wifi', name: 'Wifi', anchor: 'manual', offset_days: 0, send_time: null, subject_fr: null, subject_en: null,
-    body_fr: 'Bonjour {first_name}, voici le wifi : [k_wifi]', body_en: 'Hello {first_name}, here is the wifi: [k_wifi]' },
-  { key: 'late_checkin', name: 'Arrivée tardive', anchor: 'manual', offset_days: 0, send_time: null, subject_fr: null, subject_en: null,
-    body_fr: 'Bonjour {first_name}, aucun souci pour une arrivée tardive : la boîte à clés est accessible à toute heure. Code : [k_door]',
-    body_en: 'Hello {first_name}, arriving late is no problem: the key box can be reached at any time. Code: [k_door]' },
+  { key: 'reply_parking', name: 'Parking', anchor: 'manual', offset_days: 0, send_time: null, subject_fr: null, subject_en: null,
+    body_fr: 'Bonjour {first_name}, voici pour le parking : [k_parking]', body_en: 'Hello {first_name}, here is the parking: [k_parking]' },
+  { key: 'reply_address', name: 'Adresse et transports', anchor: 'manual', offset_days: 0, send_time: null, subject_fr: null, subject_en: null,
+    body_fr: 'Bonjour {first_name}, voici l’adresse : [k_address]. Le bus s’arrête à 5 minutes à pied.',
+    body_en: 'Hello {first_name}, here is the address: [k_address]. The bus stops 5 minutes away on foot.' },
 ];
-const PLACEHOLDERS: Record<string, [string, string, string?]> = {
-  910001: ['1234', 'VillaDemo / bienvenue', 'devant la villa'], 910002: ['5678', 'StudioDemo / bienvenue'], 910003: ['9012', 'CanalDemo / bienvenue'],
+const PLACEHOLDERS: Record<string, [string, string, string]> = {
+  910001: ['1234', 'VillaDemo / bienvenue', 'devant la villa'], 910002: ['5678', 'StudioDemo / bienvenue', 'Parking Vieux-Port, 200 m'], 910003: ['9012', 'CanalDemo / bienvenue', 'place 12, sous-sol'],
 };
 
 /** [who, French, English], for one stay each, the last one left without an answer when the guest wrote it. */
@@ -81,9 +81,11 @@ export async function seedDemo(db: Database, call: Call) {
   await call('PUT', '/cleaning/settings', { mode: 'live', ownerPhone: '+33639980000' });
   for (const t of TEMPLATES) await call('PUT', `/messaging/templates/${t.key}`, t);
   await call('PUT', '/messaging/placeholders', { values: Object.entries(PLACEHOLDERS).flatMap(([apartment, [door, wifi, parking]]) => (
-    ['fr', 'en'].flatMap((lang) => [['k_door', door], ['k_wifi', wifi], ...(parking ? [['k_parking', parking]] : [])]
+    ['fr', 'en'].flatMap((lang) => [['k_door', door], ['k_wifi', wifi], ['k_parking', parking], ['k_address', HOMES.find((h) => h.apartment === Number(apartment))!.address]]
       .map(([key, value]) => ({ apartment_id: Number(apartment), key, lang, value }))))) });
   await call('PUT', '/messaging/settings', { mode: 'live', liveChannels: ['Airbnb', 'Booking.com', 'Direct booking'] });
+
+  await call('PUT', '/assistant/config', { provider: 'anthropic', model: 'demo', key: 'demo' });
 
   // Bookings: read from the pretend Smoobu like the first sync of a new host
   for (const id of homes) await call('POST', `/properties/${id}/sync`);
@@ -130,10 +132,10 @@ function cleanings(insert: Insert, stays: Reservation[], homes: number[], cleane
 async function talks(insert: Insert, stays: Reservation[], today: string, call: Call) {
   const near = stays.filter((r) => r.type === 'reservation' && !r['is-blocked-booking'] && r.departure >= today).slice(0, TALKS.length + 3);
   for (const [i, r] of near.entries()) {
-    const { body, lang } = await call('POST', `/messaging/reply/${r.id}`, { key: 'booking_thanks' });
+    const { body, lang } = await call('POST', `/messaging/reply/${r.id}`, { key: 'confirmation' });
     const at = `${r['created-at']}:00`;
     addMessage(r.id, 'host', body, at);
-    insert('message_log', { user_id: DEMO_OWNER, smoobu_booking_id: r.id, template_key: 'booking_thanks', mode: 'live', status: 'sent', channel: r.channel.name,
+    insert('message_log', { user_id: DEMO_OWNER, smoobu_booking_id: r.id, template_key: 'confirmation', mode: 'live', status: 'sent', channel: r.channel.name,
       apartment_id: r.apartment.id, guest_name: r['guest-name'], lang, send_at: at, body, created_at: at });
     (TALKS[i] || []).forEach(([who, fr, en], n) => addMessage(r.id, who, lang === 'fr' ? fr : en, talkTime(i, n)));
   }
