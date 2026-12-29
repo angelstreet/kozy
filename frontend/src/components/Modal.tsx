@@ -23,7 +23,7 @@ export default function Modal({ label, onClose, children }: { label: string; onC
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 !m-0 z-[60] flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
       <div
         ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
         className="card w-full max-w-sm max-h-full overflow-y-auto shadow-2xl p-4 focus:outline-none"
