@@ -1,6 +1,6 @@
 // What the Prices page shows, worked out from the nights the API returns. Pure, so it can be tested.
 
-export type Reason = 'weekend' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
+export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
 export interface PricingNight {
   date: string; available: boolean;
   now: number | null; now_min_stay: number | null;

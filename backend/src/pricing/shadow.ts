@@ -2,7 +2,8 @@ import db from '../db.js';
 import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
-import { nightsOf, priceNights, railsFromPrices, shapeOf, type Rails, type Reason } from './engine.js';
+import { fetchBookingDays } from '../smoobu-sync.js';
+import { HISTORY_DAYS, learn, priceNights, railsFromPrices, type Rails, type Reason } from './engine.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
 // Shadow mode: Kozy's price for each of the next 365 nights, next to the price shown in Smoobu, PriceLabs'
@@ -10,7 +11,6 @@ import { findListing, listingPrices, listings, marketPrices, PriceLabsError, typ
 
 export const HORIZON_NIGHTS = 365;
 const DAY = 86_400_000;
-const HISTORY_YEARS = 3;
 
 export type ShadowErrorCode = 'no_smoobu_key' | 'smoobu_refused' | 'smoobu_unreachable' | 'no_prices';
 export class ShadowError extends Error {
@@ -71,13 +71,23 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (calendar instanceof Response) throw new ShadowError('smoobu_refused', 502);
   if (!calendar.length) throw new ShadowError('no_prices', 409);
 
-  const past = (await db.execute({
-    sql: `SELECT checkin_date, checkout_date, price FROM booking
-          WHERE property_id = ? AND price > 0 AND (status IS NULL OR status != 'cancelled')
-            AND checkin_date >= ? AND checkin_date < ?`,
-    args: [propertyId, addDays(today, -365 * HISTORY_YEARS), today],
+  // Future stays are read too: how far they are ahead of last year's at the same distance is the pace.
+  const from = addDays(today, -HISTORY_DAYS);
+  const rows = (await db.execute({
+    sql: `SELECT reference_id, checkin_date, checkout_date, price FROM booking
+          WHERE property_id = ? AND (status IS NULL OR status != 'cancelled') AND checkout_date > ? AND checkin_date < ?`,
+    args: [propertyId, from, until],
   })).rows as any[];
-  const shape = shapeOf(nightsOf(past.map((b) => ({ checkin: String(b.checkin_date), checkout: String(b.checkout_date), price: Number(b.price) }))));
+  // The booking table does not keep the day a stay was booked, and a sync only goes back 30 days: it is read from
+  // Smoobu here. Without it the prices still come out, only without the pace and this home's own distance effect.
+  const bookedOn = rows.length ? await fetchBookingDays(creds, apartment, addDays(from, -30), until).catch((e) => {
+    console.error('Smoobu booking days call failed, pricing without the pace:', e);
+    return new Map<string, string>();
+  }) : new Map<string, string>();
+  const model = learn({ today, stays: rows.map((b) => ({
+    checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
+    price: b.price === null ? null : Number(b.price), bookedOn: bookedOn.get(String(b.reference_id)) ?? null,
+  })) });
 
   let state: PriceLabsState = 'missing';
   let theirs = new Map<string, PriceLabsNight>();
@@ -125,7 +135,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (!rails) throw new ShadowError('no_prices', 409);
   const railsSource: RailsSource = saved ? 'saved' : theirRails ? 'pricelabs' : 'smoobu';
 
-  const priced = priceNights({ today, calendar, shape, rails });
+  const priced = priceNights({ today, calendar, model, rails });
   const nights: ShadowNight[] = calendar.map((n, i) => {
     const pl = theirs.get(n.date);
     const mk = market.get(n.date);
@@ -137,7 +147,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     };
   });
 
-  const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: shape.nights, nights };
+  const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights, nights };
   await store(propertyId, shadow, theirRails);
   return shadow;
 }

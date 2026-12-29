@@ -22,6 +22,7 @@ type Call = { method: string; url: URL; body: any; key: string | null };
 let calls: Call[] = [];
 let priceLabs: 'ok' | 'refused' | 'down' | 'empty' | 'unknown_listing' | 'no_market' = 'ok';
 let smoobuDown = false;
+let reservations: any[] | 'down' = [];
 const DAY = 86_400_000;
 const span = (from: string, to: string) => {
   const out: string[] = [];
@@ -65,6 +66,11 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
     for (const d of span(q.get('start_date')!, q.get('end_date')!)) days[d] = { price: 100, min_length_of_stay: 2, available: 1 };
     return Response.json({ data: { [q.get('apartments[]')!]: days } });
   }
+  if (call.method === 'GET' && call.url.pathname === '/api/reservations') {
+    if (reservations === 'down') return new Response('down', { status: 500 });
+    const page = Number(call.url.searchParams.get('page'));
+    return Response.json({ bookings: reservations.slice((page - 1) * 100, page * 100), page, page_count: Math.ceil(reservations.length / 100) });
+  }
   return Response.json({ success: true });
 }) as typeof fetch;
 
@@ -86,6 +92,7 @@ beforeEach(async () => {
   calls = [];
   priceLabs = 'ok';
   smoobuDown = false;
+  reservations = [];
   for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails']) await db.execute(`DELETE FROM ${t}`);
   const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
   for (const u of ['owner', 'other']) await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: [u, key] });
@@ -232,6 +239,29 @@ test('the history shapes the price: a dear month stays dear', async () => {
   };
   const [july, october] = [avg('07'), avg('10')];
   assert.ok(july > 1.7 * october, `${july} vs ${october}`);
+});
+
+test('the pace comes from the booking days read in Smoobu; without them the prices still come out', async () => {
+  // Every night of last year booked five days ahead; this year two nights in three are already sold, 60 to 120 days ahead.
+  const stays = [
+    ...span(plus(-364), plus(-1)).map((d) => ({ from: d, booked: new Date(Date.parse(d) - 5 * DAY).toISOString().slice(0, 10) })),
+    ...span(plus(60), plus(120)).filter((_, i) => i % 3).map((d) => ({ from: d, booked: plus(-1) })),
+  ].map((x, i) => ({ ...x, id: i + 1, ref: i % 2 ? `REF${i}` : `smoobu-${i + 1}` }));
+  await db.batch(stays.map((x) => ({ sql: 'INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, 100)',
+    args: [x.ref, x.from, new Date(Date.parse(x.from) + DAY).toISOString().slice(0, 10)] })), 'write');
+  reservations = stays.map((x) => ({ id: x.id, 'reference-id': x.ref.startsWith('REF') ? x.ref : '', 'created-at': `${x.booked} 10:00`, apartment: { id: 77 } }));
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const at90 = async () => (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body.nights[90];
+  const fast = await at90();
+  assert.ok(fast.reasons.includes('ahead'));
+  const read = calls.filter((c) => c.url.pathname === '/api/reservations');
+  assert.ok(read.length >= 5 && read.every((c) => c.url.searchParams.get('apartmentId') === '77' && c.url.searchParams.get('pageSize') === '100'));
+
+  reservations = 'down';
+  const plain = await at90();
+  assert.ok(!plain.reasons.includes('ahead'));
+  assert.ok(plain.kozy > 0 && plain.kozy < fast.kozy);
+  assert.equal(smoobuWrites().length, 0);
 });
 
 test('guard rails: checked by name, used at once, and removable', async () => {

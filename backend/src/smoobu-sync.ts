@@ -113,6 +113,28 @@ export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = f
   return allBookings;
 }
 
+/** How a Smoobu reservation is named in our booking table. */
+export const referenceOf = (r: Pick<SmoobuReservation, 'id' | 'reference-id'>) => r['reference-id'] || `smoobu-${r.id}`;
+
+const MAX_PAGES = 30;
+/** The day each reservation of an apartment was made (YYYY-MM-DD), by reference, for arrivals between two dates. Read only. */
+export async function fetchBookingDays(creds: SmoobuCredentials, apartment: number, from: string, to: string): Promise<Map<string, string>> {
+  const days = new Map<string, string>();
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    if (page > MAX_PAGES) throw new Error('Smoobu reservations: too many pages');
+    const query = new URLSearchParams({ arrivalFrom: from, arrivalTo: to, apartmentId: String(apartment), pageSize: '100', page: String(page) });
+    const res = await smoobuFetch(creds, `/api/reservations?${query}`, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`Smoobu API error: ${res.status} ${res.statusText}`);
+    const data: SmoobuApiResponse = await res.json();
+    for (const r of data.bookings || []) {
+      const day = r['created-at']?.slice(0, 10);
+      if (r.apartment?.id === apartment && day && /^\d{4}-\d{2}-\d{2}$/.test(day)) days.set(referenceOf(r), day);
+    }
+    pages = data.page_count || 1;
+  }
+  return days;
+}
+
 /**
  * Helper: check if two dates are within 1 day of each other (handles timezone issues)
  */
@@ -187,7 +209,7 @@ export async function syncSmoobuBookings(propertyId: number, creds: SmoobuCreden
   const cancellations = smoobuReservations.filter(r => r.type === 'cancellation');
   if (!isFullSync && cancellations.length > 0) {
     for (const c of cancellations) {
-      const refId = c['reference-id'] || `smoobu-${c.id}`;
+      const refId = referenceOf(c);
       await db.execute({
         sql: `UPDATE booking SET status = 'cancelled' WHERE property_id = ? AND reference_id = ?`,
         args: [propertyId, refId],
@@ -213,7 +235,7 @@ export async function syncSmoobuBookings(propertyId: number, creds: SmoobuCreden
   }
 
   for (const reservation of smoobuReservations) {
-    const referenceId = reservation['reference-id'] || `smoobu-${reservation.id}`;
+    const referenceId = referenceOf(reservation);
     const source = reservation.channel?.name?.toLowerCase() || 'smoobu';
 
     if (isFullSync) {

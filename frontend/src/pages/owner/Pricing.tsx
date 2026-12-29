@@ -15,6 +15,8 @@ const WINDOW_DAYS = 90;
 const REASONS: Record<Reason, [string, string]> = {
   weekend: ['Weekend', 'Week-end'], holiday: ['Holiday', 'Jour férié'], last_minute: ['Last minute', 'Dernière minute'],
   far_out: ['Far ahead', 'Longtemps avant'], gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'],
+  full_month: ['Full last year', 'Rempli l’an dernier'], quiet_month: ['Quiet last year', 'Calme l’an dernier'],
+  ahead: ['Selling fast', 'Se vend vite'], behind: ['Selling slowly', 'Se vend lentement'],
   floor: ['At lowest', 'Au plus bas'], ceiling: ['At highest', 'Au plus haut'],
 };
 const ERRORS: Record<string, [string, string]> = {
@@ -244,7 +246,7 @@ export default function Pricing() {
                     : railsState === 'failed' ? tr('Not saved. Try again.', 'Non enregistré. Réessayez.')
                     : railsState === 'saved' ? tr('Saved. Kozy prices updated.', 'Enregistré. Prix Kozy mis à jour.')
                     : railsState === 'later' ? tr('Saved. Smoobu is not answering: prices update later.', 'Enregistré. Smoobu ne répond pas : les prix suivront.')
-                    : tr('Used for Kozy’s prices only.', 'Sert aux prix Kozy seulement.')}
+                    : tr('Used for Kozy’s prices only. “Usual” serves while there are too few past bookings.', 'Sert aux prix Kozy seulement. « Habituel » sert tant qu’il y a trop peu de réservations passées.')}
                 </p>
               </div>
             </form>
