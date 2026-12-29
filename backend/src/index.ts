@@ -79,6 +79,8 @@ app.post('/api/properties', async (c) => {
   if (!name) return c.json({ error: 'Name is required' }, 400);
 
   const userId = c.get('userId');
+  const { ownsCleaner } = await import('./cleaning/engine.js');
+  if (cleaner_id && !(await ownsCleaner(userId, Number(cleaner_id)))) return c.json({ error: 'Not your cleaner' }, 403);
   const result = await db.execute({
     sql: `INSERT INTO property (name, address, checkout_time, checkin_time, cleaning_mins, rate, sunday_rate, color, ical_airbnb, ical_booking, user_id, purchase_price, travaux, monthly_charges, monthly_revenue, credit_mensuel, smoobu_apartment_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -320,9 +322,18 @@ app.put('/api/cleaners/:id', async (c) => {
 
 app.delete('/api/cleaners/:id', async (c) => {
   const id = Number(c.req.param('id'));
+  const userId = c.get('userId');
+  // Tasks and payments at another account's home belong to that account: they are never deleted from here.
+  const elsewhere = await db.execute({
+    sql: `SELECT 1 FROM cleaning_task ct JOIN property pr ON pr.id = ct.property_id LEFT JOIN payment p ON p.task_id = ct.id
+          WHERE (ct.assigned_to = ? OR p.cleaner_id = ?) AND NOT ? AND pr.user_id IS NOT ? LIMIT 1`,
+    args: [id, id, userId === 'dev-user' ? 1 : 0, userId],
+  });
+  if (elsewhere.rows.length) return c.json({ error: 'This cleaner has work at a home of another account' }, 409);
   await db.execute({ sql: 'DELETE FROM property_cleaner WHERE cleaner_id = ?', args: [id] });
+  // Payments first: they refer to the tasks.
+  await db.execute({ sql: 'DELETE FROM payment WHERE cleaner_id = ? OR task_id IN (SELECT id FROM cleaning_task WHERE assigned_to = ?)', args: [id, id] });
   await db.execute({ sql: 'DELETE FROM cleaning_task WHERE assigned_to = ?', args: [id] });
-  await db.execute({ sql: 'DELETE FROM payment WHERE cleaner_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM cleaner WHERE id = ?', args: [id] });
   return c.json({ ok: true });
 });
@@ -370,6 +381,7 @@ app.delete('/api/properties/:id', async (c) => {
   const id = Number(c.req.param('id'));
   await db.execute({ sql: 'DELETE FROM property_cleaner WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM shopping_request WHERE property_id = ?', args: [id] });
+  await db.execute({ sql: 'DELETE FROM payment WHERE task_id IN (SELECT id FROM cleaning_task WHERE property_id = ?)', args: [id] });
   await db.execute({ sql: 'DELETE FROM cleaning_task WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM booking WHERE property_id = ?', args: [id] });
   const { dropPricing } = await import('./pricing/shadow.js');
@@ -398,6 +410,8 @@ app.post('/api/tasks', async (c) => {
   const { property_id, booking_id, date, status, assigned_to, rate } = body;
   if (!property_id || !date) return c.json({ error: 'property_id and date required' }, 400);
   if (!(await ownsProperty(c.get('userId'), Number(property_id)))) return c.json({ error: 'Not your property' }, 403);
+  const { ownsCleaner } = await import('./cleaning/engine.js');
+  if (assigned_to && !(await ownsCleaner(c.get('userId'), Number(assigned_to)))) return c.json({ error: 'Not your cleaner' }, 403);
   const result = await db.execute({
     sql: 'INSERT INTO cleaning_task (property_id, booking_id, date, status, assigned_to, rate) VALUES (?, ?, ?, ?, ?, ?)',
     args: [property_id, booking_id || null, date, status || 'pending', assigned_to || null, rate || null],
@@ -440,6 +454,7 @@ app.get('/api/payments', async (c) => {
 
 app.patch('/api/payments/:id', async (c) => {
   const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id)) return c.json({ error: 'Not found' }, 404);
   const userId = c.get('userId');
   const body = await c.req.json();
   const own = await db.execute({
