@@ -1,10 +1,21 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// The dev server proxies to the API, which has no sign-in without CLERK_SECRET_KEY: stay on this machine then.
+// A config hook, so that it also wins over `--host` on the command line.
+const localOnlyWithoutClerk = (): Plugin => ({
+  name: 'kozy-local-only-without-clerk',
+  config() {
+    if (process.env.CLERK_SECRET_KEY) return;
+    return { server: { host: '127.0.0.1' }, preview: { host: '127.0.0.1' } };
+  },
+});
+
 export default defineConfig({
   plugins: [
+    localOnlyWithoutClerk(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -48,7 +59,7 @@ export default defineConfig({
     host: true,
     allowedHosts: ['kozy.angelstreet.io', 'localhost', '65.108.14.251'],
     proxy: {
-      '/kozy/api': { target: 'http://localhost:5002', rewrite: (p) => p.replace(/^\/kozy\/api/, '/api') },
+      '/kozy/api': { target: 'http://127.0.0.1:5002', rewrite: (p) => p.replace(/^\/kozy\/api/, '/api') },
     },
   },
 });
