@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gap, monthsOf, railsErrors, showsPriceLabs, summarise, type PricingNight } from './pricingView';
+import { feeWrong, gap, monthsOf, railsErrors, showsPriceLabs, summarise, type PricingNight } from './pricingView';
 
 const night = (date: string, over: Partial<PricingNight> = {}): PricingNight => ({
   date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [],
@@ -34,4 +34,8 @@ test('guard rails are whole prices in order', () => {
   assert.deepEqual(railsErrors({ base: '', min: '8', max: '12.5' }), ['base', 'min', 'max']);
   assert.deepEqual(railsErrors({ base: '100', min: '120', max: '150' }), ['min']);
   assert.deepEqual(railsErrors({ base: '100', min: '80', max: '90' }), ['max']);
+});
+
+test('the cleaning fee is whole euros, none allowed', () => {
+  assert.deepEqual(['0', '25', ' 1000 ', '', '-5', '12.5', '1001', 'x'].map(feeWrong), [false, false, false, true, true, true, true, true]);
 });

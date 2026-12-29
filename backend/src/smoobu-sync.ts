@@ -29,6 +29,8 @@ export interface SmoobuReservation {
   };
   'reference-id': string; // Airbnb/Booking.com booking ID
   'created-at'?: string; // "2026-02-01 14:30", Paris local
+  'modified-at'?: string; // same format; the docs also spell it modifiedAt
+  modifiedAt?: string;
   'is-blocked-booking'?: boolean;
   apartment: {
     id: number;
@@ -116,23 +118,46 @@ export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = f
 /** How a Smoobu reservation is named in our booking table. */
 export const referenceOf = (r: Pick<SmoobuReservation, 'id' | 'reference-id'>) => r['reference-id'] || `smoobu-${r.id}`;
 
+/** A reservation that was called off: it held its nights from the day it was made until about its last change. */
+export interface CancelledStay { reference: string; checkin: string; checkout: string; bookedOn: string | null; cancelledOn: string | null }
+export interface BookingHistory { days: Map<string, string>; cancelled: CancelledStay[] }
+
 const MAX_PAGES = 30;
-/** The day each reservation of an apartment was made (YYYY-MM-DD), by reference, for arrivals between two dates. Read only. */
-export async function fetchBookingDays(creds: SmoobuCredentials, apartment: number, from: string, to: string): Promise<Map<string, string>> {
+/** For all the pages together: the caller has to answer within a minute, with or without these dates. */
+export const BOOKING_HISTORY_MS = 15_000;
+const dayOf = (stamp: string | undefined) => (stamp && /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null);
+/**
+ * The day each reservation of an apartment was made (YYYY-MM-DD), by reference, and the cancelled ones, for arrivals
+ * between two dates. Cancelled ones are asked for explicitly: whether Smoobu sends them by default is not documented.
+ * Read only.
+ */
+export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: number, from: string, to: string,
+  withinMs = BOOKING_HISTORY_MS): Promise<BookingHistory> {
+  const signal = AbortSignal.timeout(withinMs);
   const days = new Map<string, string>();
+  const cancelled: CancelledStay[] = [];
+  const live = new Set<string>();
   for (let page = 1, pages = 1; page <= pages; page++) {
     if (page > MAX_PAGES) throw new Error('Smoobu reservations: too many pages');
-    const query = new URLSearchParams({ arrivalFrom: from, arrivalTo: to, apartmentId: String(apartment), pageSize: '100', page: String(page) });
-    const res = await smoobuFetch(creds, `/api/reservations?${query}`, { signal: AbortSignal.timeout(20_000) });
+    const query = new URLSearchParams({ arrivalFrom: from, arrivalTo: to, apartmentId: String(apartment), showCancellation: 'true',
+      pageSize: '100', page: String(page) });
+    const res = await smoobuFetch(creds, `/api/reservations?${query}`, { signal });
     if (!res.ok) throw new Error(`Smoobu API error: ${res.status} ${res.statusText}`);
     const data: SmoobuApiResponse = await res.json();
     for (const r of data.bookings || []) {
-      const day = r['created-at']?.slice(0, 10);
-      if (r.apartment?.id === apartment && day && /^\d{4}-\d{2}-\d{2}$/.test(day)) days.set(referenceOf(r), day);
+      if (r.apartment?.id !== apartment) continue;
+      const reference = referenceOf(r), bookedOn = dayOf(r['created-at']);
+      if (r.type === 'cancellation') {
+        cancelled.push({ reference, checkin: r.arrival, checkout: r.departure, bookedOn, cancelledOn: dayOf(r['modified-at'] ?? r.modifiedAt) });
+      } else {
+        live.add(reference);
+        if (bookedOn) days.set(reference, bookedOn);
+      }
     }
     pages = data.page_count || 1;
   }
-  return days;
+  // The same reference cancelled and live: the stay was made again, it stands.
+  return { days, cancelled: cancelled.filter((c) => !live.has(c.reference)) };
 }
 
 /**

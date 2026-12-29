@@ -2,7 +2,7 @@ import db from '../db.js';
 import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
-import { fetchBookingDays } from '../smoobu-sync.js';
+import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
 import { HISTORY_DAYS, learn, priceNights, railsFromPrices, type Rails, type Reason } from './engine.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
@@ -36,6 +36,9 @@ export interface ShadowNight {
 }
 export interface Shadow {
   snapshot_date: string; rails: Rails; rails_source: RailsSource; pricelabs: PriceLabsState; history_nights: number;
+  /** False when Smoobu did not give the booking days: priced without the pace, and tried again by the daily run. */
+  booking_days: boolean;
+  cleaning_fee: number;
   nights: ShadowNight[];
 }
 
@@ -46,15 +49,52 @@ export async function loadPriceLabsKey(userId: string): Promise<string | null> {
   return row?.pricelabs_api_key_encrypted ? decryptApiKey(row.pricelabs_api_key_encrypted) : null;
 }
 
-export async function savedRails(propertyId: number): Promise<Rails | null> {
-  const row = (await db.execute({ sql: 'SELECT base_price, min_price, max_price FROM pricing_settings WHERE property_id = ?', args: [propertyId] })).rows[0] as any;
-  return row ? { base: Number(row.base_price), min: Number(row.min_price), max: Number(row.max_price) } : null;
+/** What the owner saved: a price range (null when none, stored as 0) and the cleaning fee included in each stay's total. */
+export async function savedSettings(propertyId: number): Promise<{ rails: Rails | null; cleaningFee: number }> {
+  const row = (await db.execute({ sql: 'SELECT base_price, min_price, max_price, cleaning_fee FROM pricing_settings WHERE property_id = ?', args: [propertyId] })).rows[0] as any;
+  return {
+    rails: row && Number(row.base_price) > 0 ? { base: Number(row.base_price), min: Number(row.min_price), max: Number(row.max_price) } : null,
+    cleaningFee: Number(row?.cleaning_fee ?? 0),
+  };
 }
 
 const whole = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
 
-/** Reads Smoobu, the booking history and PriceLabs, computes Kozy's prices and stores the day's snapshot. */
-export async function buildShadow(userId: string, property: { id: number; smoobu_apartment_id: number }, today: string): Promise<Shadow> {
+interface PriceLabsRead { state: PriceLabsState; theirs: Map<string, PriceLabsNight>; market: Map<string, MarketNight>; rails: Rails | null }
+
+/** PriceLabs' prices, the market and its range. Never throws: trouble is told by the state. */
+async function readPriceLabs(userId: string, apartment: number, today: string, until: string): Promise<PriceLabsRead> {
+  const read: PriceLabsRead = { state: 'missing', theirs: new Map(), market: new Map(), rails: null };
+  try {
+    const key = await loadPriceLabsKey(userId);
+    if (!key) return read;
+    const listing = findListing(await listings(key), apartment);
+    if (!listing) return { ...read, state: 'not_listed' };
+    // The market is a bonus: without it the comparison with PriceLabs still stands.
+    let marketRead = true;
+    const [theirs, market] = await Promise.all([
+      listingPrices(key, apartment, today, addDays(until, -1)),
+      marketPrices(key, apartment, listing.no_of_bedrooms).catch((e) => {
+        console.error('PriceLabs market call failed:', e);
+        marketRead = false;
+        return new Map<string, MarketNight>();
+      }),
+    ]);
+    const [base, min, max] = [whole(listing.base), whole(listing.min), whole(listing.max)];
+    const rails = base && min && max && min <= base && base <= max ? { base, min, max } : null;
+    return { state: !theirs.size ? 'not_listed' : marketRead ? 'connected' : 'partial', theirs, market, rails };
+  } catch (e) {
+    console.error('PriceLabs call failed:', e);
+    return { ...read, state: e instanceof PriceLabsError && (e.status === 401 || e.status === 403) ? 'refused' : 'error' };
+  }
+}
+
+/**
+ * Reads Smoobu, the booking history and PriceLabs, computes Kozy's prices and stores the day's snapshot.
+ * Time: the rates (20 s at most), then the booking days (15 s) and PriceLabs (24 s) side by side, under a minute in all.
+ */
+export async function buildShadow(userId: string, property: { id: number; smoobu_apartment_id: number }, today: string,
+  historyMs = BOOKING_HISTORY_MS): Promise<Shadow> {
   const propertyId = Number(property.id);
   const apartment = Number(property.smoobu_apartment_id);
   const creds = await loadCredentials(userId);
@@ -75,49 +115,31 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   const from = addDays(today, -HISTORY_DAYS);
   const rows = (await db.execute({
     sql: `SELECT reference_id, checkin_date, checkout_date, price FROM booking
-          WHERE property_id = ? AND (status IS NULL OR status != 'cancelled') AND checkout_date > ? AND checkin_date < ?`,
+          WHERE property_id = ? AND (status IS NULL OR status != 'cancelled') AND checkout_date > ? AND checkin_date < ?
+          ORDER BY checkin_date, checkout_date, id`,
     args: [propertyId, from, until],
   })).rows as any[];
   // The booking table does not keep the day a stay was booked, and a sync only goes back 30 days: it is read from
   // Smoobu here. Without it the prices still come out, only without the pace and this home's own distance effect.
-  const bookedOn = rows.length ? await fetchBookingDays(creds, apartment, addDays(from, -30), until).catch((e) => {
-    console.error('Smoobu booking days call failed, pricing without the pace:', e);
-    return new Map<string, string>();
-  }) : new Map<string, string>();
-  const model = learn({ today, stays: rows.map((b) => ({
-    checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
-    price: b.price === null ? null : Number(b.price), bookedOn: bookedOn.get(String(b.reference_id)) ?? null,
-  })) });
+  const [history, priceLabs, { rails: saved, cleaningFee }] = await Promise.all([
+    rows.length ? fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
+      console.error('Smoobu booking days call failed, pricing without the pace:', e);
+      return null;
+    }) : { days: new Map<string, string>(), cancelled: [] },
+    readPriceLabs(userId, apartment, today, until),
+    savedSettings(propertyId),
+  ]);
+  // Our table can miss a cancellation: what Smoobu calls cancelled is no stay, whatever the table says.
+  const calledOff = new Set(history?.cancelled.map((c) => c.reference));
+  const model = learn({
+    today, cleaningFee, cancelled: history?.cancelled,
+    stays: rows.filter((b) => !calledOff.has(String(b.reference_id))).map((b) => ({
+      checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
+      price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
+    })),
+  });
 
-  let state: PriceLabsState = 'missing';
-  let theirs = new Map<string, PriceLabsNight>();
-  let market = new Map<string, MarketNight>();
-  let theirRails: Rails | null = null;
-  try {
-    const key = await loadPriceLabsKey(userId);
-    if (key) {
-      const listing = findListing(await listings(key), apartment);
-      if (listing) {
-        // The market is a bonus: without it the comparison with PriceLabs still stands.
-        let marketRead = true;
-        [theirs, market] = await Promise.all([
-          listingPrices(key, apartment, today, addDays(until, -1)),
-          marketPrices(key, apartment, listing.no_of_bedrooms).catch((e) => {
-            console.error('PriceLabs market call failed:', e);
-            marketRead = false;
-            return new Map<string, MarketNight>();
-          }),
-        ]);
-        const [base, min, max] = [whole(listing.base), whole(listing.min), whole(listing.max)];
-        if (base && min && max && min <= base && base <= max) theirRails = { base, min, max };
-        state = !theirs.size ? 'not_listed' : marketRead ? 'connected' : 'partial';
-      } else state = 'not_listed';
-    }
-  } catch (e) {
-    console.error('PriceLabs call failed:', e);
-    state = e instanceof PriceLabsError && (e.status === 401 || e.status === 403) ? 'refused' : 'error';
-  }
-
+  let { state, theirs, market, rails: theirRails } = priceLabs;
   // What was read from PriceLabs earlier the same day is never lost to a later failure: it is carried over.
   if (state === 'error' || state === 'partial') {
     const earlier = await earlierToday(propertyId, today);
@@ -129,7 +151,6 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     if (!market.size) market = earlier.market;
   }
 
-  const saved = await savedRails(propertyId);
   const fromSmoobu = railsFromPrices(calendar.map((n) => n.price ?? 0));
   const rails = saved ?? theirRails ?? fromSmoobu;
   if (!rails) throw new ShadowError('no_prices', 409);
@@ -147,7 +168,8 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     };
   });
 
-  const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights, nights };
+  const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights,
+    booking_days: history !== null, cleaning_fee: cleaningFee, nights };
   await store(propertyId, shadow, theirRails);
   return shadow;
 }
@@ -175,9 +197,9 @@ async function store(propertyId: number, s: Shadow, theirRails: Rails | null) {
     });
   }
   statements.push({
-    sql: `INSERT OR REPLACE INTO pricing_run (property_id, snapshot_date, rails_source, base_price, min_price, max_price, pricelabs, history_nights)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [propertyId, s.snapshot_date, s.rails_source, s.rails.base, s.rails.min, s.rails.max, s.pricelabs, s.history_nights],
+    sql: `INSERT OR REPLACE INTO pricing_run (property_id, snapshot_date, rails_source, base_price, min_price, max_price, pricelabs, history_nights, booking_days)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [propertyId, s.snapshot_date, s.rails_source, s.rails.base, s.rails.min, s.rails.max, s.pricelabs, s.history_nights, s.booking_days ? 1 : 0],
   });
   await db.batch(statements, 'write');
 }
@@ -219,6 +241,7 @@ export async function loadShadow(propertyId: number, day: string): Promise<Shado
     snapshot_date: day,
     rails: { base: Number(run.base_price), min: Number(run.min_price), max: Number(run.max_price) },
     rails_source: run.rails_source, pricelabs: run.pricelabs, history_nights: Number(run.history_nights),
+    booking_days: Number(run.booking_days) > 0, cleaning_fee: (await savedSettings(propertyId)).cleaningFee,
     nights: rows.map((r) => ({
       date: String(r.stay_date), available: Number(r.available) > 0,
       now: numberOrNull(r.smoobu_price), now_min_stay: numberOrNull(r.smoobu_min_stay),

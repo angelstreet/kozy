@@ -12,7 +12,12 @@ export interface Rails { base: number; min: number; max: number }
 export interface Pricing {
   snapshot_date: string; rails: Rails; rails_source: 'saved' | 'pricelabs' | 'smoobu';
   /** partial = no market today; stale = read earlier today; refused = PriceLabs refuses the key. */
-  pricelabs: 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error'; history_nights: number; nights: PricingNight[];
+  pricelabs: 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error'; history_nights: number;
+  /** False when Smoobu did not give the booking dates: these prices leave the pace out. */
+  booking_days: boolean;
+  /** Whole euros included in the total of each stay. */
+  cleaning_fee: number;
+  nights: PricingNight[];
 }
 
 /** PriceLabs figures are there to show (today's, or the ones read earlier today). */
@@ -55,3 +60,6 @@ export function railsErrors(r: { base: string; min: string; max: string }): Arra
   if (Number(r.max) < Number(r.base)) return ['max'];
   return [];
 }
+
+/** Whole euros from 0 to 1000. */
+export const feeWrong = (v: string) => !/^\d+$/.test(v.trim()) || Number(v) > 1000;

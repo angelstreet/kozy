@@ -110,11 +110,11 @@ PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
       nights next to the current Smoobu rate (`GET /api/rates`), the PriceLabs price (pushed and before the
       owner's limits) and the market median. Nothing pushed: no write to Smoobu or PriceLabs
       (`backend/src/pricing/`, `GET /api/properties/:id/pricing`). Price only, no min stay yet.
-- [x] Inputs, first set (`pricing/engine.ts`): month and weekend shape from the home's own booked nights,
-      lead time, French public holidays, gap nights, busy fortnight, lowest / usual / highest per property
-      (the owner's, else PriceLabs', else from the prices in Smoobu). The level comes from those three
-      values, not from past booking amounts (they include cleaning and channel differences).
-- [ ] Inputs still missing: booking pace vs same date last year, school holidays (zones A/C), events
+- [x] Inputs (`pricing/engine.ts`): what the home's own nights sold for in each month (cleaning fee taken out,
+      set per home on the Prices page), weekend lift, how full the month was last year, booking pace vs the same
+      day last year, lead time, French public holidays, gap nights, busy fortnight, lowest / usual / highest per
+      property (the owner's, else PriceLabs', else from the prices in Smoobu).
+- [ ] Inputs still missing: school holidays (zones A/C), events
       (Disneyland, Marseille / Aix), min stay.
 - [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
       openclaw (`scripts/openclaw/kozy-pricing-run.sh` → `POST /api/pricing/run`), so the PriceLabs and

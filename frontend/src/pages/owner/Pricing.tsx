@@ -6,7 +6,7 @@ import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import FormField from '@/components/FormField';
-import { gap, monthsOf, railsErrors, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
+import { feeWrong, gap, monthsOf, railsErrors, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
 
 // Kozy's own prices next to the price shown today, PriceLabs' and the market. Test mode: this page sends nothing.
 
@@ -46,6 +46,7 @@ export default function Pricing() {
   const [loading, setLoading] = useState(false);
   const [month, setMonth] = useState('');
   const [rails, setRails] = useState({ base: '', min: '', max: '' });
+  const [fee, setFee] = useState('');
   const [railsState, setRailsState] = useState<'idle' | 'saving' | 'saved' | 'later' | 'failed'>('idle');
   const [key, setKey] = useState('');
   const [keyState, setKeyState] = useState<'idle' | 'saving' | string>('idle');
@@ -66,6 +67,7 @@ export default function Pricing() {
       if (!res.ok || !body?.nights) { setData(null); setError(res.ok ? 'failed' : body?.error || 'failed'); return; }
       setData(body);
       setRails({ base: String(body.rails.base), min: String(body.rails.min), max: String(body.rails.max) });
+      setFee(String(body.cleaning_fee ?? 0));
       // Open on the first month that still has a night to sell.
       const firstFree = body.nights.find((n: PricingData['nights'][number]) => n.available)?.date.slice(0, 7);
       setMonth((m) => (monthsOf(body.nights).includes(m) ? m : firstFree || monthsOf(body.nights)[0] || ''));
@@ -84,19 +86,26 @@ export default function Pricing() {
     if (propertyId === null) return;
     setData(null);
     setRails({ base: '', min: '', max: '' });
+    setFee('');
     setRailsState('idle');
     load(propertyId);
   }, [propertyId, load]);
 
   const wrongRails = railsErrors(rails);
   const railsChanged = Boolean(data) && (Number(rails.base) !== data!.rails.base || Number(rails.min) !== data!.rails.min || Number(rails.max) !== data!.rails.max);
+  const wrongFee = Boolean(data) && feeWrong(fee);
+  const feeChanged = Boolean(data) && Number(fee) !== data!.cleaning_fee;
 
   const saveRails = async () => {
-    if (propertyId === null || wrongRails.length) return;
+    if (propertyId === null || wrongRails.length || wrongFee) return;
     setRailsState('saving');
     const res = await apiFetch(`/properties/${propertyId}/pricing/settings`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ base: Number(rails.base), min: Number(rails.min), max: Number(rails.max) }),
+      // Only what changed: a new fee must not turn a range taken from PriceLabs into the owner's own.
+      body: JSON.stringify({
+        ...(railsChanged ? { base: Number(rails.base), min: Number(rails.min), max: Number(rails.max) } : {}),
+        ...(feeChanged ? { cleaning_fee: Number(fee) } : {}),
+      }),
     }).catch(() => null);
     if (shown.current !== propertyId) return;
     if (!res?.ok) { setRailsState('failed'); return; }
@@ -236,8 +245,12 @@ export default function Pricing() {
                     onValue={(v) => { setRails((r) => ({ ...r, [k]: v })); setRailsState('idle'); }} />
                 ))}
               </div>
+              <FormField label={tr('Cleaning fee per stay (€)', 'Frais de ménage par séjour (€)')} inputMode="numeric" value={fee} aria-invalid={wrongFee || undefined}
+                onValue={(v) => { setFee(v); setRailsState('idle'); }}
+                hint={wrongFee ? tr('Whole euros, 0 to 1000.', 'Euros entiers, de 0 à 1000.')
+                  : tr('Taken out of past bookings to find the price per night.', 'Retirés des réservations passées pour trouver le prix par nuit.')} />
               <div className="flex items-center gap-3 flex-wrap">
-                <button type="submit" className="btn-primary" disabled={!railsChanged || wrongRails.length > 0 || railsState === 'saving'}>
+                <button type="submit" className="btn-primary" disabled={!(railsChanged || feeChanged) || wrongRails.length > 0 || wrongFee || railsState === 'saving'}>
                   {railsState === 'saving' && <Loader2 size={18} className="animate-spin" aria-hidden />}
                   {tr('Recalculate', 'Recalculer')}
                 </button>
@@ -315,6 +328,13 @@ export default function Pricing() {
             <p className="text-[13px] text-muted">
               {tr(`Worked out from ${data.history_nights} booked nights of this home.`, `Calculé à partir de ${data.history_nights} nuits réservées de ce logement.`)}
             </p>
+            {!data.booking_days && (
+              <p className="text-[13px] text-muted flex items-center gap-2" role="status">
+                <Clock size={14} className="flex-none" aria-hidden />
+                {tr('Smoobu did not give the booking dates: these prices leave out how fast nights are selling. Kozy will try again.',
+                  'Smoobu n’a pas donné les dates de réservation : ces prix ne tiennent pas compte du rythme des ventes. Kozy réessaiera.')}
+              </p>
+            )}
           </section>
 
           {priceLabsNote && hasPriceLabs && (

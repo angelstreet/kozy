@@ -17,12 +17,15 @@ const { default: db } = await import('../db.js');
 const { encryptApiKey, decryptApiKey } = await import('../encryption.js');
 const { serializeSmoobuCredentials } = await import('../smoobu-client.js');
 const { parisClock } = await import('../cleaning/engine.js');
+const { buildShadow } = await import('../pricing/shadow.js');
+const { BOOKING_HISTORY_MS, fetchBookingHistory } = await import('../smoobu-sync.js');
 
 type Call = { method: string; url: URL; body: any; key: string | null };
 let calls: Call[] = [];
 let priceLabs: 'ok' | 'refused' | 'down' | 'empty' | 'unknown_listing' | 'no_market' = 'ok';
 let smoobuDown = false;
-let reservations: any[] | 'down' = [];
+let closed = new Set<string>();
+let reservations: any[] | 'down' | 'hangs' = [];
 const DAY = 86_400_000;
 const span = (from: string, to: string) => {
   const out: string[] = [];
@@ -63,11 +66,13 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
   if (call.method === 'GET' && call.url.pathname === '/api/rates') {
     const q = call.url.searchParams;
     const days: any = {};
-    for (const d of span(q.get('start_date')!, q.get('end_date')!)) days[d] = { price: 100, min_length_of_stay: 2, available: 1 };
+    for (const d of span(q.get('start_date')!, q.get('end_date')!)) days[d] = { price: 100, min_length_of_stay: 2, available: closed.has(d) ? 0 : 1 };
     return Response.json({ data: { [q.get('apartments[]')!]: days } });
   }
   if (call.method === 'GET' && call.url.pathname === '/api/reservations') {
     if (reservations === 'down') return new Response('down', { status: 500 });
+    // Never answers: only the caller's own deadline ends it.
+    if (reservations === 'hangs') return new Promise((_, reject) => { init.signal.addEventListener('abort', () => reject(init.signal.reason)); });
     const page = Number(call.url.searchParams.get('page'));
     return Response.json({ bookings: reservations.slice((page - 1) * 100, page * 100), page, page_count: Math.ceil(reservations.length / 100) });
   }
@@ -92,6 +97,7 @@ beforeEach(async () => {
   calls = [];
   priceLabs = 'ok';
   smoobuDown = false;
+  closed = new Set();
   reservations = [];
   for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails']) await db.execute(`DELETE FROM ${t}`);
   const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
@@ -250,6 +256,7 @@ test('the pace comes from the booking days read in Smoobu; without them the pric
   await db.batch(stays.map((x) => ({ sql: 'INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, 100)',
     args: [x.ref, x.from, new Date(Date.parse(x.from) + DAY).toISOString().slice(0, 10)] })), 'write');
   reservations = stays.map((x) => ({ id: x.id, 'reference-id': x.ref.startsWith('REF') ? x.ref : '', 'created-at': `${x.booked} 10:00`, apartment: { id: 77 } }));
+  closed = new Set(stays.map((x) => x.from));
   await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
   const at90 = async () => (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body.nights[90];
   const fast = await at90();
@@ -257,10 +264,103 @@ test('the pace comes from the booking days read in Smoobu; without them the pric
   const read = calls.filter((c) => c.url.pathname === '/api/reservations');
   assert.ok(read.length >= 5 && read.every((c) => c.url.searchParams.get('apartmentId') === '77' && c.url.searchParams.get('pageSize') === '100'));
 
+  // The same lines while Smoobu shows the nights free: they are old lines, not sales.
+  closed = new Set();
+  assert.ok(!(await at90()).reasons.includes('ahead'));
+  closed = new Set(stays.map((x) => x.from));
+
   reservations = 'down';
   const plain = await at90();
   assert.ok(!plain.reasons.includes('ahead'));
   assert.ok(plain.kozy > 0 && plain.kozy < fast.kozy);
+  assert.equal(smoobuWrites().length, 0);
+});
+
+const stay = (from: string, price: number, ref: string) => ({ sql: 'INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, ?)',
+  args: [ref, from, new Date(Date.parse(from) + DAY).toISOString().slice(0, 10), price] });
+
+test('Smoobu hanging on the booking days: the prices come out within the deadline, are marked, and are done again', async () => {
+  await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' });
+  await db.batch(span(plus(-60), plus(-1)).map((d, i) => stay(d, 100, `REF${i}`)), 'write');
+  assert.ok(BOOKING_HISTORY_MS <= 15_000);
+  reservations = 'hangs';
+  const keepAlive = setTimeout(() => {}, 5000); // AbortSignal.timeout alone does not keep the process up
+  const start = Date.now();
+  const shadow = await buildShadow('owner', { id: 1, smoobu_apartment_id: 77 }, today, 100);
+  clearTimeout(keepAlive);
+  assert.ok(Date.now() - start < 3000);
+  assert.deepEqual([shadow.booking_days, shadow.pricelabs, shadow.nights.length], [false, 'connected', 365]);
+  // PriceLabs was read meanwhile, not after.
+  assert.equal(calls.filter((c) => c.url.pathname === '/api/reservations').length, 1);
+  assert.ok(calls.some((c) => c.url.hostname === 'api.pricelabs.co'));
+
+  // Kept for the day and said on the page, but the daily run comes back for it.
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.booking_days, false);
+  const run = (query = '') => req('nobody', 'POST', `/api/pricing/run${query}`, undefined, { Authorization: 'Bearer cron-secret' });
+  assert.ok((await run()).body.pending.includes(1));
+  reservations = [];
+  assert.equal((await run('?property=1')).body.stored, true);
+  assert.ok(!(await run()).body.pending.includes(1));
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.booking_days, true);
+});
+
+test('one deadline for all the pages together, not one per page', async () => {
+  reservations = Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, arrival: today, departure: plus(1), 'created-at': `${today} 10:00`, apartment: { id: 77 } }));
+  const quick = globalThis.fetch;
+  globalThis.fetch = (async (url: any, init: any) => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    init.signal?.throwIfAborted();
+    return quick(url, init);
+  }) as typeof fetch;
+  try {
+    await assert.rejects(fetchBookingHistory({ keyId: 'x' }, 77, today, plus(1), 200), { name: 'TimeoutError' });
+    assert.ok(calls.length < 10);
+    assert.equal((await fetchBookingHistory({ keyId: 'x' }, 77, today, plus(1), 5000)).days.size, 1000);
+  } finally { globalThis.fetch = quick; }
+});
+
+test('a stay Smoobu calls cancelled is left out, even when our table still has it', async () => {
+  const nights = span(plus(-200), plus(-1));
+  await db.batch(nights.map((d, i) => stay(d, i % 2 ? 100 : 900, `REF${i}`)), 'write');
+  reservations = nights.flatMap((d, i) => {
+    const line = { id: i + 1, 'reference-id': `REF${i}`, arrival: d, departure: d, 'created-at': `${plus(-260)} 10:00`, 'modified-at': `${plus(-250)} 10:00`, apartment: { id: 77 } };
+    // REF1 was called off and made again under the same reference: it stands.
+    return i === 1 ? [{ ...line, type: 'reservation' }, { ...line, id: 9000, type: 'cancellation' }] : [{ ...line, type: i % 2 ? 'reservation' : 'cancellation' }];
+  });
+  const { body } = await req('owner', 'GET', '/api/properties/1/pricing');
+  assert.equal(body.history_nights, 100);
+  assert.ok(calls.filter((c) => c.url.pathname === '/api/reservations').every((c) => c.url.searchParams.get('showCancellation') === 'true'));
+});
+
+test('the cleaning fee: saved with or without a range, taken out of past stays, and kept when the range is reset', async () => {
+  const put = (body: unknown) => req('owner', 'PUT', '/api/properties/1/pricing/settings', body);
+  const get = async () => (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  // One-night stays at 100 plus 50 of cleaning.
+  await db.batch(span(plus(-364), plus(-1)).map((d, i) => stay(d, 150, `REF${i}`)), 'write');
+  const before = await get();
+  assert.equal(before.cleaning_fee, 0);
+  for (const fee of [-1, 12.5, 1001, '25', null]) assert.deepEqual(await put({ cleaning_fee: fee }), { status: 400, body: { error: 'invalid', fields: ['cleaning_fee'] } });
+  assert.deepEqual((await put({ base: 100, cleaning_fee: 25 })).body.fields, ['min', 'max']);
+  assert.equal(await count('pricing_settings'), 0);
+
+  assert.deepEqual((await put({ cleaning_fee: 50 })).body, { ok: true, recalculated: true });
+  let body = await get();
+  assert.deepEqual([body.cleaning_fee, body.rails_source, body.rails], [50, 'smoobu', before.rails]);
+  const at = (b: any) => b.nights[60].kozy_raw;
+  assert.ok(Math.abs(at(body) / at(before) - 100 / 150) < 0.02, `${at(body)} against ${at(before)}`);
+
+  // The range alone keeps the fee; the fee alone keeps the range; both at once work.
+  await put({ base: 100, min: 50, max: 400 });
+  body = await get();
+  assert.deepEqual([body.cleaning_fee, body.rails_source], [50, 'saved']);
+  await put({ cleaning_fee: 0 });
+  assert.deepEqual([(await get()).cleaning_fee, (await get()).rails], [0, { base: 100, min: 50, max: 400 }]);
+  await put({ base: 110, min: 60, max: 300, cleaning_fee: 65 });
+  assert.deepEqual([(await get()).cleaning_fee, (await get()).rails.base], [65, 110]);
+
+  await req('owner', 'DELETE', '/api/properties/1/pricing/settings');
+  body = await get();
+  assert.deepEqual([body.cleaning_fee, body.rails_source], [65, 'smoobu']);
   assert.equal(smoobuWrites().length, 0);
 });
 
