@@ -110,7 +110,7 @@ test('a channel reference is looked up in Smoobu by exact match', async () => {
   const list = [{ id: 900, 'reference-id': 'HMOTHER' }, { id: 901, 'reference-id': 'HMTEST1' }];
   respond = (call) => (call.method === 'GET' ? Response.json({ bookings: list }) : Response.json({ status: 200 }));
   assert.equal((await as('owner', 11, { adults: 3 })).status, 200);
-  assert.equal(calls[0].url.search, '?arrivalFrom=2027-02-01&arrivalTo=2027-02-01&pageSize=100&apartmentId=77');
+  assert.equal(calls[0].url.search, '?from=2027-02-01&arrivalFrom=2027-02-01&arrivalTo=2027-02-01&pageSize=100&apartmentId=77');
   assert.equal(calls[1].url.pathname, '/api/reservations/901');
   assert.equal((await row(11)).adults, 3);
 
