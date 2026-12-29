@@ -6,7 +6,7 @@ import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
-import { guestStays, nightsBetween, totalRevenue, ymd } from '@/lib/stays';
+import { guestStays, nightsBetween as nights, totalRevenue, ymd } from '@/lib/stays';
 
 interface Booking {
   id: number;
@@ -96,7 +96,7 @@ export default function Dashboard() {
     for (const b of guests) {
       const s = b.checkin_date > today ? b.checkin_date : today;
       const e = b.checkout_date < in30 ? b.checkout_date : in30;
-      if (e > s) booked += nightsBetween(s, e);
+      if (e > s) booked += nights(s, e);
     }
     const [y, m] = today.split('-').map(Number);
     const revenue = totalRevenue(guests, ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 1)));
@@ -182,7 +182,7 @@ export default function Dashboard() {
           <h2 className="section-title">{fr ? 'Arrivées et départs' : 'Arrivals and departures'}</h2>
           {view.arrivals.map(b => (
             <EventRow key={`in-${b.id}`} icon={LogIn} title={`${shortName(b.guest_name)} · ${guestsLabel(b)}`}
-              detail={`${b.property_name} · ${fr ? 'arrive' : 'arrives'} ${timeLabel(b.checkin_time, '16:00')} · ${plural(nightsBetween(b.checkin_date, b.checkout_date), 'night', 'nuit')}`} />
+              detail={`${b.property_name} · ${fr ? 'arrive' : 'arrives'} ${timeLabel(b.checkin_time, '16:00')} · ${plural(nights(b.checkin_date, b.checkout_date), 'night', 'nuit')}`} />
           ))}
           {view.departures.map(b => (
             <EventRow key={`out-${b.id}`} icon={LogOut} warn title={`${shortName(b.guest_name)} · ${fr ? 'part à' : 'leaves'} ${timeLabel(b.checkout_time, '12:00')}`}
