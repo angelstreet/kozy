@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { gap, monthsOf, railsErrors, summarise, type PricingNight } from './pricingView';
+
+const night = (date: string, over: Partial<PricingNight> = {}): PricingNight => ({
+  date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [],
+  pricelabs: null, pricelabs_raw: null, pricelabs_min_stay: null, demand: null,
+  market_p25: null, market_p50: null, market_p75: null, market_p90: null, ...over,
+});
+
+test('the summary counts free nights only, inside the window', () => {
+  const nights = [
+    night('2027-01-30', { kozy: 100, pricelabs: 90, market_p50: 80 }),
+    night('2027-01-31', { available: false, kozy: 900, now: 900 }),
+    night('2027-02-01', { kozy: 121, reasons: ['ceiling'] }),
+    night('2027-02-02', { kozy: 500 }),
+  ];
+  assert.deepEqual(summarise(nights, 3), { nights: 2, now: 100, kozy: 111, pricelabs: 90, market: 80, ceiling: 1 });
+  assert.deepEqual(summarise([], 90), { nights: 0, now: null, kozy: null, pricelabs: null, market: null, ceiling: 0 });
+  assert.deepEqual(monthsOf(nights), ['2027-01', '2027-02']);
+});
+
+test('the gap is signed, and empty when there is nothing to say', () => {
+  assert.deepEqual([gap(112, 100), gap(92, 100), gap(100, 100), gap(null, 100), gap(100, null)], ['+12', '−8', '', '', '']);
+});
+
+test('guard rails are whole prices in order', () => {
+  assert.deepEqual(railsErrors({ base: '100', min: '80', max: '150' }), []);
+  assert.deepEqual(railsErrors({ base: '', min: '8', max: '12.5' }), ['base', 'min', 'max']);
+  assert.deepEqual(railsErrors({ base: '100', min: '120', max: '150' }), ['min']);
+  assert.deepEqual(railsErrors({ base: '100', min: '80', max: '90' }), ['max']);
+});

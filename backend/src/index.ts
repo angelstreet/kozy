@@ -14,6 +14,7 @@ import messagingRoutes from './routes/messaging.js';
 import cleaningRoutes from './routes/cleaning.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
+import pricingRoutes from './routes/pricing.js';
 
 type Variables = {
   userId: string;
@@ -33,7 +34,7 @@ app.use('/api/*', async (c, next) => {
   if (path.startsWith('/api/external/') || path.startsWith('/api/invite/') ||
       path.startsWith('/api/dev/') ||
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
-      path === '/api/messaging/run' || path === '/api/messaging/webhook' ||
+      path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' ||
       path.startsWith('/api/cleaning/cron/') || path.startsWith('/api/s/')) {
     return next();
   }
@@ -57,6 +58,7 @@ app.route('', messagingRoutes);
 app.route('', cleaningRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
+app.route('', pricingRoutes);
 
 // Local auth login (bypasses Clerk)
 app.post('/api/auth/login', async (c) => {

@@ -16,7 +16,7 @@ const BLOCKED = { id: 11, name: 'Blocked channel' };
 const MAX_NIGHTS = 366;
 const TIMEOUT_MS = 20_000;
 
-async function ownedProperty(userId: string, id: string): Promise<any | null> {
+export async function ownedProperty(userId: string, id: string): Promise<any | null> {
   if (!/^\d+$/.test(id)) return null;
   return (await db.execute({
     sql: `SELECT id, name, smoobu_apartment_id, checkin_time, checkout_time FROM property WHERE id = ? AND (? OR user_id = ?)`,
@@ -42,9 +42,9 @@ function badDates(from: unknown, to: unknown): string[] {
 const call = (creds: SmoobuCredentials, path: string, method = 'GET', body?: unknown) =>
   smoobuFetch(creds, path, { method, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
-interface Night { date: string; price: number | null; min_stay: number | null; available: boolean }
+export interface Night { date: string; price: number | null; min_stay: number | null; available: boolean }
 
-async function readNights(creds: SmoobuCredentials, apartment: number, from: string, to: string): Promise<Night[] | Response> {
+export async function readNights(creds: SmoobuCredentials, apartment: number, from: string, to: string): Promise<Night[] | Response> {
   const query = new URLSearchParams({ start_date: from, end_date: lastNight(to), 'apartments[]': String(apartment) });
   const res = await call(creds, `/api/rates?${query}`);
   if (!res.ok) return res;

@@ -1,0 +1,231 @@
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// Same set-up as calendar.test.ts: a throwaway SQLite file, with a fake Smoobu and a fake PriceLabs behind fetch.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kozy-pricing-test-'));
+process.env.TURSO_DATABASE_URL = `file:${path.join(dir, 'test.db')}`;
+delete process.env.TURSO_AUTH_TOKEN;
+delete process.env.CLERK_SECRET_KEY;
+process.env.VERCEL = '1';
+process.env.ENCRYPTION_KEY ??= '0'.repeat(64);
+process.env.MESSAGING_CRON_SECRET = 'cron-secret';
+const { default: app } = await import('../index.js');
+const { default: db } = await import('../db.js');
+const { encryptApiKey, decryptApiKey } = await import('../encryption.js');
+const { serializeSmoobuCredentials } = await import('../smoobu-client.js');
+const { parisClock } = await import('../cleaning/engine.js');
+
+type Call = { method: string; url: URL; body: any; key: string | null };
+let calls: Call[] = [];
+let priceLabs: 'ok' | 'refused' | 'unknown_listing' | 'no_market' = 'ok';
+let smoobuDown = false;
+const DAY = 86_400_000;
+const span = (from: string, to: string) => {
+  const out: string[] = [];
+  for (let t = Date.parse(from); t <= Date.parse(to); t += DAY) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+};
+
+globalThis.fetch = (async (url: any, init: any = {}) => {
+  const headers = new Headers(init.headers);
+  const call = { method: init.method || 'GET', url: new URL(String(url)), body: init.body ? JSON.parse(init.body) : null, key: headers.get('X-API-Key') };
+  calls.push(call);
+  if (call.url.hostname === 'api.pricelabs.co') {
+    if (priceLabs === 'refused' || call.key !== 'pl-key') return new Response('no', { status: 401 });
+    if (call.url.pathname === '/v1/listings') {
+      return Response.json({ listings: [
+        { id: priceLabs === 'unknown_listing' ? '1' : '77', pms: 'smoobu', no_of_bedrooms: 1, min: 60, base: 80, max: 120 },
+        { id: '77', pms: 'airbnb', no_of_bedrooms: 1, min: 1, base: 2, max: 3 },
+      ] });
+    }
+    if (call.url.pathname === '/v1/listing_prices') {
+      const l = call.body.listings[0];
+      return Response.json([{ id: l.id, pms: l.pms, data: span(l.dateFrom, l.dateTo).map((date) => (
+        { date, price: 110, uncustomized_price: 130, min_stay: 2, demand_desc: 'Good Demand' })) }]);
+    }
+    if (call.url.pathname === '/v1/neighborhood_data') {
+      if (priceLabs === 'no_market') return new Response('down', { status: 500 });
+      const X = span(today, plus(40));
+      return Response.json({ data: { 'Future Percentile Prices': {
+        Labels: ['25th Percentile', '50th Percentile', '75th Percentile', 'Median Booked Price', '90th Percentile', 'N_Bookings'],
+        Category: { 1: { X_values: X, Y_values: [70, 90, 115, 85, 150, 3].map((v) => X.map(() => v)) }, 4: { X_values: X, Y_values: [] } },
+      } } });
+    }
+    return new Response('?', { status: 404 });
+  }
+  if (smoobuDown) return new Response('down', { status: 500 });
+  if (call.method === 'GET' && call.url.pathname === '/api/rates') {
+    const q = call.url.searchParams;
+    const days: any = {};
+    for (const d of span(q.get('start_date')!, q.get('end_date')!)) days[d] = { price: 100, min_length_of_stay: 2, available: 1 };
+    return Response.json({ data: { [q.get('apartments[]')!]: days } });
+  }
+  return Response.json({ success: true });
+}) as typeof fetch;
+
+const today = parisClock(new Date()).date;
+const plus = (n: number) => new Date(Date.parse(today) + n * DAY).toISOString().slice(0, 10);
+const req = async (user: string, method: string, url: string, body?: unknown, headers: Record<string, string> = {}) => {
+  const res = await app.request(url, {
+    method, headers: { 'X-Local-User-Id': user, 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() as any };
+};
+const smoobuWrites = () => calls.filter((c) => c.url.hostname !== 'api.pricelabs.co' && c.method !== 'GET');
+const priceLabsWrites = () => calls.filter((c) => c.url.hostname === 'api.pricelabs.co' && c.url.pathname !== '/v1/listing_prices' && c.method !== 'GET');
+const count = async (table: string) => Number((await db.execute(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0].n);
+
+await app.request('/api/bookings'); // creates the tables
+
+beforeEach(async () => {
+  calls = [];
+  priceLabs = 'ok';
+  smoobuDown = false;
+  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run']) await db.execute(`DELETE FROM ${t}`);
+  const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
+  for (const u of ['owner', 'other']) await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: [u, key] });
+  await db.execute(`INSERT INTO property (id, name, user_id, smoobu_apartment_id) VALUES
+    (1, 'Studio', 'owner', 77), (2, 'Loft', 'other', 78), (3, 'Barn', 'owner', NULL), (4, 'Flat', 'owner', 79)`);
+});
+
+test('another owner, or a property without Smoobu, reaches nothing', async () => {
+  for (const [method, url, body] of [['GET', 'pricing'], ['PUT', 'pricing/settings', { base: 100, min: 80, max: 150 }], ['DELETE', 'pricing/settings']] as const) {
+    assert.equal((await req('other', method, `/api/properties/1/${url}`, body)).status, 404);
+    assert.equal((await req('owner', method, `/api/properties/3/${url}`, body)).body.error, 'not_in_smoobu');
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(await count('pricing_settings'), 0);
+});
+
+test('without a PriceLabs key: 365 nights of Kozy prices from the prices shown in Smoobu, kept for the day', async () => {
+  const { status, body } = await req('owner', 'GET', '/api/properties/1/pricing');
+  assert.equal(status, 200);
+  assert.deepEqual([body.snapshot_date, body.pricelabs, body.rails_source, body.rails], [today, 'missing', 'smoobu', { base: 100, min: 70, max: 160 }]);
+  assert.equal(body.nights.length, 365);
+  assert.deepEqual([body.nights[0].date, body.nights[364].date], [today, plus(364)]);
+  const far = body.nights[30];
+  assert.deepEqual([far.now, far.now_min_stay, far.available, far.pricelabs, far.market_p50], [100, 2, true, null, null]);
+  assert.ok(far.kozy >= 70 && far.kozy <= 160);
+  assert.ok(body.nights[0].reasons.includes('last_minute'));
+  assert.equal(await count('pricing_snapshot'), 365);
+
+  // The second read comes from the stored snapshot; refresh=1 computes it again without doubling the rows.
+  const before = calls.length;
+  assert.deepEqual((await req('owner', 'GET', '/api/properties/1/pricing')).body, body);
+  assert.equal(calls.length, before);
+  await req('owner', 'GET', '/api/properties/1/pricing?refresh=1');
+  assert.ok(calls.length > before);
+  assert.equal(await count('pricing_snapshot'), 365);
+  assert.equal(smoobuWrites().length, 0);
+});
+
+test('with PriceLabs: its prices, the market of the same size and its guard rails, read only', async () => {
+  assert.deepEqual(await req('owner', 'POST', '/api/settings/pricelabs-key', { key: ' pl-key ' }), { status: 200, body: { ok: true } });
+  assert.deepEqual((await req('owner', 'GET', '/api/settings/pricelabs-key-exists')).body, { exists: true });
+  assert.deepEqual((await req('other', 'GET', '/api/settings/pricelabs-key-exists')).body, { exists: false });
+  const stored = (await db.execute("SELECT pricelabs_api_key_encrypted AS k FROM user WHERE id = 'owner'")).rows[0].k as string;
+  assert.ok(!stored.includes('pl-key'));
+  assert.equal(decryptApiKey(stored), 'pl-key');
+
+  const { body } = await req('owner', 'GET', '/api/properties/1/pricing');
+  assert.deepEqual([body.pricelabs, body.rails_source, body.rails], ['connected', 'pricelabs', { base: 80, min: 60, max: 120 }]);
+  const n = body.nights[20];
+  assert.deepEqual([n.pricelabs, n.pricelabs_raw, n.pricelabs_min_stay, n.demand], [110, 130, 2, 'Good Demand']);
+  assert.deepEqual([n.market_p25, n.market_p50, n.market_p75, n.market_p90], [70, 90, 115, 150]);
+  assert.equal(body.nights[200].market_p50, null);
+  assert.ok(body.nights.every((x: any) => x.kozy >= 60 && x.kozy <= 120));
+  assert.equal(priceLabsWrites().length, 0);
+  assert.equal(smoobuWrites().length, 0);
+
+  // The other owner has no key: nothing of this owner's PriceLabs shows.
+  assert.equal((await req('other', 'GET', '/api/properties/2/pricing')).body.pricelabs, 'missing');
+
+  assert.equal((await req('owner', 'DELETE', '/api/settings/pricelabs-key')).status, 200);
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.pricelabs, 'missing');
+});
+
+test('PriceLabs trouble never hides Kozy prices', async () => {
+  assert.equal((await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'wrong' })).body.error, 'key_refused');
+  assert.equal((await req('owner', 'POST', '/api/settings/pricelabs-key', {})).body.error, 'key_required');
+  assert.deepEqual((await req('owner', 'GET', '/api/settings/pricelabs-key-exists')).body, { exists: false });
+  await req('owner', 'POST', '/api/settings/pricelabs-key', { key: 'pl-key' });
+
+  priceLabs = 'unknown_listing';
+  let body = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual([body.pricelabs, body.rails_source, body.nights.length], ['not_listed', 'smoobu', 365]);
+  priceLabs = 'refused';
+  body = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
+  assert.deepEqual([body.pricelabs, body.nights.length], ['error', 365]);
+  priceLabs = 'no_market';
+  body = (await req('owner', 'GET', '/api/properties/1/pricing?refresh=1')).body;
+  assert.deepEqual([body.pricelabs, body.nights[5].pricelabs, body.nights[5].market_p50], ['connected', 110, null]);
+});
+
+test('the history shapes the price: a dear month stays dear', async () => {
+  // Last year: July at 200 a night, every other month at 100.
+  const year = Number(today.slice(0, 4)) - 1;
+  for (let m = 1; m <= 12; m++) {
+    const mm = String(m).padStart(2, '0');
+    await db.execute({ sql: 'INSERT INTO booking (property_id, checkin_date, checkout_date, price, status) VALUES (1, ?, ?, ?, NULL)',
+      args: [`${year}-${mm}-01`, `${year}-${mm}-21`, m === 7 ? 4000 : 2000] });
+  }
+  await db.execute({ sql: "INSERT INTO booking (property_id, checkin_date, checkout_date, price, status) VALUES (1, ?, ?, 90000, 'cancelled')",
+    args: [`${year}-03-01`, `${year}-03-21`] });
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 400 });
+  const { body } = await req('owner', 'GET', '/api/properties/1/pricing');
+  assert.equal(body.history_nights, 240);
+  assert.equal(body.rails_source, 'saved');
+  const avg = (month: string) => {
+    const ns = body.nights.filter((n: any) => n.date.slice(5, 7) === month && !n.reasons.includes('last_minute'));
+    return ns.reduce((s: number, n: any) => s + n.kozy_raw, 0) / ns.length;
+  };
+  const [july, october] = [avg('07'), avg('10')];
+  assert.ok(july > 1.7 * october, `${july} vs ${october}`);
+});
+
+test('guard rails: checked by name, used at once, and removable', async () => {
+  for (const [body, fields] of [[{ base: 100, min: 120, max: 150 }, ['min']], [{ base: 100, min: 80, max: 90 }, ['max']],
+    [{ base: 5, min: 80.5, max: 20000 }, ['base', 'min', 'max']], [null, ['base', 'min', 'max']]] as const) {
+    assert.deepEqual((await req('owner', 'PUT', '/api/properties/1/pricing/settings', body)).body, { error: 'invalid', fields });
+  }
+  await req('owner', 'GET', '/api/properties/1/pricing');
+  assert.equal((await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 200, min: 190, max: 210 })).status, 200);
+  let body = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual([body.rails_source, body.rails], ['saved', { base: 200, min: 190, max: 210 }]);
+  assert.ok(body.nights.every((n: any) => n.kozy >= 190 && n.kozy <= 210));
+  assert.ok(body.nights.some((n: any) => n.reasons.includes('floor')));
+  await req('owner', 'DELETE', '/api/properties/1/pricing/settings');
+  body = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual([body.rails_source, body.rails.base], ['smoobu', 100]);
+  assert.equal(smoobuWrites().length, 0);
+});
+
+test('Smoobu trouble is said plainly and stores nothing', async () => {
+  smoobuDown = true;
+  assert.deepEqual(await req('owner', 'GET', '/api/properties/1/pricing'), { status: 502, body: { error: 'smoobu_refused' } });
+  await db.execute("UPDATE user SET smoobu_api_key_encrypted = NULL WHERE id = 'owner'");
+  assert.deepEqual(await req('owner', 'GET', '/api/properties/1/pricing'), { status: 409, body: { error: 'no_smoobu_key' } });
+  assert.equal(await count('pricing_run'), 0);
+});
+
+test('the daily run needs the secret, stores every linked property once, and steps past a failure', async () => {
+  const run = (after = '', secret = 'cron-secret') => req('nobody', 'POST', `/api/pricing/run${after}`, undefined, { Authorization: `Bearer ${secret}` });
+  assert.equal((await run('', 'wrong')).status, 401);
+  assert.equal(calls.length, 0);
+
+  await db.execute("UPDATE user SET smoobu_api_key_encrypted = NULL WHERE id = 'other'");
+  const first = (await run()).body;
+  assert.deepEqual([first.date, first.built, first.failed, first.next], [today, [1], [{ property: 2, error: 'no_smoobu_key' }], 2]);
+  const second = (await run(`?after=${first.next}`)).body;
+  assert.deepEqual([second.built, second.failed, second.next], [[4], [], null]);
+  assert.equal(await count('pricing_run'), 2);
+  assert.equal(await count('pricing_snapshot'), 730);
+
+  // Already stored today: a new run has only the failed one left to try.
+  const again = (await run()).body;
+  assert.deepEqual([again.built, again.failed.length, again.next], [[], 1, null]);
+  assert.equal(smoobuWrites().length, 0);
+});
