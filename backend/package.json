@@ -13,7 +13,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "@clerk/backend": "^2.30.1",
-    "@hono/node-server": "^1.8.0",
+    "@hono/node-server": "^2.2.0",
     "@libsql/client": "^0.17.0",
     "hono": "^4.0.0",
     "node-ical": "^0.25.1"

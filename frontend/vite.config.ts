@@ -52,11 +52,12 @@ export default defineConfig({
   ],
   build: {
     target: 'esnext',
-    rollupOptions: { output: { chunkFileNames: (chunk) => (
+    cssTarget: ['chrome100', 'safari15'], // keeps min-width media queries, which older browsers need
+    rolldownOptions: { output: { chunkFileNames: (chunk) => (
       chunk.moduleIds.some((id) => /\/(backend\/src|demo\/(server|node))/.test(id)) ? 'assets/demo-[name]-[hash].js' : 'assets/[name]-[hash].js') } },
   },
   resolve: {
-    alias: { '@': path.resolve(__dirname, 'src') },
+    alias: { '@': path.resolve(import.meta.dirname, 'src') },
   },
   base: process.env.VITE_BASE_PATH || '/kozy/',
   server: {

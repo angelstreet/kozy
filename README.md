@@ -48,7 +48,7 @@ needed. Everything works on made-up homes, guests and cleanings; it runs in your
 
 ## Getting Started
 
-You need Git and Node.js 22 or newer (tested on 24). No account, key or database to set up.
+You need Git and Node.js 22 (from 22.12) or 24. No account, key or database to set up.
 
 ```bash
 git clone https://github.com/angelstreet/kozy.git

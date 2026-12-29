@@ -63,16 +63,6 @@ app.route('', calendarRoutes);
 app.route('', pricingRoutes);
 app.route('', assistantRoutes);
 
-// Local auth login (bypasses Clerk)
-app.post('/api/auth/login', async (c) => {
-  const { email, password } = await c.req.json();
-  const user = await db.execute({ sql: 'SELECT * FROM user WHERE email = ? AND password = ?', args: [email, password] });
-  if (user.rows.length > 0) {
-    return c.json({ userId: user.rows[0].id, email: user.rows[0].email, name: user.rows[0].name });
-  }
-  return c.json({ error: 'Invalid credentials' }, 401);
-});
-
 // Properties (filtered by userId)
 app.get('/api/properties', async (c) => {
   const userId = c.get('userId');
@@ -194,16 +184,6 @@ app.get('/api/cleaners', async (c) => {
     args: [userId === 'dev-user' ? 1 : 0, userId],
   });
   return c.json(result.rows);
-});
-
-// GET /api/cleaners/by-email?email=X — look up cleaner by email (for local dev auth)
-app.get('/api/cleaners/by-email', async (c) => {
-  if (c.get('userId') !== 'dev-user') return c.json({ error: 'Not found' }, 404);
-  const email = c.req.query('email');
-  if (!email) return c.json({ error: 'email required' }, 400);
-  const result = await db.execute({ sql: 'SELECT * FROM cleaner WHERE email = ?', args: [email] });
-  if (!result.rows[0]) return c.json({ error: 'Not found' }, 404);
-  return c.json(result.rows[0]);
 });
 
 app.post('/api/cleaners', async (c) => {
@@ -804,29 +784,29 @@ app.post('/api/properties/:id/smoobu-sync', async (c) => {
 
 // === API Token Management ===
 
+// One active token per owner: it opens /api/external/* for that owner's homes only.
+async function createApiToken(userId: string) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await db.execute({ sql: 'INSERT INTO api_token (token, name, user_id) VALUES (?, ?, ?)', args: [token, 'default', userId] });
+  return (await db.execute({ sql: 'SELECT * FROM api_token WHERE token = ?', args: [token] })).rows[0];
+}
+const revokeApiTokens = (userId: string) =>
+  db.execute({ sql: 'UPDATE api_token SET revoked = 1 WHERE revoked = 0 AND user_id = ?', args: [userId] });
+
 app.get('/api/settings/api-token', async (c) => {
-  let result = await db.execute('SELECT * FROM api_token WHERE revoked = 0 ORDER BY created_at DESC LIMIT 1');
-  let token = result.rows[0] as any;
-  if (!token) {
-    const newToken = crypto.randomBytes(32).toString('hex');
-    await db.execute({ sql: 'INSERT INTO api_token (token, name) VALUES (?, ?)', args: [newToken, 'default'] });
-    const r = await db.execute({ sql: 'SELECT * FROM api_token WHERE token = ?', args: [newToken] });
-    token = r.rows[0];
-  }
-  return c.json(token);
+  const userId = c.get('userId');
+  const result = await db.execute({ sql: 'SELECT * FROM api_token WHERE revoked = 0 AND user_id = ? ORDER BY id DESC LIMIT 1', args: [userId] });
+  return c.json(result.rows[0] ?? await createApiToken(userId));
 });
 
 app.post('/api/settings/api-token/regenerate', async (c) => {
-  await db.execute('UPDATE api_token SET revoked = 1 WHERE revoked = 0');
-  const newToken = crypto.randomBytes(32).toString('hex');
-  await db.execute({ sql: 'INSERT INTO api_token (token, name) VALUES (?, ?)', args: [newToken, 'default'] });
-  const result = await db.execute({ sql: 'SELECT * FROM api_token WHERE token = ?', args: [newToken] });
-  return c.json(result.rows[0]);
+  await revokeApiTokens(c.get('userId'));
+  return c.json(await createApiToken(c.get('userId')));
 });
 
 app.post('/api/settings/api-token/revoke', async (c) => {
-  await db.execute('UPDATE api_token SET revoked = 1 WHERE revoked = 0');
-  return c.json({ ok: true, message: 'All tokens revoked' });
+  await revokeApiTokens(c.get('userId'));
+  return c.json({ ok: true, message: 'Token revoked' });
 });
 
 // === Smoobu Settings ===
@@ -884,23 +864,30 @@ app.post('/api/settings/smoobu-key', async (c) => {
 
 // === External API ===
 
-async function validateExternalToken(c: any): Promise<boolean> {
+/** The owner of the API token, or null. Tokens from before they had an owner (user_id NULL) are refused. */
+async function externalTokenOwner(c: any): Promise<string | null> {
   const authHeader = c.req.header('Authorization');
-  if (!authHeader?.startsWith('Bearer ')) return false;
-  const token = authHeader.slice(7);
-  const result = await db.execute({ sql: 'SELECT * FROM api_token WHERE token = ? AND revoked = 0', args: [token] });
+  if (!authHeader?.startsWith('Bearer ')) return null;
+  const result = await db.execute({
+    sql: 'SELECT id, user_id FROM api_token WHERE token = ? AND revoked = 0 AND user_id IS NOT NULL', args: [authHeader.slice(7)],
+  });
   const row = result.rows[0] as any;
-  if (!row) return false;
+  if (!row) return null;
+  // 'dev-user' sees every home: it only exists without Clerk
+  if (row.user_id === 'dev-user' && process.env.CLERK_SECRET_KEY) return null;
   await db.execute({ sql: 'UPDATE api_token SET last_used_at = ? WHERE id = ?', args: [new Date().toISOString(), row.id] });
-  return true;
+  return String(row.user_id);
 }
 
 app.get('/api/external/properties', async (c) => {
-  if (!(await validateExternalToken(c))) {
+  const owner = await externalTokenOwner(c);
+  if (!owner) {
     return c.json({ error: 'Unauthorized. Provide a valid Bearer token.' }, 401);
   }
 
-  const propResult = await db.execute('SELECT * FROM property WHERE enabled = 1');
+  const propResult = await db.execute({
+    sql: 'SELECT * FROM property WHERE enabled = 1 AND (? OR user_id = ?)', args: [owner === 'dev-user' ? 1 : 0, owner],
+  });
   const properties = propResult.rows as any[];
 
   const result = await Promise.all(properties.map(async (p: any) => {

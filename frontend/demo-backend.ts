@@ -2,8 +2,8 @@ import { isBuiltin } from 'module';
 import path from 'path';
 import type { Plugin } from 'vite';
 
-const backend = path.resolve(__dirname, '../backend/src').replace(/\\/g, '/');
-const stand = (name: string) => path.resolve(__dirname, 'src/demo/node', `${name}.ts`).replace(/\\/g, '/');
+const backend = path.resolve(import.meta.dirname, '../backend/src').replace(/\\/g, '/');
+const stand = (name: string) => path.resolve(import.meta.dirname, 'src/demo/node', `${name}.ts`).replace(/\\/g, '/');
 
 const STAND_INS: Record<string, string> = {
   crypto: stand('crypto'),
@@ -12,7 +12,7 @@ const STAND_INS: Record<string, string> = {
   '@libsql/client': stand('libsql'),
 };
 /** The AI providers, with their SDK. */
-const ASSISTANT = path.resolve(__dirname, 'src/demo/assistant.ts').replace(/\\/g, '/');
+const ASSISTANT = path.resolve(import.meta.dirname, 'src/demo/assistant.ts').replace(/\\/g, '/');
 
 /** The module name in `from 'x'`, `import 'x'` and `import('x')`. */
 const IMPORT = /(\bfrom\s*|\bimport\s*\(?\s*)(['"])(?:node:)?([^'"\n]+)\2/g;

@@ -6,14 +6,14 @@ Kozy has two modes, chosen by the Clerk keys. Set both keys or neither.
 |---|---|---|
 | `CLERK_SECRET_KEY` (API) | unset | `sk_...` |
 | `VITE_CLERK_PUBLISHABLE_KEY` (frontend, read at build time) | unset | `pk_...` |
-| Who you are | `dev-user`, who sees everything | the Clerk user, as owner or cleaner |
+| Who you are | `dev-user`, who sees everything, or `dev-cleaner` in the cleaner's view | the Clerk user, as owner or cleaner |
 | Reachable from | this machine only | the network |
 
 ## Without Clerk
 
 The app opens as the owner, with no sign-in. After signing out, `owner@example.com` / `user` opens it again.
-`cleaner@example.com` / `user` shows the cleaner's screens, but not a planning: that needs a Clerk account linked by an
-invite. These test logins only switch the view: they protect nothing.
+`cleaner@example.com` / `user` opens the demo cleaner's view (needs `npm run seed`; demo data from
+before 29 December 2026 lacks it: delete `backend/db/kozy.db`, restart and seed again). These test logins only switch the view: they protect nothing.
 
 Because there is no protection, the API listens on `127.0.0.1` (`HOST` is ignored) and so do the Vite dev and preview
 servers, even with `--host`. To use the app from another machine, set up Clerk or use an SSH tunnel.
@@ -30,7 +30,7 @@ The browser sends the Clerk token as `Authorization: Bearer ...` and `backend/sr
 
 ## Routes without a Clerk token
 
-- `/api/external/*`: an API token created in the app.
+- `/api/external/*`: an owner's API token (`GET /api/settings/api-token`), which opens that owner's homes only.
 - The scheduled jobs and the Smoobu webhook: `MESSAGING_CRON_SECRET`.
 - `/api/invite/*` and `/api/s/*`: the personal link sent to the cleaner.
 - `/api/seed`, `/api/reset`, `/api/dev/*`: open, but refused on Vercel and with `NODE_ENV=production`.

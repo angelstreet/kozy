@@ -8,7 +8,7 @@ PriceLabs, all optional.
 
 When a user asks to install or try Kozy, this is all of it. Do not ask them for keys: none is needed.
 
-1. Check `node -v`: 22 or newer (tested on 24). Ports 3002 and 5002 must be free.
+1. Check `node -v`: 22 (from 22.12) or 24. Ports 3002 and 5002 must be free.
 2. Run:
    ```bash
    git clone https://github.com/angelstreet/kozy.git
@@ -25,10 +25,10 @@ When a user asks to install or try Kozy, this is all of it. Do not ask them for 
 4. Optional demo data, only if the user wants it: `npm run seed`. It refuses to run if there is already a home or a cleaner, or a remote database.
 5. Tell the user to open **http://localhost:3002/kozy/** (the `/kozy/` part is required). There is no sign-in.
 
-Known limits of a local install without Clerk:
-- The cleaner's planning does not load ("Could not load your planning"): it needs a Clerk account linked by an invite.
-- After signing out, sign back in as the owner with `owner@example.com` / `user`.
-- `/api/messaging/preview` answers 500 until a Smoobu key is entered. The app shows "Connect Smoobu" instead.
+To see the cleaner's view with the demo data: use the two arrows at the top of the app, or sign out and sign in with
+`cleaner@example.com` / `user` (the owner is `owner@example.com` / `user`). These logins only exist without Clerk.
+
+`/api/messaging/preview` answers 500 until a Smoobu key is entered: expected, the app shows "Connect Smoobu" instead.
 
 To put it online for real use: [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -37,7 +37,7 @@ To put it online for real use: [docs/DEPLOY.md](docs/DEPLOY.md).
 | Symptom | Cause and fix |
 |---|---|
 | `ENCRYPTION_KEY not found` | The API was started without `npm run dev`. Use it, or export a key of 64 hex characters |
-| `.env: not found` or `bad option: --env-file` | Node is too old, or `tsx` was called directly. Use `npm run dev` with Node 22+ |
+| `.env: not found` or `bad option: --env-file` | Node is too old, or `tsx` was called directly. Use `npm run dev` with Node 22.12+ |
 | `EADDRINUSE`, or Vite picks another port | Something already uses 5002 or 3002. The proxy target (5002) is in `frontend/vite.config.ts` |
 | Page loads but every call fails | The API is down: read the `[be]` lines of `npm run dev` |
 | Not reachable from another machine | On purpose: without Clerk there is no sign-in, so it stays on 127.0.0.1. Use an SSH tunnel, or set up Clerk |
@@ -61,7 +61,7 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/{assistant,cleaning,messaging,pricing}/`: the logic behind those routes. The assistant only proposes
   changes: the owner confirms, and the app calls the normal edit route.
 - `backend/src/db.ts` and `migrations/`: schema. Migrations run at startup, so each must be safe to run again.
-- `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, everyone is `dev-user`.
+- `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, the `X-Local-User-Id` header, or `dev-user`.
 - `frontend/src/App.tsx`: pages and routes. `pages/owner/` and `pages/cleaner/` are the two roles.
 - `frontend/src/demo/`: the demo (`?demo=1` host, `?demo=cleaner`). It runs the real `backend/src` in the browser on made-up data. See
   [docs/DEMO.md](docs/DEMO.md), above all when the backend starts using a new Node module or outside service.
