@@ -402,21 +402,34 @@ app.patch('/api/tasks/:id', async (c) => {
   return c.json(task.rows[0]);
 });
 
-// Payments
+// Payments: scoped to the account that owns the cleaned property (or the cleaner, when a payment has no task).
 app.get('/api/payments', async (c) => {
-  const result = await db.execute(`
-    SELECT p.*, cl.name as cleaner_name, ct.date as task_date, pr.name as property_name
-    FROM payment p
-    LEFT JOIN cleaner cl ON cl.id = p.cleaner_id
-    LEFT JOIN cleaning_task ct ON ct.id = p.task_id
-    LEFT JOIN property pr ON pr.id = ct.property_id
-  `);
+  const userId = c.get('userId');
+  const result = await db.execute({
+    sql: `SELECT p.*, cl.name as cleaner_name, ct.date as task_date, ct.property_id, pr.name as property_name
+          FROM payment p
+          LEFT JOIN cleaner cl ON cl.id = p.cleaner_id
+          LEFT JOIN cleaning_task ct ON ct.id = p.task_id
+          LEFT JOIN property pr ON pr.id = ct.property_id
+          WHERE ? OR COALESCE(pr.user_id, cl.owner_id) = ?`,
+    args: [userId === 'dev-user' ? 1 : 0, userId],
+  });
   return c.json(result.rows);
 });
 
 app.patch('/api/payments/:id', async (c) => {
   const id = Number(c.req.param('id'));
+  const userId = c.get('userId');
   const body = await c.req.json();
+  const own = await db.execute({
+    sql: `SELECT p.id FROM payment p
+          LEFT JOIN cleaner cl ON cl.id = p.cleaner_id
+          LEFT JOIN cleaning_task ct ON ct.id = p.task_id
+          LEFT JOIN property pr ON pr.id = ct.property_id
+          WHERE p.id = ? AND (? OR COALESCE(pr.user_id, cl.owner_id) = ?)`,
+    args: [id, userId === 'dev-user' ? 1 : 0, userId],
+  });
+  if (!own.rows.length) return c.json({ error: 'Not found' }, 404);
   const paid = body.paid ? 1 : 0;
   const paid_at = paid ? new Date().toISOString() : null;
   await db.execute({ sql: 'UPDATE payment SET paid = ?, paid_at = ? WHERE id = ?', args: [paid, paid_at, id] });

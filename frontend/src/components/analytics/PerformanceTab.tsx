@@ -101,7 +101,7 @@ export default function PerformanceTab({
                 <div>
                   <p className="text-muted">{lang === 'fr' ? 'ADR' : 'ADR'}</p>
                   <p className="font-semibold text-ink">
-                    €{fmt(channel.nights > 0 ? Math.round(channel.revenue / channel.nights) : 0)}
+                    €{fmt(channel.avgRate)}
                   </p>
                 </div>
               </div>
