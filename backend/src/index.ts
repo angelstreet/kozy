@@ -98,6 +98,22 @@ app.post('/api/properties', async (c) => {
   return c.json(prop.rows[0], 201);
 });
 
+async function ownsProperty(userId: string, propertyId: number): Promise<boolean> {
+  if (userId === 'dev-user') return true;
+  return (await db.execute({ sql: 'SELECT 1 FROM property WHERE id = ? AND user_id = ?', args: [propertyId, userId] })).rows.length > 0;
+}
+
+// Every /api/properties/:id route is for the property's owner only.
+app.use('/api/properties/:id/*', async (c, next) => (
+  (await ownsProperty(c.get('userId'), Number(c.req.param('id')))) ? next() : c.json({ error: 'Not found' }, 404)));
+
+/** Owners assign cleaners to their own properties only. */
+async function ownsAll(userId: string, assignments: unknown): Promise<boolean> {
+  if (!Array.isArray(assignments)) return true;
+  for (const a of assignments) if (!(await ownsProperty(userId, Number(a?.property_id)))) return false;
+  return true;
+}
+
 // iCal test
 app.post('/api/properties/:id/ical-test', async (c) => {
   const body = await c.req.json();
@@ -113,11 +129,6 @@ app.post('/api/properties/:id/ical-test', async (c) => {
     return c.json({ valid: false, error: e.message });
   }
 });
-
-async function ownsProperty(userId: string, propertyId: number): Promise<boolean> {
-  if (userId === 'dev-user') return true;
-  return (await db.execute({ sql: 'SELECT 1 FROM property WHERE id = ? AND user_id = ?', args: [propertyId, userId] })).rows.length > 0;
-}
 
 // Who is signed in: a cleaner (account linked from her invite) or an owner. The app opens the matching view.
 app.get('/api/me', async (c) => {
@@ -203,6 +214,8 @@ app.post('/api/cleaners/invite', async (c) => {
   if (invite_method === 'email' && !email) return c.json({ error: 'Email required for email invite' }, 400);
   if (invite_method === 'whatsapp' && !phone) return c.json({ error: 'Phone required for WhatsApp invite' }, 400);
 
+  if (!(await ownsAll(c.get('userId'), property_assignments))) return c.json({ error: 'Not your property' }, 403);
+
   const invite_token = crypto.randomBytes(16).toString('hex');
 
   const result = await db.execute({
@@ -285,6 +298,7 @@ app.post('/api/cleaners/:id/assign', async (c) => {
   const body = await c.req.json();
   const { property_id, role } = body;
   if (!property_id || !role) return c.json({ error: 'property_id and role required' }, 400);
+  if (!(await ownsProperty(c.get('userId'), Number(property_id)))) return c.json({ error: 'Not your property' }, 403);
 
   await db.execute({ sql: 'INSERT OR REPLACE INTO property_cleaner (property_id, cleaner_id, role) VALUES (?, ?, ?)', args: [property_id, id, role] });
   return c.json({ ok: true });
@@ -294,6 +308,7 @@ app.put('/api/cleaners/:id/assignments', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.json();
   const { assignments } = body; // [{property_id, role}]
+  if (!(await ownsAll(c.get('userId'), assignments))) return c.json({ error: 'Not your property' }, 403);
   await db.execute({ sql: 'DELETE FROM property_cleaner WHERE cleaner_id = ?', args: [id] });
   if (Array.isArray(assignments)) {
     for (const { property_id, role } of assignments) {
