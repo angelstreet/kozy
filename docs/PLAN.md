@@ -216,6 +216,11 @@ every task of the property, so anything attached to a task would be lost.
 
 ## Phase 8 — assistant / automation
 
+- [x] Chat assistant (`/assistant`): the owner adds an AI provider and key (Claude, GPT, Gemini, OpenRouter) and asks
+      about bookings, results, cleanings, payments, prices and guest messages. It can prepare a change to a booking,
+      a property's times or Kozy's price limits; nothing is saved before the owner presses Confirm, and the save goes
+      through the normal edit routes. It cannot message guests, push prices or delete anything. Not yet tried with a
+      real provider key (tests use a fake provider).
 - [ ] Extend `backend/src/integration/` actions (today read-only) with draft-reply, create-booking,
       price-preview, so OpenClaw / Claude can run the same flows from chat.
 - [ ] Daily brief: arrivals, departures, cleanings, unanswered messages, price changes.
