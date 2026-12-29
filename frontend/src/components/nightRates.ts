@@ -35,3 +35,20 @@ export function minStayRange(nights: Night[]): string {
   const [low, high] = [Math.min(...stays), Math.max(...stays)];
   return low === high ? String(low) : `${low} – ${high}`;
 }
+
+/**
+ * The dates a new booking or block starts on: the first free night from `wanted` on, never a taken one.
+ * With `keep` (a day clicked in the calendar) a free `wanted` stays, even when the free gap is shorter
+ * than the minimum stay; without it, the first gap long enough wins. Null when every night is taken.
+ */
+export function defaultStay(nights: Night[], wanted: string, keep: boolean): { from: string; to: string } | null {
+  const free = (i: number) => {
+    const min = Math.max(1, nights[i].min_stay ?? 1);
+    let length = 0;
+    while (length < min && nights[i + length]?.available && nights[i + length].date === addDays(nights[i].date, length)) length++;
+    return { from: nights[i].date, to: addDays(nights[i].date, length), length, enough: length === min };
+  };
+  const stays = nights.flatMap((n, i) => (n.date >= wanted && n.available ? [free(i)] : []));
+  const found = (keep && stays[0]?.from === wanted ? stays[0] : stays.find(s => s.enough)) ?? stays[0];
+  return found ? { from: found.from, to: found.to } : null;
+}
