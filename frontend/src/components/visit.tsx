@@ -66,8 +66,8 @@ export function AuthImage({ id, alt, className }: { id: number; alt: string; cla
       .catch(() => setFailed(true));
     return () => { if (url) URL.revokeObjectURL(url); };
   }, [id]);
-  if (failed) return <div className={`${className} bg-page flex items-center justify-center text-muted`} role="img" aria-label={alt}><ImageOff size={20} /></div>;
-  if (!src) return <div className={`${className} bg-page animate-pulse`} role="img" aria-label={alt} />;
+  if (failed) return <div className={`${className} bg-soft flex items-center justify-center text-muted`} role="img" aria-label={alt}><ImageOff size={20} /></div>;
+  if (!src) return <div className={`${className} bg-soft animate-pulse`} role="img" aria-label={alt} />;
   return <img src={src} alt={alt} className={`${className} object-cover`} />;
 }
 

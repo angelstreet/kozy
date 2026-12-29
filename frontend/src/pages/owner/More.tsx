@@ -1,70 +1,77 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Building2, Check, ChevronDown, ChevronRight, ClipboardList, Key, Loader2, RefreshCw, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
-import { useState, useEffect } from 'react';
-import { apiFetch } from '@/api';
-import { Loader2, Key, Check, X, Users, Building2, ChevronRight } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import FormField from '@/components/FormField';
+
+interface SyncResult { synced?: number; totalEnriched?: number; error?: string }
+
+/** Messages the API sends in English, in French. Anything else is shown as received. */
+const ERRORS_FR: Record<string, string> = {
+  'key is required': 'La clé est obligatoire.',
+  'Invalid Smoobu API key': 'Clé Smoobu non valide.',
+  'Failed to validate Smoobu API key': 'Impossible de vérifier la clé auprès de Smoobu.',
+  'Failed to save API key': 'La clé n’a pas pu être enregistrée.',
+  'Smoobu API key not configured. Please add it in Settings.': 'Aucune clé Smoobu. Ajoutez-la ci-dessus.',
+  'Sync failed': 'La synchronisation a échoué.',
+};
+
+function RowContent({ icon: Icon, tone = '', title, detail, end }: { icon: LucideIcon; tone?: string; title: string; detail: string; end?: ReactNode }) {
+  return (
+    <>
+      <span className={`tile ${tone}`}><Icon size={20} strokeWidth={1.75} aria-hidden /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[15px] font-semibold">{title}</span>
+        <span className="block text-[13px] text-muted mt-0.5">{detail}</span>
+      </span>
+      {end}
+    </>
+  );
+}
+
+const ROW = 'w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-soft';
 
 export default function More() {
   const { lang } = useApp();
-  const [smoobuKey, setSmoobuKey] = useState('');
-  const [smoobuSecret, setSmoobuSecret] = useState('');
-  const [smoobuKeyExists, setSmoobuKeyExists] = useState(false);
+  const fr = lang === 'fr';
+  const [key, setKey] = useState('');
+  const [secret, setSecret] = useState('');
+  const [keyExists, setKeyExists] = useState(false);
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState<any>(null);
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
 
+  // The key itself is never sent back (it is encrypted): we only learn whether one is saved.
   useEffect(() => {
-    loadSettings();
+    apiFetch('/settings/smoobu-key-exists').then(r => r.json())
+      .then(d => { setKeyExists(Boolean(d.exists)); setOpen(!d.exists); })
+      .catch(e => console.error('Failed to load settings:', e))
+      .finally(() => setLoading(false));
   }, []);
 
-  const loadSettings = async () => {
-    setLoading(true);
-    try {
-      const existsRes = await apiFetch('/settings/smoobu-key-exists');
-      const existsData = await existsRes.json();
-      setSmoobuKeyExists(existsData.exists);
+  const errorText = (message: string) => (fr && ERRORS_FR[message]) || message;
 
-      // Note: We don't fetch the actual key for security reasons (it's encrypted in DB)
-      // If key exists, show masked version in UI
-      if (existsData.exists) {
-        setSmoobuKey('****************************************'); // Masked
-      }
-    } catch (e) {
-      console.error('Failed to load settings:', e);
-    }
-    setLoading(false);
-  };
-
-  const saveSmoobuKey = async () => {
-    if (!smoobuKey.trim()) {
-      setErrorMessage('API key cannot be empty');
-      setSaveStatus('error');
-      return;
-    }
-
+  const saveKey = async () => {
     setSaving(true);
     setSaveStatus('idle');
     setErrorMessage('');
-
     try {
       const res = await apiFetch('/settings/smoobu-key', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: smoobuKey, secret: smoobuSecret || undefined })
+        body: JSON.stringify({ key, secret: secret || undefined }),
       });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Failed to save API key');
-      }
-
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to save API key');
       setSaveStatus('success');
-      setSmoobuKeyExists(true);
-      setTimeout(() => setSaveStatus('idle'), 3000);
+      setKeyExists(true);
+      setKey('');
+      setSecret('');
     } catch (e: any) {
       setSaveStatus('error');
       setErrorMessage(e.message);
@@ -75,18 +82,10 @@ export default function More() {
   const syncBookings = async () => {
     setSyncing(true);
     setSyncResult(null);
-
     try {
-      const res = await apiFetch('/smoobu-sync', {
-        method: 'POST'
-      });
-
+      const res = await apiFetch('/smoobu-sync', { method: 'POST' });
       const data = await res.json();
-      
-      if (!res.ok) {
-        throw new Error(data.error || 'Sync failed');
-      }
-
+      if (!res.ok) throw new Error(data.error || 'Sync failed');
       setSyncResult(data);
     } catch (e: any) {
       setSyncResult({ error: e.message });
@@ -96,154 +95,105 @@ export default function More() {
 
   if (loading) {
     return (
-      <div className="p-4 flex items-center justify-center h-64">
-        <Loader2 className="animate-spin text-muted" size={32} />
+      <div className="p-4 flex items-center justify-center h-64" role="status" aria-label={fr ? 'Chargement' : 'Loading'}>
+        <Loader2 className="animate-spin text-muted" size={32} aria-hidden />
       </div>
     );
   }
 
+  const links = [
+    { to: '/properties', icon: Building2, tone: '', title: t('properties', lang), detail: fr ? 'Vos logements et leurs réglages' : 'Your homes and their settings' },
+    { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et ses messages' : 'Your team and their messages' },
+    { to: '/checklist', icon: ClipboardList, tone: 'bg-info-tint text-info', title: fr ? 'Liste de ménage' : 'Checklist', detail: fr ? 'Étapes, photos et stock' : 'Steps, photos and stock' },
+    { to: '/payments', icon: Wallet, tone: 'bg-warn-tint text-warn', title: t('payments', lang), detail: fr ? 'Ce que vous devez pour les ménages' : 'What you owe for cleanings' },
+  ];
+  const chevron = <ChevronRight className="text-muted flex-none" size={20} aria-hidden />;
+
   return (
-    <div className="p-4 space-y-6">
-      <h1 className="page-title">{t('settings', lang)}</h1>
+    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5 max-w-2xl">
+      <h1 className="page-title">{t('more', lang)}</h1>
 
-      <Link to="/properties" className="bg-surface rounded-xl border p-5 flex items-center gap-4 hover:bg-page transition-colors lg:hidden">
-        <div className="w-10 h-10 rounded-lg bg-tint flex items-center justify-center">
-          <Building2 className="text-accent" size={20} />
-        </div>
-        <div className="flex-1">
-          <h2 className="text-base font-semibold">{t('properties', lang)}</h2>
-          <p className="text-sm text-muted">{lang === 'fr' ? 'Vos logements et leurs réglages' : 'Your homes and their settings'}</p>
-        </div>
-        <ChevronRight className="text-muted" size={20} aria-hidden />
-      </Link>
+      <nav aria-label={t('more', lang)} className="card divide-y divide-line overflow-hidden">
+        {links.map(({ to, ...row }) => <Link key={to} to={to} className={ROW}><RowContent {...row} end={chevron} /></Link>)}
+      </nav>
 
-      {/* Cleaners Section */}
-      <Link to="/cleaners" className="bg-surface rounded-xl border p-5 flex items-center gap-4 hover:bg-page transition-colors">
-        <div className="w-10 h-10 rounded-lg bg-info-tint flex items-center justify-center">
-          <Users className="text-info" size={20} />
-        </div>
-        <div className="flex-1">
-          <h2 className="text-base font-semibold">Cleaners</h2>
-          <p className="text-sm text-muted">Manage your cleaning team</p>
-        </div>
-        <ChevronRight className="text-muted" size={20} aria-hidden />
-      </Link>
-
-      {/* Smoobu Integration Section */}
-      <div className="bg-surface rounded-xl border p-5 space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-tint flex items-center justify-center">
-            <Key className="text-accent" size={20} />
-          </div>
+      <section className="space-y-2">
+        <h2 className="section-title">{fr ? 'Connexion' : 'Connection'}</h2>
+        <div className="card divide-y divide-line overflow-hidden">
           <div>
-            <h2 className="text-lg font-semibold">Smoobu Integration</h2>
-            <p className="text-sm text-muted">Automatically sync bookings with full guest details</p>
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium mb-2">Smoobu API Key</label>
-            <input
-              type="password"
-              value={smoobuKey}
-              onChange={(e) => setSmoobuKey(e.target.value)}
-              placeholder="usr_live_..."
-              className="w-full px-3 py-2.5 rounded-xl border bg-surface focus:ring-2 focus:ring-accent outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-2">Smoobu API Secret</label>
-            <input
-              type="password"
-              value={smoobuSecret}
-              onChange={(e) => setSmoobuSecret(e.target.value)}
-              placeholder="Shown once when the key is created"
-              className="w-full px-3 py-2.5 rounded-xl border bg-surface focus:ring-2 focus:ring-accent outline-none"
-            />
-            <p className="text-xs text-muted mt-1">
-              Smoobu Settings → Developers → API keys. Requests are signed with the secret (HMAC).
-            </p>
-          </div>
-
-          <button
-            onClick={saveSmoobuKey}
-            disabled={saving || !smoobuKey.trim()}
-            className="w-full bg-accent hover:bg-accent-hover disabled:bg-gray-300 disabled:cursor-not-allowed text-accent-ink font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 transition-colors"
-          >
-            {saving ? (
-              <>
-                <Loader2 size={18} className="animate-spin" />
-                Validating...
-              </>
-            ) : saveStatus === 'success' ? (
-              <>
-                <Check size={18} />
-                Saved!
-              </>
-            ) : (
-              'Save API Key'
-            )}
-          </button>
-
-          {saveStatus === 'error' && (
-            <div className="bg-danger-tint border border-red-200 rounded-lg p-3 flex items-center gap-2 text-danger">
-              <X size={18} />
-              <span className="text-sm">{errorMessage}</span>
-            </div>
-          )}
-
-          {saveStatus === 'success' && (
-            <div className="bg-tint border border-green-200 rounded-lg p-3 flex items-center gap-2 text-accent">
-              <Check size={18} />
-              <span className="text-sm">API key saved successfully</span>
-            </div>
-          )}
-        </div>
-
-        {/* Sync Button */}
-        {smoobuKeyExists && (
-          <div className="pt-4 border-t">
-            <button
-              onClick={syncBookings}
-              disabled={syncing}
-              className="w-full bg-accent hover:bg-accent-hover disabled:bg-gray-300 disabled:cursor-not-allowed text-accent-ink font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 transition-colors"
-            >
-              {syncing ? (
+            <button type="button" className={ROW} aria-expanded={open} aria-controls="smoobu-form" onClick={() => setOpen(o => !o)}>
+              <RowContent icon={Key} title="Smoobu" detail={fr ? 'Clé et secret' : 'Key and secret'} end={
                 <>
-                  <Loader2 size={18} className="animate-spin" />
-                  Syncing...
+                  {keyExists && <span className="pill bg-tint text-accent"><Check size={14} aria-hidden />{fr ? 'Clé enregistrée' : 'Key saved'}</span>}
+                  <ChevronDown className={`text-muted flex-none ${open ? 'rotate-180' : ''}`} size={20} aria-hidden />
                 </>
-              ) : (
-                'Sync Bookings Now'
-              )}
+              } />
             </button>
 
-            {syncResult && (
-              <div className={`mt-3 p-3 rounded-lg ${syncResult.error ? 'bg-danger-tint text-danger' : 'bg-tint text-accent'}`}>
-                {syncResult.error ? (
-                  <p className="text-sm">{syncResult.error}</p>
-                ) : (
-                  <div className="text-sm space-y-1">
-                    <p className="font-medium">Sync completed!</p>
-                    <p>Properties synced: {syncResult.synced}</p>
-                    <p>Bookings enriched: {syncResult.totalEnriched}</p>
+            {open && (
+              <form id="smoobu-form" className="px-4 pt-2 pb-4 space-y-4" onSubmit={e => { e.preventDefault(); saveKey(); }}>
+                <p className="text-sm text-muted">
+                  {fr ? 'Synchronise vos réservations avec toutes les informations des voyageurs.' : 'Syncs your bookings with full guest details.'}
+                </p>
+                <FormField label={fr ? 'Clé API Smoobu' : 'Smoobu API key'} type="password" autoComplete="off" value={key} onValue={setKey}
+                  placeholder={keyExists ? (fr ? 'Enregistrée. Saisir pour remplacer' : 'Saved. Type to replace') : 'usr_live_...'} />
+                <FormField label={fr ? 'Secret API Smoobu' : 'Smoobu API secret'} type="password" autoComplete="off" value={secret} onValue={setSecret}
+                  placeholder={fr ? 'Affiché une seule fois' : 'Shown only once'}
+                  hint={fr
+                    ? 'Smoobu : Settings → Developers → API keys. Le secret s’affiche à la création de la clé et sert à signer les requêtes (HMAC).'
+                    : 'Smoobu Settings → Developers → API keys. The secret is shown when the key is created; requests are signed with it (HMAC).'} />
+
+                <button type="submit" disabled={saving || !key.trim()} className="btn-primary w-full">
+                  {saving && <Loader2 size={18} className="animate-spin" aria-hidden />}
+                  {saving ? (fr ? 'Vérification…' : 'Validating…') : (fr ? 'Enregistrer la clé' : 'Save API key')}
+                </button>
+
+                <div aria-live="polite">
+                  {saveStatus === 'error' && (
+                    <p className="bg-danger-tint text-danger rounded-xl p-3 flex items-center gap-2 text-sm"><X size={18} className="flex-none" aria-hidden />{errorText(errorMessage)}</p>
+                  )}
+                  {saveStatus === 'success' && (
+                    <p className="bg-tint text-accent rounded-xl p-3 flex items-center gap-2 text-sm"><Check size={18} className="flex-none" aria-hidden />{fr ? 'Clé enregistrée' : 'API key saved'}</p>
+                  )}
+                </div>
+
+                <div className="bg-soft rounded-xl p-3 text-[13px]">
+                  <p className="font-semibold mb-1">{fr ? 'Comment ça marche' : 'How it works'}</p>
+                  <ul className="text-muted space-y-1 list-disc pl-4">
+                    <li>{fr ? 'Avec une clé Smoobu, les champs iCal des logements sont masqués.' : 'With a Smoobu key, the iCal fields of your properties are hidden.'}</li>
+                    <li>{fr ? 'Les réservations se synchronisent toutes seules, avec les informations des voyageurs.' : 'Bookings sync automatically, with full guest details.'}</li>
+                    <li>{fr ? 'Touchez « Synchroniser » pour lancer une synchronisation tout de suite.' : 'Tap “Sync” to start a sync right away.'}</li>
+                  </ul>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {keyExists && (
+            <div>
+              <button type="button" className={ROW} disabled={syncing} onClick={syncBookings}>
+                <RowContent icon={RefreshCw} title={syncing ? (fr ? 'Synchronisation…' : 'Syncing…') : (fr ? 'Synchroniser' : 'Sync')}
+                  detail={fr ? 'Toutes les réservations' : 'All bookings'}
+                  end={syncing ? <Loader2 size={20} className="animate-spin text-muted flex-none" aria-hidden /> : chevron} />
+              </button>
+              <div aria-live="polite">
+                {syncResult && (
+                  <div className={`mx-4 mb-4 rounded-xl p-3 flex items-start gap-2 text-sm ${syncResult.error ? 'bg-danger-tint text-danger' : 'bg-tint text-accent'}`}>
+                    {syncResult.error ? <X size={18} className="flex-none" aria-hidden /> : <Check size={18} className="flex-none" aria-hidden />}
+                    {syncResult.error ? <p>{errorText(syncResult.error)}</p> : (
+                      <div className="space-y-1">
+                        <p className="font-semibold">{fr ? 'Synchronisation terminée' : 'Sync completed'}</p>
+                        <p>{fr ? 'Logements synchronisés' : 'Properties synced'}{fr ? ' : ' : ': '}{syncResult.synced}</p>
+                        <p>{fr ? 'Réservations complétées' : 'Bookings enriched'}{fr ? ' : ' : ': '}{syncResult.totalEnriched}</p>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            )}
-          </div>
-        )}
-
-        <div className="bg-tint rounded-lg p-3 text-sm text-accent">
-          <p className="font-medium mb-1">How it works</p>
-          <ul className="text-xs space-y-1 list-disc list-inside">
-            <li>When you add a Smoobu API key, iCal fields will be hidden</li>
-            <li>Bookings will be synced automatically with full guest details</li>
-            <li>Click "Sync Bookings Now" to manually trigger a sync</li>
-          </ul>
+            </div>
+          )}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

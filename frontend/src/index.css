@@ -5,9 +5,11 @@
 /* Design tokens (docs/mockup: Kozy glow-up). RGB triplets so Tailwind can add alpha. */
 :root {
   color-scheme: light;
-  --page: 246 245 242;
+  --page: 255 255 255;
   --surface: 255 255 255;
-  --line: 230 227 221;
+  --line: 227 229 232;
+  /* Light grey for hover, neutral pills and switch tracks: the page itself is white. */
+  --soft: 243 244 246;
   --ink: 27 30 35;
   --muted: 94 101 112;
   --accent: 13 122 104;
@@ -26,6 +28,7 @@
 .dark {
   color-scheme: dark;
   --page: 24 26 31;
+  --soft: 24 26 31;
   --surface: 35 39 47;
   --line: 52 57 68;
   --ink: 232 235 240;
@@ -56,10 +59,10 @@
   .card { @apply bg-surface border border-line rounded-xl; }
   .tile { @apply w-10 h-10 rounded-[10px] flex items-center justify-center bg-tint text-accent flex-none; }
   .pill { @apply inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap; }
-  .icon-btn { @apply w-11 h-11 rounded-xl flex items-center justify-center text-ink hover:bg-page; }
+  .icon-btn { @apply w-11 h-11 rounded-xl flex items-center justify-center text-ink hover:bg-soft; }
   .btn { @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl text-[15px] font-semibold disabled:opacity-50 disabled:cursor-not-allowed; }
   .btn-primary { @apply btn bg-accent text-accent-ink hover:bg-accent-hover; }
-  .btn-secondary { @apply btn border border-line text-ink hover:bg-page; }
+  .btn-secondary { @apply btn border border-line text-ink hover:bg-soft; }
   .chip { @apply inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full border border-line bg-surface text-[13px] font-semibold text-ink whitespace-nowrap; }
   .chip-on { @apply border-accent bg-tint text-accent; }
   .page-title { @apply text-[26px] leading-tight font-semibold; }
