@@ -63,6 +63,10 @@ Change `--page` and `--line` in `frontend/src/index.css`, `background_color` in 
 `theme-color` in `index.html`. `bg-page` also marks hover and switch backgrounds, which would vanish
 on white: give those a light grey of their own.
 
+## Booking card (owner, 29 December 2026)
+
+It opens as a pop-up in the middle of the screen, as today, not as a sheet at the bottom.
+
 ## Nothing lost (owner, 29 December 2026)
 
 No change ships if it drops a row below. Tick each row in light and dark, at 390 and 1280 px.
