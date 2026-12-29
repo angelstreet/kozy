@@ -49,9 +49,10 @@ export default defineConfig({
   ],
   build: {
     target: 'esnext',
+    cssTarget: ['chrome100', 'safari15'], // keeps min-width media queries, which older browsers need
   },
   resolve: {
-    alias: { '@': path.resolve(__dirname, 'src') },
+    alias: { '@': path.resolve(import.meta.dirname, 'src') },
   },
   base: process.env.VITE_BASE_PATH || '/kozy/',
   server: {

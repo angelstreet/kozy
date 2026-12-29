@@ -8,7 +8,7 @@ PriceLabs, all optional.
 
 When a user asks to install or try Kozy, this is all of it. Do not ask them for keys: none is needed.
 
-1. Check `node -v`: 22 or newer (tested on 24). Ports 3002 and 5002 must be free.
+1. Check `node -v`: 22 (from 22.12) or 24. Ports 3002 and 5002 must be free.
 2. Run:
    ```bash
    git clone https://github.com/angelstreet/kozy.git
@@ -37,7 +37,7 @@ To put it online for real use: [docs/DEPLOY.md](docs/DEPLOY.md).
 | Symptom | Cause and fix |
 |---|---|
 | `ENCRYPTION_KEY not found` | The API was started without `npm run dev`. Use it, or export a key of 64 hex characters |
-| `.env: not found` or `bad option: --env-file` | Node is too old, or `tsx` was called directly. Use `npm run dev` with Node 22+ |
+| `.env: not found` or `bad option: --env-file` | Node is too old, or `tsx` was called directly. Use `npm run dev` with Node 22.12+ |
 | `EADDRINUSE`, or Vite picks another port | Something already uses 5002 or 3002. The proxy target (5002) is in `frontend/vite.config.ts` |
 | Page loads but every call fails | The API is down: read the `[be]` lines of `npm run dev` |
 | Not reachable from another machine | On purpose: without Clerk there is no sign-in, so it stays on 127.0.0.1. Use an SSH tunnel, or set up Clerk |
