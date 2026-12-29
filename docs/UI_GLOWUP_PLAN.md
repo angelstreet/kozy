@@ -56,6 +56,17 @@ confirmation showing the property and dates. See PLAN Phase 3.
 Tap a free night to see and change its price and minimum stay. Needs rates routes, and a decision on
 who sets prices while PriceLabs still pushes them. See PLAN Phase 4.
 
+## Light theme (owner, 29 December 2026)
+
+The light theme is white, not beige: page `#FFFFFF` (now `#F6F5F2`), lines `#E3E5E8`. Dark stays as is.
+Change `--page` and `--line` in `frontend/src/index.css`, `background_color` in `vite.config.ts` and
+`theme-color` in `index.html`. `bg-page` also marks hover and switch backgrounds, which would vanish
+on white: give those a light grey of their own.
+
+## Booking card (owner, 29 December 2026)
+
+It opens as a pop-up in the middle of the screen, as today, not as a sheet at the bottom.
+
 ## Nothing lost (owner, 29 December 2026)
 
 No change ships if it drops a row below. Tick each row in light and dark, at 390 and 1280 px.
