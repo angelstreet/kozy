@@ -87,7 +87,7 @@ function LocalAuthProvider({ children }: { children: ReactNode }) {
     // Auto-set cleanerId when switching to cleaner role in local dev
     if (r === 'cleaner') {
       // Try dynamic lookup, fall back to cached value
-      fetch('/api/cleaners/by-email?email=cleaner%40example.com')
+      fetch(`${API_BASE}/cleaners/by-email?email=cleaner%40example.com`)
         .then(res => res.ok ? res.json() : null)
         .then(data => { if (data?.id) { setCleanerId(data.id); localStorage.setItem('kozy_cleaner_id', String(data.id)); } })
         .catch(() => {});
@@ -99,7 +99,7 @@ function LocalAuthProvider({ children }: { children: ReactNode }) {
 
   const lookupCleanerId = async (email: string) => {
     try {
-      const res = await fetch(`/api/cleaners/by-email?email=${encodeURIComponent(email)}`);
+      const res = await fetch(`${API_BASE}/cleaners/by-email?email=${encodeURIComponent(email)}`);
       if (res.ok) {
         const data = await res.json();
         if (data.id) { setCleanerId(data.id); localStorage.setItem('kozy_cleaner_id', String(data.id)); }
