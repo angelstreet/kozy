@@ -4,6 +4,7 @@ import { Building2, CheckCircle2, Clock, Eye, EyeOff, MoreVertical, PauseCircle,
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
+import { missingIncomeHint, monthlyCashflow } from '@/lib/cashflow';
 import { useProperties, Property } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { isBlock } from './Dashboard';
@@ -100,7 +101,7 @@ export default function Properties() {
 
       <div className="card divide-y divide-line">
         {properties.map(p => {
-          const cashflow = (p.monthly_revenue || 0) - (p.monthly_charges || 0) - (p.credit_mensuel || 0);
+          const cashflow = monthlyCashflow(p.monthly_revenue, p.monthly_charges, p.credit_mensuel);
           return (
             <div key={p.id} className="pl-4 pr-2 py-3 flex items-start gap-3">
               <span className="tile" style={{ color: `color-mix(in srgb, ${p.color} 65%, rgb(var(--ink)))`, backgroundColor: `color-mix(in srgb, ${p.color} 15%, transparent)` }}>
@@ -115,11 +116,12 @@ export default function Properties() {
                 <p className="text-muted">
                   {p.address && <>{p.address} · </>}{fr ? 'Ménage' : 'Cleaning'} {money(Number(p.rate) || 0)}
                 </p>
-                {(p.ical_airbnb || p.ical_booking || cashflow !== 0) && (
+                {(p.ical_airbnb || p.ical_booking || (cashflow !== 'empty' && cashflow !== 0)) && (
                   <p className="flex flex-wrap gap-1.5 pt-0.5">
                     {p.ical_airbnb && <span className="pill bg-air-tint text-air">Airbnb</span>}
                     {p.ical_booking && <span className="pill bg-info-tint text-info">Booking.com</span>}
-                    {cashflow !== 0 && (
+                    {cashflow === 'missing-income' && <span className="pill bg-soft text-muted">{missingIncomeHint(fr)}</span>}
+                    {typeof cashflow === 'number' && cashflow !== 0 && (
                       <span className={`pill ${cashflow > 0 ? 'bg-tint text-accent' : 'bg-danger-tint text-danger'}`}>
                         {cashflow > 0 ? '+' : ''}{money(cashflow)} / {fr ? 'mois' : 'month'}
                       </span>

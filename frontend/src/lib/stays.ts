@@ -61,6 +61,33 @@ export function nightsInPeriod(b: StayRecord, start: string, end: string): numbe
   return Math.max(0, nightsBetween(from, to));
 }
 
+/** Booked nights in the period: a night counts once per property, however many bookings cover it. */
+export function bookedNights(stays: StayRecord[], start: string, end: string): number {
+  const booked = new Set<string>();
+  for (const b of stays) {
+    const first = Date.parse(b.checkin_date > start ? b.checkin_date : start);
+    for (let i = 0; i < nightsInPeriod(b, start, end); i++) booked.add(`${b.property_id}|${first + i * 86400000}`);
+  }
+  return booked.size;
+}
+
+/** Booked nights over available nights, in percent. Today and Results both use this. */
+export function occupancyRate(stays: StayRecord[], propertyCount: number, start: string, end: string): number {
+  const available = propertyCount * nightsBetween(start, end);
+  return available > 0 ? Math.min(100, Math.round((bookedNights(stays, start, end) / available) * 100)) : 0;
+}
+
+/** The months a period covers, for a KPI caption: "December", "December 2026 – February 2027" or "2026". */
+export function periodCaption(start: string, end: string, locale: string): string {
+  const at = (d: string, offset = 0) => new Date(Date.parse(d) + offset);
+  const format = (d: Date, options: Intl.DateTimeFormatOptions) => d.toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
+  const first = at(start);
+  const last = at(end, -86400000);
+  if (start.endsWith('-01-01') && nightsBetween(start, end) >= 365) return String(first.getUTCFullYear());
+  if (start.slice(0, 7) === last.toISOString().slice(0, 7)) return format(first, { month: 'long' });
+  return `${format(first, { month: 'short', year: 'numeric' })} – ${format(last, { month: 'short', year: 'numeric' })}`;
+}
+
 /** The full booking price, counted in the period of the check-in. A stay is never split over two months. */
 export function revenueInPeriod(b: StayRecord, start: string, end: string): number {
   return b.checkin_date >= start && b.checkin_date < end ? Number(b.price) || 0 : 0;

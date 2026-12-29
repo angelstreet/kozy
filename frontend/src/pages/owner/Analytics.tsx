@@ -2,7 +2,7 @@ import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { normalizeSource, getSourceColor, getSourceLabel } from '@/components/owner/bookingActivityUtils';
 import { useProperties } from '@/hooks/useProperties';
-import { averageRate, guestStays, nightsInPeriod, revenueInPeriod, ymd, type StayRecord } from '@/lib/stays';
+import { averageRate, bookedNights, guestStays, nightsInPeriod, occupancyRate, periodCaption, revenueInPeriod, ymd, type StayRecord } from '@/lib/stays';
 import { useEffect, useMemo, useState } from 'react';
 import { TrendingUp } from 'lucide-react';
 import AnalyticsFilters from '@/components/analytics/AnalyticsFilters';
@@ -192,19 +192,18 @@ export default function Analytics() {
   }, [properties, selectedPropertyId]);
 
   const totalRevenue = useMemo(() => enriched.reduce((sum, booking) => sum + booking.revenue, 0), [enriched]);
-  const totalBookedNights = useMemo(() => enriched.reduce((sum, booking) => sum + booking.nights, 0), [enriched]);
+  const totalBookedNights = useMemo(() => bookedNights(enriched, rangeStartStr, rangeEndStr), [enriched, rangeEndStr, rangeStartStr]);
   const actualPeriodDays = useMemo(() => Math.round((range.end.getTime() - range.start.getTime()) / 86400000), [range.end, range.start]);
 
-  const occupancyPct = useMemo(() => {
-    const numProps = selectedPropertyId !== null ? 1 : properties.length;
-    const denominator = numProps * actualPeriodDays;
-    return denominator > 0 ? Math.min(100, Math.round((totalBookedNights / denominator) * 100)) : 0;
-  }, [actualPeriodDays, properties.length, selectedPropertyId, totalBookedNights]);
+  const occupancyPct = useMemo(
+    () => occupancyRate(enriched, selectedPropertyId !== null ? 1 : properties.length, rangeStartStr, rangeEndStr),
+    [enriched, properties.length, rangeEndStr, rangeStartStr, selectedPropertyId],
+  );
 
   const avgStay = useMemo(() => {
     if (enriched.length === 0) return 0;
-    return +(totalBookedNights / enriched.length).toFixed(1);
-  }, [enriched.length, totalBookedNights]);
+    return +(enriched.reduce((sum, booking) => sum + booking.nights, 0) / enriched.length).toFixed(1);
+  }, [enriched]);
 
   const avgRate = useMemo(() => averageRate(enriched, rangeStartStr, rangeEndStr), [enriched, rangeEndStr, rangeStartStr]);
 
@@ -237,14 +236,11 @@ export default function Analytics() {
   }, [payments, rangeEndStr, rangeStartStr, selectedPropertyId]);
 
   const propertyStats = useMemo<PropertySummaryRow[]>(() => {
-    const startMs = Date.parse(rangeStartStr);
-    const endMs = Date.parse(rangeEndStr);
     const map: Record<number, {
       name: string;
       color: string;
       bookings: number;
       revenue: number;
-      ranges: Array<[number, number]>;
     }> = {};
 
     enriched.forEach(booking => {
@@ -254,38 +250,17 @@ export default function Analytics() {
           color: booking.property_color || '#6B7280',
           bookings: 0,
           revenue: 0,
-          ranges: [],
         };
       }
       map[booking.property_id].bookings += 1;
       map[booking.property_id].revenue += booking.revenue;
-      map[booking.property_id].ranges.push([
-        Math.max(new Date(booking.checkin_date).getTime(), startMs),
-        Math.min(new Date(booking.checkout_date).getTime(), endMs),
-      ]);
     });
 
     return Object.entries(map)
       .map(([id, summary]) => {
-        const sorted = [...summary.ranges].sort((a, b) => a[0] - b[0]);
-        let uniqueMs = 0;
-        let currentStart = -1;
-        let currentEnd = -1;
-
-        for (const [start, end] of sorted) {
-          if (start > currentEnd) {
-            if (currentEnd > currentStart) uniqueMs += currentEnd - currentStart;
-            currentStart = start;
-            currentEnd = end;
-          } else {
-            currentEnd = Math.max(currentEnd, end);
-          }
-        }
-
-        if (currentEnd > currentStart) uniqueMs += currentEnd - currentStart;
-
-        const nights = Math.round(uniqueMs / 86400000);
         const propertyId = Number(id);
+        const own = enriched.filter(booking => booking.property_id === propertyId);
+        const nights = bookedNights(own, rangeStartStr, rangeEndStr);
         const cleaningCostForProperty = cleanerCostByProperty[propertyId] || 0;
         const net = summary.revenue - cleaningCostForProperty;
         return {
@@ -295,14 +270,14 @@ export default function Analytics() {
           bookings: summary.bookings,
           nights,
           revenue: summary.revenue,
-          occupancy: actualPeriodDays > 0 ? Math.min(100, Math.round((nights / actualPeriodDays) * 100)) : 0,
+          occupancy: occupancyRate(own, 1, rangeStartStr, rangeEndStr),
           cleaningCost: cleaningCostForProperty,
           net,
-          avgRate: averageRate(enriched.filter(booking => booking.property_id === propertyId), rangeStartStr, rangeEndStr),
+          avgRate: averageRate(own, rangeStartStr, rangeEndStr),
         };
       })
       .sort((a, b) => b.revenue - a.revenue);
-  }, [actualPeriodDays, cleanerCostByProperty, enriched, rangeEndStr, rangeStartStr]);
+  }, [cleanerCostByProperty, enriched, rangeEndStr, rangeStartStr]);
 
   const distributionData = useMemo<DistributionDatum[]>(
     () => propertyStats.map(property => ({ name: property.name, value: Math.round(property.revenue), color: property.color })),
@@ -552,6 +527,7 @@ export default function Analytics() {
         <PerformanceTab
           lang={lang}
           occupancyPct={occupancyPct}
+          occupancyPeriod={periodCaption(rangeStartStr, rangeEndStr, lang === 'fr' ? 'fr-FR' : 'en-GB')}
           avgStay={avgStay}
           avgRate={avgRate}
           totalBookedNights={totalBookedNights}

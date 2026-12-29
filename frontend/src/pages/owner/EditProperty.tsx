@@ -5,6 +5,7 @@ import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
 import { API_BASE } from '@/apiBase';
 import FormField, { PROPERTY_COLORS } from '@/components/FormField';
+import { missingIncomeHint, monthlyCashflow } from '@/lib/cashflow';
 
 export default function EditProperty() {
   const { id } = useParams<{ id: string }>();
@@ -97,17 +98,19 @@ export default function EditProperty() {
             <FormField label={fr ? 'Crédit mensuel (€)' : 'Monthly loan (€)'} className="col-span-2" type="number" value={form.credit_mensuel || ''} onValue={v => upd('credit_mensuel', Number(v) || 0)} placeholder="650" />
           </div>
           {/* Cashflow summary */}
-          {(form.monthly_revenue > 0 || form.monthly_charges > 0 || form.credit_mensuel > 0) && (() => {
-            const monthlyCashflow = form.monthly_revenue - form.monthly_charges - form.credit_mensuel;
-            const annualCashflow = monthlyCashflow * 12;
+          {(() => {
+            const cashflow = monthlyCashflow(form.monthly_revenue, form.monthly_charges, form.credit_mensuel);
+            if (cashflow === 'empty') return null;
+            if (cashflow === 'missing-income') return <p className="mt-3 p-3 rounded-xl bg-soft text-sm text-muted">{missingIncomeHint(fr)}</p>;
+            const annualCashflow = cashflow * 12;
             const totalInvestment = (form.purchase_price || 0) + (form.travaux || 0);
             const roi = totalInvestment > 0 ? (annualCashflow / totalInvestment) * 100 : 0;
             return (
-              <div className={`mt-3 p-3 rounded-xl ${monthlyCashflow >= 0 ? 'bg-tint' : 'bg-danger-tint'}`}>
+              <div className={`mt-3 p-3 rounded-xl ${cashflow >= 0 ? 'bg-tint' : 'bg-danger-tint'}`}>
                 <div className="flex justify-between text-sm">
                   <span>{fr ? 'Trésorerie mensuelle' : 'Monthly cash flow'}</span>
-                  <span className={`font-semibold ${monthlyCashflow >= 0 ? 'text-accent' : 'text-danger'}`}>
-                    {monthlyCashflow >= 0 ? '+' : ''}{money(monthlyCashflow)}
+                  <span className={`font-semibold ${cashflow >= 0 ? 'text-accent' : 'text-danger'}`}>
+                    {cashflow >= 0 ? '+' : ''}{money(cashflow)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm mt-1">
