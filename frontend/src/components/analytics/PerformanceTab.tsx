@@ -3,6 +3,7 @@ import { ChannelSummary, PropertySummaryRow } from './types';
 type Props = {
   lang: string;
   occupancyPct: number;
+  occupancyPeriod: string;
   avgStay: number;
   avgRate: number;
   totalBookedNights: number;
@@ -21,6 +22,7 @@ function getOccupancyTone(occupancyPct: number) {
 export default function PerformanceTab({
   lang,
   occupancyPct,
+  occupancyPeriod,
   avgStay,
   avgRate,
   totalBookedNights,
@@ -34,7 +36,7 @@ export default function PerformanceTab({
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="bg-surface rounded-2xl p-4 border border-line">
           <p className="text-xs text-muted uppercase tracking-wide">
-            {lang === 'fr' ? 'Occupation' : 'Occupancy'}
+            {lang === 'fr' ? 'Occupation' : 'Occupancy'} · {occupancyPeriod}
           </p>
           <p className={`text-3xl font-semibold mt-2 ${getOccupancyTone(occupancyPct)}`}>{occupancyPct}%</p>
         </div>

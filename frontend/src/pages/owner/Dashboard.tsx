@@ -7,7 +7,7 @@ import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { reportLabel } from '@/components/visit';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
-import { guestStays, nightsBetween as nights, totalRevenue, ymd } from '@/lib/stays';
+import { guestStays, nightsBetween as nights, occupancyRate, totalRevenue, ymd } from '@/lib/stays';
 
 interface Booking {
   id: number;
@@ -49,10 +49,11 @@ function shortName(name: string) {
   return `${first} ${parts[parts.length - 1].charAt(0).toUpperCase()}.`;
 }
 
-function Kpi({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Kpi({ label, period, value, tone }: { label: string; period?: string; value: string; tone?: string }) {
   return (
     <div className="card p-3 text-center">
       <div className="text-xs text-muted truncate" title={label}>{label}</div>
+      {period && <div className="text-[11px] text-muted">{period}</div>}
       <div className={`text-xl font-semibold mt-1 tabular-nums ${tone || ''}`}>{value}</div>
     </div>
   );
@@ -108,12 +109,6 @@ export default function Dashboard() {
     const departures = guests.filter(b => b.checkout_date === today);
     const in30 = ymd(addDays(now, 30));
     const in7 = ymd(addDays(now, 7));
-    let booked = 0;
-    for (const b of guests) {
-      const s = b.checkin_date > today ? b.checkin_date : today;
-      const e = b.checkout_date < in30 ? b.checkout_date : in30;
-      if (e > s) booked += nights(s, e);
-    }
     const [y, m] = today.split('-').map(Number);
     const revenue = totalRevenue(guests, ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 1)));
     const weekArrivals = guests.filter(b => b.checkin_date > today && b.checkin_date <= in7).length;
@@ -127,7 +122,7 @@ export default function Dashboard() {
       .slice(0, 3);
     return {
       arrivals, departures, upcoming, weekArrivals, revenue,
-      occupancy: properties.length ? Math.round((booked / (properties.length * 30)) * 100) : 0,
+      occupancy: occupancyRate(guests, properties.length, today, in30),
       byProperty: properties.map(p => {
         const mine = guests.filter(b => b.property_id === p.id);
         const current = mine.find(b => b.checkin_date <= today && b.checkout_date > today);
@@ -188,7 +183,7 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <Kpi label={fr ? 'Occupation' : 'Occupancy'} value={`${view.occupancy} %`} />
+        <Kpi label={fr ? 'Occupation' : 'Occupancy'} period={fr ? '30 prochains jours' : 'next 30 days'} value={`${view.occupancy} %`} />
         <Kpi label={fr ? 'Ce mois-ci' : 'This month'} value={money(view.revenue)} />
         <Kpi label={fr ? 'Arrivées 7 j' : 'Arrivals, 7 d'} value={String(view.weekArrivals)} />
       </div>
