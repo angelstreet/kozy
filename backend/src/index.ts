@@ -863,6 +863,8 @@ async function externalTokenOwner(c: any): Promise<string | null> {
   });
   const row = result.rows[0] as any;
   if (!row) return null;
+  // 'dev-user' sees every home: it only exists without Clerk
+  if (row.user_id === 'dev-user' && process.env.CLERK_SECRET_KEY) return null;
   await db.execute({ sql: 'UPDATE api_token SET last_used_at = ? WHERE id = ?', args: [new Date().toISOString(), row.id] });
   return String(row.user_id);
 }

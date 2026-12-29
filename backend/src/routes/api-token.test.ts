@@ -45,3 +45,14 @@ test('regenerate and revoke leave the tokens of the other owners alone', async (
   assert.equal(await homes(a2), 401);
   assert.deepEqual(await homes(b), ['Flat B']);
 });
+
+test("a local 'dev-user' token opens nothing once Clerk is on", async () => {
+  const token = await tokenOf('dev-user');
+  assert.deepEqual(await homes(token), ['Flat A', 'Flat B']);
+  process.env.CLERK_SECRET_KEY = 'sk_test_x';
+  try {
+    assert.equal(await homes(token), 401);
+  } finally {
+    delete process.env.CLERK_SECRET_KEY;
+  }
+});

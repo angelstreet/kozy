@@ -60,7 +60,7 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/routes/`: the newer routes, one file per subject. Put new ones here and register them in `index.ts`.
 - `backend/src/{cleaning,messaging,pricing}/`: the logic behind those routes.
 - `backend/src/db.ts` and `migrations/`: schema. Migrations run at startup, so each must be safe to run again.
-- `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, everyone is `dev-user`.
+- `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, the `X-Local-User-Id` header, or `dev-user`.
 - `frontend/src/App.tsx`: pages and routes. `pages/owner/` and `pages/cleaner/` are the two roles.
 - `frontend/src/i18n/`: texts in English and French. Always change both files.
 - `api/index.ts` and `vercel.json`: production entry point. `scripts/openclaw/`: the owner's own scheduled jobs.

@@ -188,7 +188,13 @@ export async function migrate() {
 
   // Each API token belongs to one owner
   const tokenCols = (await db.execute('PRAGMA table_info(api_token)')).rows.map((c: any) => c.name ?? c[1]);
-  if (!tokenCols.includes('user_id')) await db.execute('ALTER TABLE api_token ADD COLUMN user_id TEXT');
+  if (!tokenCols.includes('user_id')) {
+    try {
+      await db.execute('ALTER TABLE api_token ADD COLUMN user_id TEXT');
+    } catch (err: any) {
+      if (!/duplicate column/i.test(String(err?.message))) throw err; // another instance starting at the same time added it
+    }
+  }
 
   // Add status column to booking table
   const bookingCols = await db.execute("PRAGMA table_info(booking)");

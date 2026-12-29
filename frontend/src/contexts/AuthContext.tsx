@@ -63,16 +63,8 @@ function ClerkAuthProvider({ children }: { children: ReactNode }) {
 }
 
 function LocalAuthProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<Role>(() => {
-    // Local dev: check localStorage first, default to 'owner'
-    const saved = localStorage.getItem('kozy_role');
-    if (saved === 'owner' || saved === 'cleaner') return saved;
-    if (!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY) return 'owner';
-    return null;
-  });
-
-  // The API reads this id from the X-Local-User-Id header (see api.ts). 'dev-cleaner' is the demo cleaner of `npm run seed`.
-  const setRole = (r: Role) => {
+  // The API reads kozy_user_id from the X-Local-User-Id header (see api.ts). 'dev-cleaner' is the demo cleaner of `npm run seed`.
+  const saveRole = (r: Role) => {
     if (r) {
       localStorage.setItem('kozy_role', r);
       localStorage.setItem('kozy_user_id', r === 'cleaner' ? 'dev-cleaner' : 'dev-user');
@@ -80,6 +72,20 @@ function LocalAuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('kozy_role');
       localStorage.removeItem('kozy_user_id');
     }
+  };
+  const [role, setRoleState] = useState<Role>(() => {
+    // Local dev: check localStorage first, default to 'owner'
+    const saved = localStorage.getItem('kozy_role');
+    if (saved === 'owner' || saved === 'cleaner') {
+      saveRole(saved); // also sets the account, which older versions did not save
+      return saved;
+    }
+    if (!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY) return 'owner';
+    return null;
+  });
+
+  const setRole = (r: Role) => {
+    saveRole(r);
     setRoleState(r);
   };
 
