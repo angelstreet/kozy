@@ -115,6 +115,12 @@ export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = f
   return allBookings;
 }
 
+/**
+ * The query for the reservations that arrive on one day. `from` as well: with the arrival dates alone, Smoobu leaves out
+ * a stay that has already ended (measured 2026-12-29), so an ended stay could not be found again.
+ */
+export const arrivingOn = (day: string) => ({ from: day, arrivalFrom: day, arrivalTo: day, pageSize: '100' });
+
 /** How a Smoobu reservation is named in our booking table. */
 export const referenceOf = (r: Pick<SmoobuReservation, 'id' | 'reference-id'>) => r['reference-id'] || `smoobu-${r.id}`;
 

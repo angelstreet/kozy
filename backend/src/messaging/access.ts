@@ -1,7 +1,7 @@
 import db from '../db.js';
 import { decryptApiKey } from '../encryption.js';
 import { parseSmoobuCredentials, smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
-import type { SmoobuReservation } from '../smoobu-sync.js';
+import { arrivingOn, type SmoobuReservation } from '../smoobu-sync.js';
 
 export type MessagingErrorCode =
   | 'smoobu_not_connected' | 'smoobu_auth' | 'smoobu_rate_limit' | 'smoobu_unavailable'
@@ -95,9 +95,7 @@ export async function resolveBookingId(userId: string, creds: SmoobuCredentials,
   if (!reference || !row.smoobu_apartment_id) {
     throw new MessagingError('booking_not_smoobu', 409, 'This booking does not come from Smoobu');
   }
-  const query = new URLSearchParams({
-    apartmentId: String(row.smoobu_apartment_id), arrivalFrom: String(row.checkin_date), arrivalTo: String(row.checkin_date), pageSize: '100',
-  });
+  const query = new URLSearchParams({ apartmentId: String(row.smoobu_apartment_id), ...arrivingOn(String(row.checkin_date).slice(0, 10)) });
   const { bookings } = await smoobuGet<{ bookings?: SmoobuReservation[] }>(creds, `/api/reservations?${query}`);
   const match = (bookings || []).find((b) => b['reference-id'] === reference);
   if (!match) throw new MessagingError('booking_not_found', 404, 'Booking not found');
