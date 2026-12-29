@@ -101,6 +101,10 @@ def run_once():
     run = call('POST', '/api/cleaning/cron/run')
     for r in run.get('results', []):
         log(f"run mode={r.get('mode')} messages={r.get('messages')} error={r.get('error')} properties={json.dumps(r.get('properties'))}")
+    bookings = run.get('bookings') or []
+    for b in [bookings] if isinstance(bookings, dict) else bookings:
+        if b.get('error'):
+            log(f"booking sync failed: {b['error']}")
     if '--no-send' in sys.argv:
         return
 

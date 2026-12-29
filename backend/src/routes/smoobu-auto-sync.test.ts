@@ -130,3 +130,23 @@ test('a home not linked to an apartment does not receive every apartment’s sta
   assert.deepEqual(await rows(9), []);
   assert.equal((await rows(1)).length, 1);
 });
+
+test('a stay moved to another apartment leaves its first home', async () => {
+  await older(1, 'smoobu-1');
+  await older(2, 'x');
+  await older(3, 'x');
+  reservations = { 'key-owner': [stay(1, 78)] };
+  await syncSmoobuForAll();
+  assert.deepEqual((await rows(1)).map((r) => r.status), ['cancelled']);
+  assert.deepEqual((await rows(2)).filter((r) => r.reference === 'smoobu-1').map((r) => r.status), [null]);
+});
+
+test('a home that never had a stay asks for the whole history once, not every hour', async () => {
+  const start = Date.now();
+  await syncSmoobuForAll(new Date(start));
+  assert.ok(fetchesOf().every((u) => u.searchParams.get('from') === '2020-01-01'));
+  calls = [];
+  await syncSmoobuForAll(new Date(start + 60 * 60_000));
+  assert.equal(fetchesOf().length, 2);
+  assert.ok(fetchesOf().every((u) => u.searchParams.get('from') === plus(-90)));
+});

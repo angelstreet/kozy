@@ -120,7 +120,7 @@ export async function fetchSmoobuBookings(creds: SmoobuCredentials, fullSync = f
   while (page <= pageCount) {
     const response = await smoobuFetch(
       creds,
-      `/api/reservations?from=${fromDate}&to=${toDate}&page_size=100&page=${page}${showCancellation ? '&showCancellation=true' : ''}`,
+      `/api/reservations?from=${fromDate}&to=${toDate}&pageSize=100&page=${page}${showCancellation ? '&showCancellation=true' : ''}`,
       { signal },
     );
 
@@ -271,6 +271,11 @@ export async function applyReservations(propertyId: number, reservations: Smoobu
 
   let live = reservations.filter((r) => r.type !== 'cancellation');
   if (apartmentId) {
+    // Moved to another apartment in Smoobu: it no longer counts here. If this apartment has it too, the upsert below stands.
+    for (const r of live) {
+      if (!r.apartment?.id || r.apartment.id === Number(apartmentId)) continue;
+      statements.push({ sql: `UPDATE booking SET status = 'cancelled' WHERE property_id = ? AND reference_id = ?`, args: [propertyId, referenceOf(r)] });
+    }
     live = live.filter((r) => r.apartment?.id === Number(apartmentId));
   } else if (new Set(live.map((r) => r.apartment?.id)).size > 1) {
     live = []; // a home not linked to an apartment must not receive every apartment's stays
