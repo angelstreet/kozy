@@ -35,22 +35,32 @@ app.get('/api/properties/:id/pricing', async (c) => {
 
 const isPrice = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 10 && (v as number) <= 10_000;
 
-// The owner's usual, lowest and highest price. Used by Kozy's own prices only.
+const isFee = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1000;
+
+// The owner's price range (base, min and max together) and the cleaning fee included in each stay's total, both or
+// either: what is not sent stays as it was. Used by Kozy's own prices only.
 app.put('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
   const body = await c.req.json().catch(() => null);
-  const { base, min, max } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const fields = [!isPrice(base) && 'base', !isPrice(min) && 'min', !isPrice(max) && 'max'].filter(Boolean) as string[];
-  if (!fields.length && (min as number) > (base as number)) fields.push('min');
-  if (!fields.length && (max as number) < (base as number)) fields.push('max');
+  const { base, min, max, cleaning_fee: fee } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const withRange = fee === undefined || [base, min, max].some((v) => v !== undefined);
+  const fields: string[] = [];
+  if (withRange) {
+    fields.push(...[!isPrice(base) && 'base', !isPrice(min) && 'min', !isPrice(max) && 'max'].filter(Boolean) as string[]);
+    if (!fields.length && (min as number) > (base as number)) fields.push('min');
+    if (!fields.length && (max as number) < (base as number)) fields.push('max');
+  }
+  if (fee !== undefined && !isFee(fee)) fields.push('cleaning_fee');
   if (fields.length) return c.json({ error: 'invalid', fields }, 400);
-  await db.execute({
-    sql: `INSERT INTO pricing_settings (property_id, base_price, min_price, max_price, updated_at) VALUES (?, ?, ?, ?, datetime('now'))
-          ON CONFLICT(property_id) DO UPDATE SET base_price = excluded.base_price, min_price = excluded.min_price,
-            max_price = excluded.max_price, updated_at = excluded.updated_at`,
-    args: [Number(property.id), base as number, min as number, max as number],
-  });
+  const id = Number(property.id);
+  await db.batch([
+    // A row without a range holds zeros: the starting values apply.
+    { sql: 'INSERT OR IGNORE INTO pricing_settings (property_id, base_price, min_price, max_price) VALUES (?, 0, 0, 0)', args: [id] },
+    ...(withRange ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
+      args: [base as number, min as number, max as number, id] }] : []),
+    ...(fee !== undefined ? [{ sql: "UPDATE pricing_settings SET cleaning_fee = ?, updated_at = datetime('now') WHERE property_id = ?", args: [fee as number, id] }] : []),
+  ], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
 
@@ -65,11 +75,13 @@ async function recalculate(userId: string, property: any): Promise<boolean> {
   }
 }
 
-// Back to the starting values (PriceLabs' when connected, else from the prices shown in Smoobu).
+// The range goes back to the starting values (PriceLabs' when connected, else from the prices shown in Smoobu).
+// The cleaning fee is a fact about the home, not part of the range: it stays.
 app.delete('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
-  await db.execute({ sql: 'DELETE FROM pricing_settings WHERE property_id = ?', args: [Number(property.id)] });
+  await db.execute({ sql: "UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0, updated_at = datetime('now') WHERE property_id = ?",
+    args: [Number(property.id)] });
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
 
@@ -120,7 +132,7 @@ function hasCronSecret(provided: string | undefined): boolean {
 
 // Daily scheduler (auth skipped in index.ts, secret checked here). One property per call, so that a slow one cannot
 // take the others down with it: without `property` the answer lists the properties still to store today (none stored
-// yet, or PriceLabs incomplete), with `property` that one is stored.
+// yet, PriceLabs incomplete, or Smoobu's booking days missing), with `property` that one is stored.
 app.post('/api/pricing/run', async (c) => {
   if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
   const day = today();
@@ -128,7 +140,7 @@ app.post('/api/pricing/run', async (c) => {
     sql: `SELECT p.id, p.user_id, p.smoobu_apartment_id FROM property p
           LEFT JOIN pricing_run r ON r.property_id = p.id AND r.snapshot_date = ?
           WHERE p.smoobu_apartment_id IS NOT NULL AND p.user_id IS NOT NULL AND COALESCE(p.enabled, 1) = 1
-            AND (r.property_id IS NULL OR r.pricelabs IN (${RETRY_STATES.map(() => '?').join(', ')}))
+            AND (r.property_id IS NULL OR r.booking_days = 0 OR r.pricelabs IN (${RETRY_STATES.map(() => '?').join(', ')}))
           ORDER BY p.id`,
     args: [day, ...RETRY_STATES],
   })).rows as any[];

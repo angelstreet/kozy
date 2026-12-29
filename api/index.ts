@@ -13,7 +13,8 @@ const handler = async (req: Request) => {
   return handle(app)(req);
 };
 
-// One pricing snapshot reads Smoobu (20 s at most) then PriceLabs twice (12 s each).
+// One pricing snapshot reads the rates in Smoobu (20 s at most), then side by side the booking days in Smoobu (15 s) and
+// PriceLabs (24 s): 20 + max(15, 24) = 44 s at most.
 export const maxDuration = 60;
 
 export const GET = handler;
