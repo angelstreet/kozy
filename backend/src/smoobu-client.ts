@@ -66,7 +66,7 @@ export function signSmoobuRequest(
 export async function smoobuFetch(
   creds: SmoobuCredentials,
   pathWithQuery: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<Response> {
   const method = options.method || 'GET';
   const body = options.body === undefined ? '' : JSON.stringify(options.body);
@@ -77,5 +77,6 @@ export async function smoobuFetch(
     method,
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: body || undefined,
+    signal: options.signal,
   });
 }

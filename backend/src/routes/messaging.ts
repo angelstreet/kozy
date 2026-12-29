@@ -1,10 +1,12 @@
 import crypto from 'crypto';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import db from '../db.js';
 import {
   getSettings, loadPlaceholders, loadTemplates, previewMessages, replyToBooking, runMessaging, runMessagingForAll,
   savePlaceholder, saveSettings, type MessagingMode,
 } from '../messaging/engine.js';
+import { MessagingError } from '../messaging/access.js';
+import { getThread, listConversations, sendManualReply } from '../messaging/inbox.js';
 
 type Variables = {
   userId: string;
@@ -109,10 +111,43 @@ router.post('/api/messaging/reply/:bookingId', async (c) => {
   const { key, send } = await c.req.json();
   if (!key) return c.json({ error: 'key required' }, 400);
   try {
-    return c.json(await replyToBooking(c.get('userId'), Number(c.req.param('bookingId')), String(key), send === true));
+    return c.json(await replyToBooking(c.get('userId'), c.req.param('bookingId'), String(key), send === true));
   } catch (e: any) {
+    if (e instanceof MessagingError) return c.json({ error: e.message, code: e.code }, e.status);
     return c.json({ error: e.message }, 400);
   }
+});
+
+// --- Guest inbox. Every route checks that the booking belongs to the signed-in owner. ---
+
+function inboxError(c: Context, e: unknown) {
+  if (e instanceof MessagingError) return c.json({ error: e.message, code: e.code }, e.status);
+  console.error('Guest inbox error:', e instanceof Error ? e.message : e);
+  return c.json({ error: 'Unexpected error', code: 'internal' }, 500);
+}
+
+// Conversations, unanswered first. ?page=1&refresh=1
+router.get('/api/messaging/conversations', async (c) => {
+  try {
+    const page = Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1);
+    return c.json(await listConversations(c.get('userId'), page, c.req.query('refresh') === '1'));
+  } catch (e) { return inboxError(c, e); }
+});
+
+// One conversation. :booking is a Smoobu reservation id or a Kozy booking id.
+router.get('/api/messaging/conversations/:booking', async (c) => {
+  try {
+    return c.json(await getThread(c.get('userId'), c.req.param('booking')));
+  } catch (e) { return inboxError(c, e); }
+});
+
+// Send exactly this text to the guest, once per requestId. Body: { text, requestId, subject?, templateKey? }
+// Independent of the automatic off / dry_run / live mode, like a quick reply with send: true.
+router.post('/api/messaging/conversations/:booking/send', async (c) => {
+  try {
+    const body = await c.req.json().catch(() => ({}));
+    return c.json(await sendManualReply(c.get('userId'), c.req.param('booking'), body || {}));
+  } catch (e) { return inboxError(c, e); }
 });
 
 // Run now for the signed-in owner (same rules as the scheduler).
