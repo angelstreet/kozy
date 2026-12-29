@@ -103,13 +103,16 @@ app.post('/api/properties', async (c) => {
 });
 
 async function ownsProperty(userId: string, propertyId: number): Promise<boolean> {
+  if (!Number.isInteger(propertyId) || propertyId <= 0) return false;
   if (userId === 'dev-user') return true;
   return (await db.execute({ sql: 'SELECT 1 FROM property WHERE id = ? AND user_id = ?', args: [propertyId, userId] })).rows.length > 0;
 }
 
-// Every /api/properties/:id route is for the property's owner only.
-app.use('/api/properties/:id/*', async (c, next) => (
-  (await ownsProperty(c.get('userId'), Number(c.req.param('id')))) ? next() : c.json({ error: 'Not found' }, 404)));
+// Every /api/properties/:id route (edit, delete, toggle, sync, sub-resources) is for the property's owner only.
+const propertyOwnerOnly = async (c: any, next: any) => (
+  (await ownsProperty(c.get('userId'), Number(c.req.param('id')))) ? next() : c.json({ error: 'Not found' }, 404));
+app.use('/api/properties/:id', propertyOwnerOnly);
+app.use('/api/properties/:id/*', propertyOwnerOnly);
 
 /** Owners assign cleaners to their own properties only. */
 async function ownsAll(userId: string, assignments: unknown): Promise<boolean> {

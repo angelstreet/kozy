@@ -50,6 +50,34 @@ test('cleaners are assigned to own properties only', async () => {
   assert.equal(await count('SELECT COUNT(*) n FROM property_cleaner WHERE property_id = 2'), 1);
 });
 
+test('edit and delete refuse everyone but the owner, whatever the path looks like', async () => {
+  // owner-a and a cleaner account (no property of her own) try to change or remove owner-b's Flat B.
+  for (const user of ['owner-a', 'cleaner-account']) {
+    for (const url of ['/api/properties/2', '/api/properties/2/', '/api/properties/2//', '/api/properties/02', '/api/properties/2?x=1']) {
+      for (const [method, body] of [['PUT', { name: 'Hacked' }], ['PATCH', { enabled: false }], ['DELETE', undefined]] as const) {
+        assert.equal((await call(user, method, url, body)).status, 404, `${user} ${method} ${url}`);
+      }
+    }
+  }
+  assert.equal(await count("SELECT COUNT(*) n FROM property WHERE id = 2 AND name = 'Flat B' AND enabled = 1"), 1);
+
+  // A non-numeric id is a plain 404, not a 500 from the ownership query.
+  for (const url of ['/api/properties/abc', '/api/properties/2.json', '/api/properties/2/rates', '/api/properties/2/pricing']) {
+    for (const method of ['PUT', 'PATCH', 'DELETE'] as const) {
+      assert.equal((await call('owner-a', method, url, { name: 'Hacked' })).status, 404, `${method} ${url}`);
+    }
+  }
+  for (const [method, url] of [['GET', '/api/properties/2/pricing'], ['GET', '/api/properties/2/rates'], ['POST', '/api/properties/2/rates']] as const) {
+    assert.equal((await call('owner-a', method, url, method === 'POST' ? { from: '2026-12-01', to: '2026-12-03', price: 90 } : undefined)).status, 404, `${method} ${url}`);
+  }
+
+  // The owner still edits and deletes her own home.
+  assert.equal((await call('owner-b', 'PUT', '/api/properties/2', { name: 'Flat B2', address: '', checkout_time: '10:00', checkin_time: '16:00', cleaning_mins: 60, rate: 50, sunday_rate: 60, color: '#3B82F6' })).status, 200);
+  assert.equal(await count("SELECT COUNT(*) n FROM property WHERE id = 2 AND name = 'Flat B2'"), 1);
+  assert.equal((await call('owner-b', 'DELETE', '/api/properties/2')).status, 200);
+  assert.equal(await count('SELECT COUNT(*) n FROM property WHERE id = 2'), 0);
+});
+
 test('the owner can delete the property', async () => {
   assert.equal((await call('owner-a', 'DELETE', '/api/properties/1')).status, 200);
   assert.equal(await count('SELECT COUNT(*) n FROM property WHERE id = 1'), 0);
