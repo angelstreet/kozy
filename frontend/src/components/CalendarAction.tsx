@@ -6,7 +6,7 @@ import type { Property } from '@/hooks/useProperties';
 import { dateText, guestsText, moneyText, nightsBetween, nightsText } from './bookingFormat';
 import FormField from './FormField';
 import Modal from './Modal';
-import { addDays, isDate, localDate, minStayRange, priceRange, stayTotal, type Night } from './nightRates';
+import { addDays, defaultStay, isDate, localDate, minStayRange, priceRange, stayTotal, type Night } from './nightRates';
 import { smoobuFailure } from './smoobuFailure';
 
 type Kind = 'booking' | 'block' | 'price';
@@ -56,14 +56,30 @@ export default function CalendarAction({ properties, propertyId, date, onClose, 
 
   const [kind, setKind] = useState<Kind>(date ? 'price' : 'booking');
   const [property, setProperty] = useState(() => linked.find(p => p.id === propertyId)?.id ?? linked[0]?.id);
-  const [from, setFrom] = useState(date ?? today);
-  const [to, setTo] = useState(addDays(date ?? today, 1));
+  // The dates the owner typed; until then they are chosen from the property's free nights.
+  const [picked, setPicked] = useState<{ from: string; to: string } | null>(null);
+  const [year, setYear] = useState<{ property: number; nights: Night[] | 'error' } | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [ownTotal, setOwnTotal] = useState(false);
   const [nights, setNights] = useState<Night[] | 'loading' | 'error'>('loading');
   const [checked, setChecked] = useState(false);
   const [step, setStep] = useState<'form' | 'confirm' | 'saving' | 'done'>('form');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!property) return;
+    let current = true;
+    apiFetch(`/properties/${property}/rates?from=${today}&to=${addDays(today, 366)}`)
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => { if (current) setYear({ property, nights: d.nights }); })
+      .catch(() => { if (current) setYear({ property, nights: 'error' }); });
+    return () => { current = false; };
+  }, [property, today]);
+  const calendar = year && year.property === property ? year.nights : 'loading';
+  // From the clicked day, else from tonight; a clicked day with nothing free after it falls back to tonight.
+  const stay = Array.isArray(calendar) ? defaultStay(calendar, date ?? today, !!date) ?? defaultStay(calendar, today, false) : null;
+  // A price is changed on one night by default; a booking or a block starts at the minimum stay.
+  const { from, to } = picked ?? (stay ? { from: stay.from, to: kind === 'price' ? addDays(stay.from, 1) : stay.to } : { from: '', to: '' });
 
   const okDates = isDate(from) && isDate(to) && from >= today && to > from && to <= addDays(from, 366);
   useEffect(() => {
@@ -94,9 +110,13 @@ export default function CalendarAction({ properties, propertyId, date, onClose, 
     setForm(prev => ({ ...prev, [f]: v }));
   };
   const changeFrom = (v: string) => {
-    if (isDate(v)) setTo(isDate(to) && isDate(from) && to > from ? addDays(v, nightsBetween({ checkin_date: from, checkout_date: to })) : addDays(v, 1));
-    setFrom(v);
+    const length = isDate(to) && isDate(from) && to > from ? nightsBetween({ checkin_date: from, checkout_date: to }) : 1;
+    setPicked({ from: v, to: isDate(v) ? addDays(v, length) : to });
   };
+  const changeTo = (v: string) => setPicked({ from, to: v });
+  // The minimum stay is the one of the arrival night.
+  const minStay = known[0]?.min_stay ?? 0;
+  const tooShort = kind === 'booking' && count < minStay;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -192,11 +212,15 @@ export default function CalendarAction({ properties, propertyId, date, onClose, 
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <FormField label={kind === 'booking' ? (fr ? 'Arrivée' : 'Check-in') : (fr ? 'Du' : 'From')} type="date" value={from} min={today} onValue={changeFrom} className="min-w-0" />
-            <FormField label={kind === 'booking' ? (fr ? 'Départ' : 'Check-out') : (fr ? 'Au (matin)' : 'To (morning)')} type="date" value={to} min={isDate(from) ? addDays(from, 1) : today} onValue={setTo} className="min-w-0" />
+            <FormField label={kind === 'booking' ? (fr ? 'Départ' : 'Check-out') : (fr ? 'Au (matin)' : 'To (morning)')} type="date" value={to} min={isDate(from) ? addDays(from, 1) : today} onValue={changeTo} className="min-w-0" />
           </div>
 
           <p aria-live="polite" className={`text-sm flex items-start gap-2 min-h-[40px] ${!okDates || (taken && kind !== 'price') ? 'text-danger' : 'text-muted'}`}>
-            {!okDates ? <><AlertCircle size={16} className="flex-none mt-0.5" aria-hidden />{fr ? 'Choisissez des dates à venir, un an au maximum.' : 'Choose future dates, one year at most.'}</>
+            {!picked && calendar === 'loading' ? <><Loader2 size={16} className="animate-spin flex-none mt-0.5" aria-hidden />{fr ? 'Recherche des dates libres…' : 'Looking for free dates…'}</>
+              : !picked && !stay ? <><Info size={16} className="flex-none mt-0.5" aria-hidden />{calendar === 'error'
+                ? (fr ? 'Disponibilités illisibles : choisissez les dates.' : 'Availability could not be read: choose the dates.')
+                : (fr ? 'Aucune nuit libre dans les 12 prochains mois.' : 'No free night in the next 12 months.')}</>
+              : !okDates ? <><AlertCircle size={16} className="flex-none mt-0.5" aria-hidden />{fr ? 'Choisissez des dates à venir, un an au maximum.' : 'Choose future dates, one year at most.'}</>
               : nights === 'loading' ? <><Loader2 size={16} className="animate-spin flex-none mt-0.5" aria-hidden />{fr ? 'Lecture de Smoobu…' : 'Reading Smoobu…'}</>
               : nights === 'error' ? <><Info size={16} className="flex-none mt-0.5" aria-hidden />{fr ? 'Prix actuels indisponibles.' : 'Current prices unavailable.'}</>
               : <>
@@ -206,10 +230,17 @@ export default function CalendarAction({ properties, propertyId, date, onClose, 
                     ? (fr ? `${nightsText(taken, fr)} déjà prise${taken > 1 ? 's' : ''} sur ${count}` : `${taken} of ${nightsText(count, fr)} already taken`)
                     : (fr ? `${nightsText(count, fr)} libre${count > 1 ? 's' : ''}` : `${nightsText(count, fr)} free`)}
                   {' · '}{nightly(priceRange(known, fr))}
-                  {minStayRange(known) && ` · ${fr ? 'minimum' : 'minimum'} ${minStayRange(known)}`}
+                  {kind !== 'price' && !taken && count > 1 && suggested ? ` · ${moneyText(suggested, fr)} ${fr ? 'au total' : 'total'}` : ''}
+                  {minStayRange(known) && ` · minimum ${minStayRange(known)}`}
                 </span>
               </>}
           </p>
+          {okDates && tooShort && (
+            <p className="text-sm flex items-start gap-2 text-info"><Info size={16} className="flex-none mt-0.5" aria-hidden />
+              {fr ? `Séjour minimum de ${nightsText(minStay, fr)} pour cette arrivée. Vous pouvez quand même l’ajouter.`
+                : `The minimum stay for this arrival is ${nightsText(minStay, fr)}. You can still add it.`}
+            </p>
+          )}
 
           {kind === 'booking' && <>
             <div className="grid grid-cols-2 gap-2.5">
