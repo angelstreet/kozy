@@ -13,6 +13,7 @@ import integrationRoutes from './routes/integration.js';
 import messagingRoutes from './routes/messaging.js';
 import cleaningRoutes from './routes/cleaning.js';
 import bookingRoutes from './routes/bookings.js';
+import calendarRoutes from './routes/calendar.js';
 
 type Variables = {
   userId: string;
@@ -55,6 +56,7 @@ app.route('', integrationRoutes);
 app.route('', messagingRoutes);
 app.route('', cleaningRoutes);
 app.route('', bookingRoutes);
+app.route('', calendarRoutes);
 
 // Local auth login (bypasses Clerk)
 app.post('/api/auth/login', async (c) => {
