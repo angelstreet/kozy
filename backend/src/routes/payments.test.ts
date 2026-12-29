@@ -49,3 +49,30 @@ test('payments are scoped to the account', async () => {
   assert.equal(((await ok.json()) as any).paid, 1);
   assert.equal(await paid(1), 1);
 });
+
+test('deleting a cleaner or a home never touches the payments of another account', async () => {
+  const send = (user: string, method: string, url: string, body?: unknown) => app.request(url, {
+    method, headers: { 'X-Local-User-Id': user, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+  });
+  const left = async () => (await db.execute('SELECT id FROM payment ORDER BY id')).rows.map((r) => Number(r.id));
+  assert.equal((await send('owner-a', 'PATCH', '/api/payments/abc', { paid: true })).status, 404);
+
+  // Cleaner 3 is A's, with a payment on a task of B's cleaner at B's home. Cleaner 4 only works at A's home.
+  await db.executeMultiple(`
+    INSERT INTO cleaner (id, name, owner_id) VALUES (3, 'Cleaner A2', 'owner-a'), (4, 'Cleaner A3', 'owner-a');
+    INSERT INTO cleaning_task (id, property_id, date, assigned_to) VALUES (4, 1, '2026-12-04', 4);
+    INSERT INTO payment (id, cleaner_id, task_id, amount, paid) VALUES (5, 3, 2, 90, 0), (6, 4, 4, 95, 0);
+  `);
+  assert.equal((await send('owner-a', 'DELETE', '/api/cleaners/3')).status, 409);
+  assert.deepEqual(await left(), [1, 2, 3, 4, 5, 6]);
+  assert.equal((await send('owner-a', 'DELETE', '/api/cleaners/4')).status, 200);
+  assert.deepEqual(await left(), [1, 2, 3, 4, 5]);
+
+  for (const [url, body] of [['/api/tasks', { property_id: 1, date: '2026-12-20', assigned_to: 2 }], ['/api/properties', { name: 'New', cleaner_id: 2 }]] as const) {
+    assert.equal((await send('owner-a', 'POST', url, body)).status, 403);
+  }
+  assert.equal((await send('owner-a', 'POST', '/api/tasks', { property_id: 1, date: '2026-12-20', assigned_to: 1 })).status, 201);
+
+  assert.equal((await send('owner-b', 'DELETE', '/api/properties/2')).status, 200);
+  assert.deepEqual(await left(), [1, 4]);
+});
