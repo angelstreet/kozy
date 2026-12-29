@@ -12,17 +12,20 @@
   "dependencies": {
     "@clerk/clerk-react": "^5.60.0",
     "@clerk/themes": "^2.4.51",
+    "buffer": "^6.0.3",
     "clsx": "^2.1.0",
     "lucide-react": "^0.344.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^7.18.8",
     "recharts": "^3.7.0",
+    "sql.js": "^1.17.0",
     "tailwind-merge": "^2.2.0"
   },
   "devDependencies": {
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
+    "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^6.4.0",
     "autoprefixer": "^10.4.0",
     "postcss": "^8.4.0",

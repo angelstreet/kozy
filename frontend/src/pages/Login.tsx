@@ -1,12 +1,13 @@
 import { SignIn } from '@clerk/clerk-react';
 import { dark as clerkDark } from '@clerk/themes';
 import { Moon, Sun } from 'lucide-react';
+import { clerkEnabled } from '@/clerk';
+import DemoEntry from '@/components/DemoEntry';
 import Logo from '@/components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApp } from '@/contexts/AppContext';
 import { useState } from 'react';
 
-const clerkEnabled = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 function ClerkLogin() {
   const { lang, setLang, dark, toggleDark } = useApp();
@@ -17,6 +18,7 @@ function ClerkLogin() {
         <div className="flex justify-center">
           <SignIn routing="hash" appearance={{ baseTheme: dark ? clerkDark : undefined, elements: { rootBox: 'w-full', card: 'shadow-none border' } }} />
         </div>
+        <DemoEntry />
         <div className="flex justify-center gap-4 mt-4 text-sm">
           <button onClick={() => setLang(lang === 'en' ? 'fr' : 'en')} className="text-accent">{lang === 'en' ? 'FR' : 'EN'}</button>
           <button onClick={toggleDark} className="icon-btn" aria-label="Theme">{dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}</button>
@@ -72,6 +74,7 @@ function LegacyLogin() {
         </form>
         {error && <p className="text-danger text-sm mt-2 text-center">{error}</p>}
         <div className="text-xs text-muted mt-4 text-center">Local dev: owner@example.com / user</div>
+        <DemoEntry />
         <div className="flex justify-center gap-4 mt-4 text-sm">
           <button onClick={() => setLang(lang === 'en' ? 'fr' : 'en')} className="text-accent">{lang === 'en' ? 'FR' : 'EN'}</button>
           <button onClick={toggleDark} className="icon-btn" aria-label="Theme">{dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}</button>

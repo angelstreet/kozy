@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { VitePWA } from 'vite-plugin-pwa';
+import { demoBackend } from './demo-backend';
 
 // The dev server proxies to the API, which has no sign-in without CLERK_SECRET_KEY: stay on this machine then.
 // A config hook, so that it also wins over `--host` on the command line.
@@ -16,6 +17,7 @@ const localOnlyWithoutClerk = (): Plugin => ({
 export default defineConfig({
   plugins: [
     localOnlyWithoutClerk(),
+    demoBackend(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -37,6 +39,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        globIgnores: ['**/demo-*'], // the demo is only downloaded by those who open it
         runtimeCaching: [
           {
             urlPattern: /\/api\//,
@@ -50,6 +53,8 @@ export default defineConfig({
   build: {
     target: 'esnext',
     cssTarget: ['chrome100', 'safari15'], // keeps min-width media queries, which older browsers need
+    rolldownOptions: { output: { chunkFileNames: (chunk) => (
+      chunk.moduleIds.some((id) => /\/(backend\/src|demo\/(server|node))/.test(id)) ? 'assets/demo-[name]-[hash].js' : 'assets/[name]-[hash].js') } },
   },
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },
