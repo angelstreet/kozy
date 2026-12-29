@@ -27,7 +27,7 @@ Bugs first. All four were seen on screen and traced in the code.
 
 | # | Change | Where | Done when |
 |---|---|---|---|
-| 1 | The booking card always shows 5 guests, 16:00, 12:00 and 730.41, and its two buttons do nothing. Use the real booking; remove or connect the buttons. | `Calendar.tsx`, `BookingPopover` | Two different bookings show their own guests, times and price |
+| 1 | The booking card always shows 5 guests, 16:00, 12:00 and 730.41, and its two buttons do nothing. Use the real booking; keep both buttons: View more opens the full reservation, Edit booking comes with step 3. | `Calendar.tsx`, `BookingPopover` | Two different bookings show their own guests, times and price |
 | 2 | Results multiplies nights by the property's `rate`, which is the **cleaning** rate. Use the booking `price`. | `Analytics.tsx`, `rateMap` | The month total matches Today |
 | 3 | Timeline day names are one day ahead: a Monday-first list is read with `getDay()`, which starts on Sunday. | `Calendar.tsx`, `shortDayNames[day.getDay()]` | 29 December 2026 reads Tuesday |
 | 4 | "Direct booking" contains "booking", so direct stays and owner blocks look like Booking.com. Check `direct` first; show blocks in hatched grey. | `bookingActivityUtils.ts`, `normalizeSource` | Four distinct looks: Airbnb, Booking.com, direct, blocked |
@@ -40,19 +40,50 @@ Item 2 changes a money figure, so it ships alone with a test and a review.
 
 ## Step 2: inbox
 
-Messages opens on conversations, unanswered first. Automatic messages move behind the settings icon.
+Messages has two tabs: Guests (conversations, unanswered first, plus quick replies) and Automatic
+(everything on the page today).
 Needs a new read route for the guest thread (Smoobu messages API) and a send route. Every send shows
 the exact text first. See PLAN Phase 2.
 
 ## Step 3: bookings and blocked dates
 
-A "+" on the calendar adds a booking or blocks dates. Needs new write routes to Smoobu, with a
+Edit booking opens a form (times, guests, phone, note). A "+" on the calendar adds a booking or
+blocks dates. Needs new write routes to Smoobu, with a
 confirmation showing the property and dates. See PLAN Phase 3.
 
 ## Step 4: prices
 
 Tap a free night to see and change its price and minimum stay. Needs rates routes, and a decision on
 who sets prices while PriceLabs still pushes them. See PLAN Phase 4.
+
+## Nothing lost (owner, 29 December 2026)
+
+No change ships if it drops a row below. Tick each row in light and dark, at 390 and 1280 px.
+
+| Screen | Must stay | Change |
+|---|---|---|
+| Today | Occupancy, month revenue, arrivals in 7 days | Same |
+| Today | Arrivals, departures, upcoming when the day is empty | Rows open the booking |
+| Today | Automatic messages card (mode, next message), property status | Same |
+| Calendar | Previous, next, back to today | Today button always visible |
+| Calendar | By-property timeline: 1 week, 2 weeks, 1 month | Phone: becomes the Week view |
+| Calendar | Calendar: 1 week, 3 weeks, 1 month, 3 months | Phone: Week, 3 weeks and, new, Month |
+| Calendar | Property filter; platform filter and search | Last two also on the phone |
+| Calendar | Choices remembered after reload | Same |
+| Booking card | Guests, nights, dates, times, payout, View more, Edit booking | Real values, working buttons |
+| Messages | Off, Test, Live, and live channels | Automatic tab |
+| Messages | Four template switches, coming up 7 days, log | Automatic tab |
+| Messages | Quick replies: choose guest, choose reply, preview, send | Guests tab |
+| Results | Property and period filters, four tabs, three CSV exports | Same |
+| More | Properties: add, and the menu with Edit, Disable or Enable, Delete | Same |
+| More | Property form: address, times, rates, cleaning minutes, finances, calendar links, colour | Same |
+| More | Cleaners: add, edit, delete, assign main and backup, invite | Same |
+| More | Cleanings, reports, photos, shopping | Same |
+| More | Checklist editor: rooms, steps, photos, stock | Also linked from More |
+| More | Cleaner messages: mode, send now, packs, log | Same |
+| More | Payments: all, unpaid, paid, mark paid | Has a page but no link today; add one |
+| More | Smoobu key and secret, sync now | Same |
+| Header | Language, light or dark, sign out | Same |
 
 ## Not reviewed
 
