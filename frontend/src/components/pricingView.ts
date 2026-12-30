@@ -109,10 +109,12 @@ export const feeWrong = (v: string) => !/^\d+$/.test(v.trim()) || Number(v) > 10
 
 export interface PushChange {
   date: string; old_price: number | null; new_price: number; old_min_stay: number | null; new_min_stay: number | null;
-  held: 'big_change' | 'changed_elsewhere' | null;
+  held: 'big_change' | 'changed_elsewhere' | 'new_rules' | null;
 }
 /** What sending would change in Smoobu now, and what stands in the way. `plan_id` stands for this exact list. */
 export interface PushPlan {
+  /** True: the settings changed since the owner last approved a list. The nights held for it go together or not at all. */
+  new_rules: boolean;
   plan_id: string; free: number; blockers: Array<'no_range' | 'incomplete_prices' | 'pricelabs_pushing' | 'pricelabs_unknown'>;
   pricelabs_push: 'on' | 'off' | 'none' | 'unknown'; changes: PushChange[];
 }

@@ -9,7 +9,7 @@ import { hasCronSecret, linkedProperty, type DueHome } from './pricing.js';
 // Sending Kozy's prices to Smoobu: the owner's switch per home, the list to approve, the log, and the daily run.
 const app = new Hono<{ Variables: { userId: string } }>();
 /** What the page gets: not the nights that are already right. */
-const visible = ({ right: _right, ...plan }: Awaited<ReturnType<typeof makePlan>>) => plan;
+const visible = ({ right: _right, settings: _settings, ...plan }: Awaited<ReturnType<typeof makePlan>>) => plan;
 const today = () => parisClock(new Date()).date;
 
 const lastRun = async (id: number) => (await db.execute({
@@ -46,7 +46,7 @@ app.post('/api/properties/:id/pricing/push/send', async (c) => {
   const body = await c.req.json().catch(() => null);
   const dates = body?.dates;
   if (typeof body?.plan_id !== 'string') return c.json({ error: 'invalid', fields: ['plan_id'] }, 400);
-  if (dates !== undefined && !(Array.isArray(dates) && dates.length && dates.every((d) => typeof d === 'string'))) return c.json({ error: 'invalid', fields: ['dates'] }, 400);
+  if (dates !== undefined && !(Array.isArray(dates) && dates.every((d) => typeof d === 'string'))) return c.json({ error: 'invalid', fields: ['dates'] }, 400);
   try {
     const answer = await approvedPush(c.get('userId'), home, today(), body.plan_id, dates);
     if ('refused' in answer) return c.json({ error: answer.refused, plan: visible(answer.plan) }, 409);
