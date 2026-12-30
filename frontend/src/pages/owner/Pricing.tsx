@@ -18,7 +18,7 @@ const WINDOW_DAYS = 90;
 
 const REASONS: Record<Reason, [string, string]> = {
   weekend: ['Weekend', 'Week-end'], holiday: ['Holiday', 'Jour férié'], last_minute: ['Last minute', 'Dernière minute'],
-  far_out: ['Far ahead', 'Longtemps avant'], gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'],
+  far_out: ['Far ahead', 'Longtemps avant'], in_time: ['No last-minute cut', 'Sans rabais de dernière minute'], gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'],
   full_month: ['Full last year', 'Rempli l’an dernier'], quiet_month: ['Quiet last year', 'Calme l’an dernier'],
   ahead: ['Selling fast', 'Se vend vite'], behind: ['Selling slowly', 'Se vend lentement'],
   floor: ['At lowest', 'Au plus bas'], ceiling: ['At highest', 'Au plus haut'],

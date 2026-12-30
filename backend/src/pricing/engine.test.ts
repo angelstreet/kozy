@@ -18,7 +18,7 @@ const nightly = (from: string, count: number, price: (date: string) => number | 
 const rails = { base: 100, min: 50, max: 300 };
 const open = (from: string, count: number): CalendarNight[] => days(from, count).map((date) => ({ date, available: true }));
 const flat = (over: Partial<Model> = {}): Model => ({
-  base: Array(12).fill(100), weekend: 1, rates: new Map(), filling: Array(12).fill(null), distance: { late: 0.15, early: 0.05 }, nights: 400, uses: new Map(), lost: new Map(), ...over,
+  base: Array(12).fill(100), weekend: 1, rates: new Map(), paidWeekend: 1, filling: Array(12).fill(null), distance: { late: 0.15, early: 0.05 }, nights: 400, uses: new Map(), lost: new Map(), ...over,
 });
 const only = (index: number, value: number, rest: number | null) => Array.from({ length: 12 }, (_, m) => (m === index ? value : rest)) as any[];
 
@@ -111,11 +111,12 @@ test('base: selling mostly weekends, or only weekends, does not make the month d
 });
 
 test('base: a weekend lift above the 30 % limit does not leak into the weekday price', () => {
-  // True prices all along: 100 on weekdays, 160 on weekends. Weekends are priced at the limit, weekdays at 100.
+  // True prices all along: 100 on weekdays, 160 on weekends. From the month's price (no last year), weekends are priced
+  // at the limit, weekdays at 100.
   const asked = (keep: (d: string, i: number) => boolean) => {
     const stays = nightly('2025-01-01', 364, (d) => (weekend(d) ? 160 : 100), null).filter((s, i) => keep(s.checkin, i));
     const model = learn({ today: '2026-01-01', stays });
-    const priced = priceNights({ today: '2026-02-01', calendar: open('2026-03-09', 7), model: { ...model, filling: Array(12).fill(null) }, rails });
+    const priced = priceNights({ today: '2026-02-01', calendar: open('2026-03-09', 7), model: { ...model, rates: new Map(), filling: Array(12).fill(null) }, rails });
     return [model.weekend, priced[0].raw, priced[4].raw];
   };
   let weekday = 0;
@@ -501,9 +502,9 @@ test('last year: a night starts from what the same week sold for, not from the m
 test('last year: a token price is left out, an unsold fortnight looks further, an unsold season falls back on the month', () => {
   const sold = (keep: (d: string) => boolean, price: (d: string) => number = () => 100) => learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (keep(d) ? price(d) : null)) });
   const token = sold(() => true, (d) => (d >= '2026-03-01' && d < '2026-03-25' ? 8 : 100));
-  near(lastYearRate('2027-03-12', token.rates)!, 100, 3);
+  near(lastYearRate('2027-03-12', token.rates)!.rate, 100, 3);
   const hole = sold((d) => d < '2026-05-01' || d > '2026-05-20');
-  near(lastYearRate('2027-05-10', hole.rates)!, 100, 3);
+  near(lastYearRate('2027-05-10', hole.rates)!.rate, 100, 3);
   const season = sold((d) => d < '2026-05-01' || d > '2026-07-31');
   assert.equal(lastYearRate('2027-06-15', season.rates), null);
   near(priceNights({ today: '2026-12-31', calendar: open('2027-06-15', 1), model: season, rails })[0].base, 100, 3);
@@ -519,4 +520,20 @@ test('last year: the range it gives holds nothing back beyond the 20 %, and need
     assert.ok(n.price >= n.base * 0.8 - 0.5 && n.price <= n.base * 1.2 + 0.5, JSON.stringify(n));
   }
   assert.equal(railsFromLastYear(calendar, learnt(179)), null);
+});
+
+test('last year: weekends keep what they were paid, above the 30 % limit too', () => {
+  const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (weekend(d) ? 180 : 100)) });
+  const [thu, fri] = priceNights({ today: '2026-12-31', calendar: open('2027-03-11', 2), model, rails });
+  near(thu.base, 100, 3);
+  near(fri.base, 180, 4);
+});
+
+test('last year: a last-minute cut that is already in the price is not made twice', () => {
+  // Everything was sold the day before at 80: tomorrow is 80 again, and a night two months ahead is worth more.
+  const model = { ...learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, () => 80, 1) }), filling: Array(12).fill(null) };
+  const [soon] = priceNights({ today: '2027-03-09', calendar: open('2027-03-10', 1), model, rails: { base: 1, min: 1, max: 999 } });
+  const [later] = priceNights({ today: '2027-01-12', calendar: open('2027-03-10', 1), model, rails: { base: 1, min: 1, max: 999 } });
+  near(soon.raw, 80, 3);
+  assert.ok(later.raw > soon.raw && later.raw <= later.base * 1.2 + 0.5 && later.reasons.includes('in_time'), JSON.stringify(later));
 });

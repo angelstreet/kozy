@@ -31,7 +31,8 @@ export interface ShadowNight {
   date: string; available: boolean;
   now: number | null; now_min_stay: number | null;
   kozy: number; kozy_raw: number; reasons: Reason[];
-  /** Last year's price Kozy starts from, and what a guest paid that very night last year. Null on snapshots older than 2026-12-30. */
+  /** Last year's price Kozy starts from, and what a guest paid that very night last year. The first is
+   *  null when too little was sold around that night; both on snapshots older than 2026-12-30. */
   base: number | null; last_year: number | null;
   pricelabs: number | null; pricelabs_raw: number | null; pricelabs_min_stay: number | null; demand: string | null;
   market_p25: number | null; market_p50: number | null; market_p75: number | null; market_p90: number | null;
@@ -184,7 +185,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     const mk = market.get(n.date);
     return {
       date: n.date, available: n.available, now: n.price, now_min_stay: n.min_stay,
-      kozy: priced[i].price, kozy_raw: priced[i].raw, reasons: priced[i].reasons, base: priced[i].base, last_year: priced[i].last_year,
+      kozy: priced[i].price, kozy_raw: priced[i].raw, reasons: priced[i].reasons, base: priced[i].from_last_year ? priced[i].base : null, last_year: priced[i].last_year,
       pricelabs: pl?.price ?? null, pricelabs_raw: pl?.raw ?? null, pricelabs_min_stay: pl?.min_stay ?? null, demand: pl?.demand ?? null,
       market_p25: mk?.p25 ?? null, market_p50: mk?.p50 ?? null, market_p75: mk?.p75 ?? null, market_p90: mk?.p90 ?? null,
     };

@@ -6,7 +6,7 @@ import { blanksBefore, percent, ROOM, signed, yearRows, type PricingNight, type 
 
 interface Props { nights: PricingNight[]; month: string; onMonth: (m: string) => void; reasons: Record<Reason, [string, string]> }
 
-/** Below this the price is last year's, give or take. */
+/** The base is what the nights around this one were paid last year. Below this many per cent the price is that, give or take. */
 const SAME = 3;
 
 export default function PricingCalendar({ nights, month, onMonth, reasons }: Props) {
@@ -22,7 +22,7 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
   const night = own.find((n) => n.date === picked) ?? null;
   const tint = (n: PricingNight) => {
     const p = percent(n.kozy, n.base) ?? 0;
-    return p >= SAME ? 'bg-tint' : p <= -SAME ? 'bg-warn-tint' : 'bg-card';
+    return p >= SAME ? 'bg-tint' : p <= -SAME ? 'bg-warn-tint' : 'bg-surface';
   };
   const weekdays = Array.from({ length: 7 }, (_, i) => label(`2024-01-0${i + 1}`, { weekday: 'short' }));
 
@@ -45,8 +45,8 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
         </div>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
           <li>{tr('Bold: Kozy. Under it: paid last year (– = not sold)', 'En gras : Kozy. Dessous : payé l’an dernier (– = non vendue)')}</li>
-          <li className="flex items-center gap-1.5"><span className="w-3 h-3 rounded border border-line bg-tint" aria-hidden />{tr('Above last year', 'Au-dessus de l’an dernier')}</li>
-          <li className="flex items-center gap-1.5"><span className="w-3 h-3 rounded border border-line bg-warn-tint" aria-hidden />{tr('Below last year', 'Sous l’an dernier')}</li>
+          <li className="flex items-center gap-1.5"><span className="w-3 h-3 rounded border border-line bg-tint" aria-hidden />{tr('Raised from the base', 'Au-dessus de la base')}</li>
+          <li className="flex items-center gap-1.5"><span className="w-3 h-3 rounded border border-line bg-warn-tint" aria-hidden />{tr('Lowered from the base', 'Sous la base')}</li>
           <li><span className="line-through">12</span> {tr('Taken or blocked', 'Prise ou bloquée')}</li>
         </ul>
         {night && (
@@ -54,7 +54,8 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
             <p className="font-semibold capitalize">{label(night.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 tabular-nums">
               <dt className="text-muted">{tr('Same night last year', 'Même nuit l’an dernier')}</dt><dd className="text-right">{night.last_year === null ? tr('Not sold', 'Non vendue') : euro(night.last_year)}</dd>
-              {night.base !== null && <>
+              {night.base === null ? <><dt className="text-muted">{tr('Base', 'Base')}</dt>
+                <dd className="text-right">{tr('Month’s usual price: too little sold around it', 'Prix habituel du mois : trop peu de ventes autour')}</dd></> : <>
                 <dt className="text-muted">{tr('Base: nights around it last year', 'Base : nuits autour, l’an dernier')}</dt><dd className="text-right">{euro(night.base)}</dd>
                 <dt className="text-muted">{tr('Room, 20 % each way', 'Marge, 20 % de chaque côté')}</dt>
                 <dd className="text-right">{euro(night.base * (1 - ROOM))} – {euro(night.base * (1 + ROOM))}</dd>
@@ -74,9 +75,10 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
           <thead>
             <tr className="text-[13px] text-muted border-b border-line text-right">
               <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold text-left">{tr('Month', 'Mois')}</th>
-              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Sold last year', 'Vendues l’an dernier')}</th>
+              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Sold last year', 'Vendues an dernier')}</th>
               <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Paid', 'Payé')}</th>
               <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">Kozy</th>
+              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Same nights', 'Mêmes nuits')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -88,8 +90,8 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
                 </th>
                 <td className="px-2 sm:px-3">{r.sold}/{r.nights}</td>
                 <td className="px-2 sm:px-3 whitespace-nowrap">{euro(r.lastYear)}</td>
-                <td className="px-2 sm:px-3 whitespace-nowrap font-semibold">{euro(r.kozy)}
-                  <span className="block text-[12px] font-normal text-muted">{r.change === null ? '' : signed(r.change)}</span></td>
+                <td className="px-2 sm:px-3 whitespace-nowrap font-semibold">{euro(r.kozy)}</td>
+                <td className="px-2 sm:px-3 whitespace-nowrap text-muted">{r.change === null ? '–' : signed(r.change)}</td>
               </tr>
             ))}
           </tbody>

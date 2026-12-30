@@ -42,7 +42,7 @@ export default function PricingPush({ propertyId, version, rails, onRange, onMod
   useEffect(() => { load(); return () => { request.current++; }; }, [load, version]);
 
   const messages: Record<string, string> = {
-    no_range: tr('Kozy needs a price range of your own, not one borrowed from PriceLabs or today’s prices.', 'Kozy a besoin d’une fourchette à vous, pas reprise de PriceLabs ou des prix du jour.'),
+    no_range: tr('Kozy needs a price range you have confirmed. The one shown was worked out for you.', 'Kozy a besoin d’une fourchette que vous avez confirmée. Celle affichée a été calculée pour vous.'),
     incomplete_prices: tr('Smoobu did not give the booking dates today. Read the prices again in a few minutes.', 'Smoobu n’a pas donné les dates de réservation aujourd’hui. Relisez les prix dans quelques minutes.'),
     pricelabs_pushing: tr('PriceLabs still sends its prices for this home. It must stop first, or the two overwrite each other.', 'PriceLabs envoie encore ses prix pour ce logement. Il doit s’arrêter d’abord, sinon les deux s’écrasent.'),
     pricelabs_unknown: tr('PriceLabs does not say whether it still sends prices. If you cancelled it, remove its key below.', 'PriceLabs ne dit pas s’il envoie encore ses prix. Si vous l’avez résilié, retirez sa clé plus bas.'),

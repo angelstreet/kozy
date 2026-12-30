@@ -1,6 +1,6 @@
 // What the Prices page shows, worked out from the nights the API returns. Pure, so it can be tested.
 
-export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
+export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling';
 export interface PricingNight {
   date: string; available: boolean;
   now: number | null; now_min_stay: number | null;
@@ -61,13 +61,13 @@ export const signed = (p: number) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.
 export const blanksBefore = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
 
 export interface MonthRow { month: string; nights: number; sold: number; lastYear: number | null; kozy: number | null; change: number | null }
-/** Month by month: nights sold and average paid on the same nights last year, and Kozy's average for all nights. */
+/** Month by month: nights sold and average paid last year, Kozy's average for all nights, and the change on the nights sold. */
 export function yearRows(nights: PricingNight[]): MonthRow[] {
   return monthsOf(nights).map((month) => {
     const own = nights.filter((n) => n.date.startsWith(month));
     const sold = own.filter((n) => n.last_year !== null);
     const lastYear = average(sold.map((n) => n.last_year)), kozy = average(own.map((n) => n.kozy));
-    return { month, nights: own.length, sold: sold.length, lastYear, kozy, change: percent(kozy, lastYear) };
+    return { month, nights: own.length, sold: sold.length, lastYear, kozy, change: percent(average(sold.map((n) => n.kozy)), lastYear) };
   });
 }
 

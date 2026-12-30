@@ -98,7 +98,7 @@ async function recalculate(userId: string, property: any): Promise<boolean> {
   }
 }
 
-// The range goes back to the starting values (PriceLabs' when connected, else from the prices shown in Smoobu).
+// The range goes back to the starting values (last year's prices, else PriceLabs' when connected, else the prices shown in Smoobu).
 // The cleaning fee is a fact about the home, not part of the range: it stays.
 app.delete('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
