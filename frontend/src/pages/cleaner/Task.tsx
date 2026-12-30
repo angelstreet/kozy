@@ -174,21 +174,23 @@ export default function Task() {
             {t.finishNote && <p className="text-sm">« {t.finishNote} »</p>}
           </section>
         ) : t.status === 'in_progress' ? (
-          <section className="card p-4 space-y-3">
-            <h2 className="section-title">{fr ? 'Terminer' : 'Finish'}</h2>
-            <div className="space-y-1.5">
+          <>
+            <section className="card p-4 space-y-1.5">
               <label htmlFor="note" className="text-sm font-semibold">
                 {fr ? 'Un mot pour le propriétaire' : 'A note for the owner'}{' '}
                 <span className="font-normal text-muted">({fr ? 'facultatif' : 'optional'})</span>
               </label>
               <textarea id="note" rows={2} value={note} onChange={e => setNote(e.target.value)}
                 className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[15px] resize-none focus:outline-none focus:ring-2 focus:ring-accent" />
+            </section>
+            {/* Stays on screen above the bottom menu; in the page flow, so it never covers the end of the list. */}
+            <div className="sticky bottom-[calc(53px+max(8px,env(safe-area-inset-bottom)))] lg:bottom-0 z-20 -mx-4 px-4 py-3 space-y-2 bg-page border-t border-line">
+              {finishError && <p className="text-sm text-danger" role="alert">{finishError}</p>}
+              <button onClick={finish} disabled={finishing} className="btn-primary w-full min-h-[48px]">
+                {finishing && <Loader2 size={18} className="animate-spin" />}{fr ? 'Terminer le ménage' : 'Finish cleaning'}
+              </button>
             </div>
-            {finishError && <p className="text-sm text-danger" role="alert">{finishError}</p>}
-            <button onClick={finish} disabled={finishing} className="btn-primary w-full min-h-[48px]">
-              {finishing && <Loader2 size={18} className="animate-spin" />}{fr ? 'Terminer le ménage' : 'Finish cleaning'}
-            </button>
-          </section>
+          </>
         ) : null}
       </div>
     </div>
