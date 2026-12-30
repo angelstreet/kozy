@@ -1,6 +1,6 @@
-import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
+import { useData } from '@/hooks/useData';
 import { useProperties } from '@/hooks/useProperties';
 import { bookingSource, cleanGuestName, getSourceColor, getSourceLabel, mondayIndex, normalizeSource } from '@/components/owner/bookingActivityUtils';
 import BookingCard from '@/components/BookingCard';
@@ -492,9 +492,12 @@ function WeekGrid({
 
 export default function Calendar() {
   const savedPrefs = readCalendarPrefs();
-  const { lang, saves } = useApp();
+  const { lang } = useApp();
   const { properties, loading, isEmpty } = useProperties();
-  const [bookings, setBookings] = useState<Booking[]>([]);
+  // This page stays mounted while hidden: load again each time it is shown, so an edited booking is up to date.
+  const visible = useLocation().pathname.endsWith('/calendar');
+  const { data: bookingRows, refresh: loadBookings } = useData<Booking[]>('/bookings', visible);
+  const bookings = useMemo(() => (Array.isArray(bookingRows) ? bookingRows : []), [bookingRows]);
   const [currentDate, setCurrentDate] = useState(() => savedPrefs.currentDate ? new Date(savedPrefs.currentDate) : new Date());
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [action, setAction] = useState<{ date: string | null } | null>(null);
@@ -583,17 +586,6 @@ export default function Calendar() {
     }
   }, [properties.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // This page stays mounted while hidden: load again each time it is shown, so an edited booking is up to date.
-  const visible = useLocation().pathname.endsWith('/calendar');
-  const loadBookings = useCallback(() => {
-    apiFetch('/bookings')
-      .then(r => r.json())
-      .then(d => setBookings(Array.isArray(d) ? d : []))
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    if (!isEmpty && visible) loadBookings();
-  }, [isEmpty, visible, loadBookings, saves]);
 
   // Smoobu is single source of truth — no deduplication needed.
   // Filter bookings by selected properties and search
@@ -877,7 +869,7 @@ export default function Calendar() {
     <div className="min-h-screen bg-page overflow-x-hidden">
       {/* COMPACT HEADER */}
       <div className="bg-surface sm:border-b border-line px-4 py-3 overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-4">
+        <div className="top-row-wide flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-4">
           {/* Left: Navigation + Month */}
           <div className="flex items-center gap-1 sm:gap-3">
             <button

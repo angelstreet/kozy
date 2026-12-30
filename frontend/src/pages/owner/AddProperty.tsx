@@ -3,7 +3,6 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
-import { API_BASE } from '@/apiBase';
 import FormField from '@/components/FormField';
 
 interface FormData {
@@ -19,7 +18,7 @@ interface FormData {
 
 export default function AddProperty() {
   const navigate = useNavigate();
-  const { invalidateCache, lang } = useApp();
+  const { lang } = useApp();
   const fr = lang === 'fr';
   const [saveFailed, setSaveFailed] = useState(false);
   const [step, setStep] = useState(1);
@@ -89,7 +88,6 @@ export default function AddProperty() {
       });
       if (!saved.ok) throw new Error('save failed');
 
-      invalidateCache(`${API_BASE}/properties`);
       navigate('/dashboard');
     } catch { setSaveFailed(true); }
     setSaving(false);
@@ -110,7 +108,7 @@ export default function AddProperty() {
       <header className="flex items-center gap-1 px-2 py-1.5 bg-surface border-b border-line">
         <button type="button" className="icon-btn" aria-label={fr ? 'Retour' : 'Back'} onClick={() => (step > 1 ? setStep(s => s - 1) : navigate(-1))}><ArrowLeft size={20} aria-hidden /></button>
         <h1 className="font-semibold text-lg flex-1">{fr ? 'Ajouter un logement' : 'Add property'}</h1>
-        <span className="text-sm text-muted pr-2">{fr ? 'Étape' : 'Step'} {step}/2</span>
+        <span className="top-row text-sm text-muted pr-2">{fr ? 'Étape' : 'Step'} {step}/2</span>
       </header>
 
       <div className="flex gap-1 px-4 pt-3 max-w-2xl" aria-hidden>

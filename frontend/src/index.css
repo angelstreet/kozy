@@ -4,7 +4,9 @@
 
 /* Design tokens (docs/mockup: Kozy glow-up). RGB triplets so Tailwind can add alpha. */
 :root {
-  color-scheme: light;
+  /* `only` opts out of browser forced dark mode: backgrounds would darken, but the logo PNGs and
+     SVG strokes would not, leaving them unreadable. Kozy's own .dark theme handles dark mode. */
+  color-scheme: only light;
   --page: 255 255 255;
   --surface: 255 255 255;
   --line: 227 229 232;
@@ -69,6 +71,29 @@
   .section-title { @apply text-[15px] font-semibold; }
 }
 
+/* At 1x, use the 110×38 supersampled exports of Logo.tsx to smooth diagonal edges.
+   The collapsed sidebar crops to the house. Larger logos and other densities stay vector. */
+@media (resolution: 1dppx) and (forced-colors: none) {
+  :is(header, aside) .kozy-logo {
+    background: url('./assets/kozy.png') no-repeat left center;
+  }
+  .dark :is(header, aside) .kozy-logo { background-image: url('./assets/kozy-dark.png'); }
+  :is(header, aside) .kozy-logo svg { visibility: hidden; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Desktop: the top buttons float over the right end of the page's first line (--tools, set in Layout).
+   `top-row` goes on a line (or its last item) inside the centred 1120px column, `top-row-wide` on full-width pages.
+   With the WhatsApp banner on top, the buttons sit in the banner and the pages keep their full width. */
+@media (min-width: 1024px) {
+  main:not(.topbar-banner ~ main) .top-row { --side: 4rem; margin-right: max(0px, var(--tools, 0px) - 1rem - max(0px, (100vw - var(--side) - 1120px) / 2)); }
+  main:not(.topbar-banner ~ main) .top-row-wide { margin-right: calc(var(--tools, 1rem) - 1rem); }
+  .topbar-banner { min-height: 4.75rem; padding-right: var(--tools); }
+  .topbar-banner ~ .topbar-banner { min-height: 48px; padding-right: 1.5rem; }
+}
+@media (min-width: 1280px) {
+  main:not(.topbar-banner ~ main) .top-row { --side: 15rem; }
 }

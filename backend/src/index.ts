@@ -13,10 +13,14 @@ import { clerkAuth, optionalUserId } from './clerk-middleware.js';
 import integrationRoutes from './routes/integration.js';
 import messagingRoutes from './routes/messaging.js';
 import cleaningRoutes from './routes/cleaning.js';
+import whatsappRoutes from './routes/whatsapp.js';
+import pushRoutes from './routes/push.js';
 import { taskStatus } from './cleaning/visit.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
 import pricingRoutes from './routes/pricing.js';
+import pricingPushRoutes from './routes/pricing-push.js';
+import pricingDailyRoutes from './routes/pricing-daily.js';
 import assistantRoutes from './routes/assistant.js';
 import { PROPERTY_FIELDS } from './assistant/tools.js';
 
@@ -38,21 +42,24 @@ app.use('/api/*', async (c, next) => {
   if (path.startsWith('/api/external/') || path.startsWith('/api/invite/') ||
       path.startsWith('/api/dev/') ||
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
-      path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' ||
-      path.startsWith('/api/cleaning/cron/') || path.startsWith('/api/s/')) {
+      path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' || path === '/api/pricing/push' ||
+      path === '/api/pricing/daily' || path === '/api/pricing/status' ||
+      path.startsWith('/api/cleaning/cron/') || path === '/api/whatsapp/cron/sync' || path === '/api/whatsapp/cron/alert' || path.startsWith('/api/s/')) {
     return next();
   }
   return clerkAuth(c, next);
 });
 
 // Init DB on first request (lazy init for serverless)
-let dbReady = false;
+// Requests that arrive together share one run; a run that failed is tried again by the next request.
+let dbReady: Promise<void> | null = null;
 app.use('/*', async (c, next) => {
-  if (!dbReady) {
-    await initDB();
-    await migrate();
-    await seed();
-    dbReady = true;
+  dbReady ??= (async () => { await initDB(); await migrate(); await seed(); })();
+  try {
+    await dbReady;
+  } catch (e) {
+    dbReady = null;
+    throw e;
   }
   await next();
 });
@@ -60,9 +67,13 @@ app.use('/*', async (c, next) => {
 app.route('', integrationRoutes);
 app.route('', messagingRoutes);
 app.route('', cleaningRoutes);
+app.route('', whatsappRoutes);
+app.route('', pushRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
 app.route('', pricingRoutes);
+app.route('', pricingPushRoutes);
+app.route('', pricingDailyRoutes);
 app.route('', assistantRoutes);
 
 // Properties (filtered by userId)
@@ -341,6 +352,14 @@ app.delete('/api/cleaners/:id', async (c) => {
 });
 
 // Property update & delete
+/** The home gets another Smoobu apartment: the old one's prices go, and Kozy sends none to the new one before the owner says so. */
+async function forgetApartment(id: number) {
+  const { forgetShadow } = await import('./pricing/shadow.js');
+  const { parisClock } = await import('./cleaning/engine.js');
+  await db.execute({ sql: 'DELETE FROM pricing_push WHERE property_id = ?', args: [id] });
+  await forgetShadow([id], parisClock(new Date()).date, true);
+}
+
 app.put('/api/properties/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.json();
@@ -348,9 +367,7 @@ app.put('/api/properties/:id', async (c) => {
   // Another Smoobu apartment: the prices stored for the old one no longer describe this property.
   const before = (await db.execute({ sql: 'SELECT smoobu_apartment_id FROM property WHERE id = ?', args: [id] })).rows[0] as any;
   if (before && String(before.smoobu_apartment_id ?? '') !== String(smoobu_apartment_id ?? '')) {
-    const { forgetShadow } = await import('./pricing/shadow.js');
-    const { parisClock } = await import('./cleaning/engine.js');
-    await forgetShadow([id], parisClock(new Date()).date, true);
+    await forgetApartment(id);
   }
   await db.execute({
     sql: `UPDATE property SET name=?, address=?, checkout_time=?, checkin_time=?, cleaning_mins=?, rate=?, sunday_rate=?, color=?, ical_airbnb=?, ical_booking=?, purchase_price=?, travaux=?, monthly_charges=?, monthly_revenue=?, credit_mensuel=?, smoobu_apartment_id=? WHERE id=?`,
@@ -745,6 +762,7 @@ app.post('/api/smoobu/sync-all', async (c) => {
         
         // Auto-update smoobu_apartment_id if found
         if (property) {
+          await forgetApartment(Number(property.id));
           await db.execute({
             sql: 'UPDATE property SET smoobu_apartment_id = ? WHERE id = ?',
             args: [apartment.id, property.id]

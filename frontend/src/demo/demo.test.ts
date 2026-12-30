@@ -68,6 +68,22 @@ test('the host finds something on every screen', async () => {
   }
 });
 
+test('Kozy prices go live in the demo: a range, PriceLabs stopped, the list approved', async () => {
+  as('owner');
+  const push = () => get('/properties/3/pricing/push');
+  const { rails } = await get('/properties/3/pricing');
+  assert.deepEqual((await push()).plan.blockers, ['no_range', 'pricelabs_pushing']);
+  assert.equal((await send('PUT', '/properties/3/pricing/settings', rails)).status, 200);
+  assert.equal((await send('PUT', '/properties/3/pricing/pricelabs-push', { on: false })).status, 200);
+  const { plan } = await push();
+  assert.ok(plan.changes.length > 0 && !plan.blockers.length);
+  const draft = (await send('POST', '/properties/3/pricing/preview', { rules: { late: 0, month: 0 } })).body;
+  assert.ok(draft.nights.some((n: any) => n.next), 'the preview shows a changed rule');
+  assert.equal((await send('POST', '/properties/3/pricing/push/send', { plan_id: plan.plan_id })).status, 200);
+  const after = await push();
+  assert.deepEqual([after.mode, after.plan.changes.length], ['live', 0]);
+});
+
 test('finished demo cleanings have their photos and steps', async () => {
   as('owner');
   const done = (await get('/cleaning/activity')).recent.filter((t: any) => t.status === 'done');
@@ -78,6 +94,34 @@ test('finished demo cleanings have their photos and steps', async () => {
     assert.equal(progress.photos, progress.photoSteps, `task ${t.id}`);
     assert.equal((await send('GET', `/visit/photos/${rooms.flatMap((r: any) => r.steps).find((s: any) => s.photoId).photoId}`)).status, 200);
   }
+});
+
+test('the cleaners screen can filter cleanings, reports and messages per cleaner', async () => {
+  as('owner');
+  const cleaners = await get('/cleaners');
+  const maria = cleaners.find((c: any) => c.name === 'Maria');
+  const karim = cleaners.find((c: any) => c.name === 'Karim');
+  const julie = cleaners.find((c: any) => c.name === 'Julie');
+  const all = await get('/cleaning/activity');
+  const mariaOnly = await get(`/cleaning/activity?cleanerId=${maria.id}`);
+  assert.ok(mariaOnly.recent.length > 0 && mariaOnly.recent.every((t: any) => t.cleaner === 'Maria'));
+  assert.ok(all.recent.some((t: any) => t.cleaner === 'Karim'), 'other cleaners have cleanings');
+  assert.ok(mariaOnly.reports.length > 0 && mariaOnly.reports.every((r: any) => r.cleaner === 'Maria'));
+  assert.ok(mariaOnly.shopping.length === all.shopping.length, 'the shopping list is per property');
+  const karimOnly = await get(`/cleaning/activity?cleanerId=${karim.id}`);
+  assert.ok(karimOnly.recent.every((t: any) => t.cleaner === 'Karim') && karimOnly.reports.every((r: any) => r.cleaner === 'Karim'));
+  assert.equal((await get(`/cleaning/activity?cleanerId=${julie.id}`)).reports.length, 0);
+  const msgs = (await get('/cleaning/messages')).messages;
+  const mariaMsgs = (await get(`/cleaning/messages?cleanerId=${maria.id}`)).messages;
+  assert.ok(msgs.some((m: any) => m.cleaner_name === 'Karim'));
+  assert.ok(mariaMsgs.length > 0 && mariaMsgs.every((m: any) => m.cleaner_name === 'Maria'));
+  const upcoming = (await get('/cleaning/upcoming')).upcoming;
+  const mariaUpcoming = (await get(`/cleaning/upcoming?cleanerId=${maria.id}`)).upcoming;
+  const karimUpcoming = (await get(`/cleaning/upcoming?cleanerId=${karim.id}`)).upcoming;
+  assert.ok(upcoming.some((u: any) => u.cleanerName === 'Karim'), 'Karim has an upcoming message');
+  assert.ok(mariaUpcoming.length > 0 && mariaUpcoming.every((u: any) => u.cleanerName === 'Maria'));
+  assert.ok(karimUpcoming.length > 0 && karimUpcoming.every((u: any) => u.cleanerName === 'Karim'));
+  assert.equal((await get(`/cleaning/upcoming?cleanerId=${julie.id}`)).upcoming.length, 0);
 });
 
 test('the cleaner finishes a cleaning in two presses, with no steps or photos required, and the host sees it', async () => {

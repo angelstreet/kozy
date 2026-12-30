@@ -183,6 +183,11 @@ export async function migrate() {
   const { migrateCleaning } = await import('./migrations/add_cleaning.js');
   await migrateCleaning();
 
+  const { migrateWhatsappLink } = await import('./migrations/add_whatsapp_link.js');
+  await migrateWhatsappLink();
+  const { migratePush } = await import('./migrations/add_push.js');
+  await migratePush();
+
   const { migratePricing } = await import('./migrations/add_pricing.js');
   await migratePricing();
 
@@ -226,6 +231,10 @@ export async function seedTestData() {
     DELETE FROM notification;
     DELETE FROM cleaner;
     DELETE FROM property;
+    DELETE FROM pricing_push;
+    DELETE FROM pricing_send_run;
+    DELETE FROM pricing_send_log;
+    DELETE FROM pricing_change;
     DELETE FROM sqlite_sequence WHERE name IN ('property', 'cleaner', 'booking', 'cleaning_task');
   `); // ids restart at 1: the demo rows below refer to each other by number
 
@@ -259,6 +268,10 @@ export async function clearAll() {
     DELETE FROM notification;
     DELETE FROM cleaner;
     DELETE FROM property;
+    DELETE FROM pricing_push;
+    DELETE FROM pricing_send_run;
+    DELETE FROM pricing_send_log;
+    DELETE FROM pricing_change;
   `);
 }
 

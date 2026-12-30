@@ -1,4 +1,5 @@
-import { apiFetch } from '@/api';
+import { useLocation } from 'react-router-dom';
+import { useData } from '@/hooks/useData';
 import { useApp } from '@/contexts/AppContext';
 import { normalizeSource, getSourceColor, getSourceLabel } from '@/components/owner/bookingActivityUtils';
 import { useProperties } from '@/hooks/useProperties';
@@ -104,29 +105,19 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 }
 
 export default function Analytics() {
-  const { lang, saves } = useApp();
+  const { lang } = useApp();
   const { properties, loading: propsLoading } = useProperties();
-  const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  // This page stays mounted while hidden: load only when it is shown.
+  const visible = useLocation().pathname.endsWith('/analytics');
+  const { data: bookingRows, loading: bookingsLoading } = useData<BookingRecord[]>('/bookings', visible);
+  const { data: paymentRows, loading: paymentsLoading } = useData<PaymentRecord[]>('/payments', visible);
+  const bookings = useMemo(() => guestStays(Array.isArray(bookingRows) ? bookingRows : []), [bookingRows]);
+  const payments = useMemo(() => (Array.isArray(paymentRows) ? paymentRows : []), [paymentRows]);
   const [activeTab, setActiveTab] = useState<AnalyticsTab>(readStoredTab);
   const [period, setPeriod] = useState<AnalyticsPeriod>(readStoredPeriod);
   const [selectedPropertyId, setSelectedPropertyId] = useState<number | null>(readStoredPropertyId);
-  const [loading, setLoading] = useState(true);
 
   const currentYear = new Date().getFullYear();
-
-  useEffect(() => {
-    Promise.all([
-      apiFetch('/bookings').then(r => r.json()),
-      apiFetch('/payments').then(r => r.json()),
-    ])
-      .then(([rawBookings, rawPayments]) => {
-        setBookings(guestStays(Array.isArray(rawBookings) ? rawBookings : []));
-        setPayments(Array.isArray(rawPayments) ? rawPayments : []);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [saves]);
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEYS.tab, activeTab);
@@ -472,7 +463,7 @@ export default function Analytics() {
 
   const shownTab = activeTab === 'quality' && !HAS_REVIEW_DATA ? 'earnings' : activeTab;
 
-  if (loading || propsLoading) {
+  if (bookingsLoading || paymentsLoading || propsLoading) {
     return (
       <div className="p-4 flex items-center justify-center h-48">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent" />
@@ -482,7 +473,7 @@ export default function Analytics() {
 
   return (
     <div className="p-4 space-y-4 pb-20">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+      <div className="top-row-wide flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="page-title flex items-center gap-2">
             <TrendingUp size={20} className="text-accent" />

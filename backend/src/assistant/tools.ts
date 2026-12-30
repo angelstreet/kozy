@@ -2,9 +2,11 @@ import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { MessagingError } from '../messaging/access.js';
 import { getThread, listConversations } from '../messaging/inbox.js';
+import { pushMode } from '../pricing/sender.js';
 import { loadShadow, savedSettings } from '../pricing/shadow.js';
 import { cleaningAfter, ownedBooking, VALID } from '../routes/bookings.js';
 import { averageRate, guestStays, isBlock, isCancelled, nightsBetween, nightsInPeriod, revenueInPeriod } from './stays.js';
+import { lawTools, runLawTool, type LawScope } from '../law/assistant.js';
 import type { ToolDef } from './providers.js';
 
 /**
@@ -18,6 +20,8 @@ export interface Proposal {
   id: number;
   title: string;
   changes: { field: string; before: string | number | null; after: string | number }[];
+  /** Guests will see the effect: Kozy sends this home's prices. */
+  live?: boolean;
 }
 export interface ToolOutcome { result: unknown; proposal?: Proposal }
 
@@ -32,6 +36,9 @@ const TIME = { type: 'string', description: 'HH:MM, 24 h' };
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): ToolDef =>
   ({ name, description, input_schema: { type: 'object', properties, required } });
 
+/** The law a rental owner needs: homes, and the people who clean them. */
+const LAW: LawScope = { topics: ['housing', 'labour'], countries: ['fr'] };
+
 export const TOOLS: ToolDef[] = [
   tool('list_properties', 'The owner’s properties: id, name, address, usual check-in and check-out times, cleaning length and rates.'),
   tool('find_bookings', 'Bookings that overlap a period (`to` excluded), oldest first. Use it to find a booking id, arrivals, departures or free dates. A booking with owner_block true is the owner blocking dates, not a guest.', {
@@ -45,7 +52,7 @@ export const TOOLS: ToolDef[] = [
   }, ['from', 'to']),
   tool('list_cleanings', 'Cleanings in a period (`to` excluded): date, property, cleaner, status, rate.', { from: DATE, to: DATE, property_id: PROPERTY }, ['from', 'to']),
   tool('list_cleaner_payments', 'What the owner owes or has paid to the cleaners.', { unpaid_only: { type: 'boolean' } }),
-  tool('get_prices', 'Nightly prices from today on, 62 nights at most: the price guests saw, Kozy’s own suggestion, PriceLabs and the market median. Kozy’s price is only a suggestion and is not sent anywhere. The figures date from computed_on; use find_bookings to know which nights are free today.', {
+  tool('get_prices', 'Nightly prices from today on, 62 nights at most: the price guests saw, Kozy’s own suggestion, PriceLabs and the market median. `sending_to_smoobu` says whether Kozy sends its own price to guests every day (live), or never does (off, dry_run). The figures date from computed_on; use find_bookings to know which nights are free today.', {
     property_id: PROPERTY, from: DATE, to: DATE,
   }, ['property_id', 'from', 'to']),
   tool('list_guest_conversations', 'The latest guest conversations, those that need a reply first.'),
@@ -58,9 +65,10 @@ export const TOOLS: ToolDef[] = [
   tool('propose_property_change', 'Prepares a change to a property’s usual check-in time, check-out time or cleaning length. Nothing is changed until the owner confirms it on screen. Give only the fields to change.', {
     property_id: PROPERTY, checkin_time: TIME, checkout_time: TIME, cleaning_mins: { type: 'integer', description: 'Minutes, 15 to 720' },
   }, ['property_id']),
-  tool('propose_price_limits', 'Prepares new usual, lowest and highest prices for Kozy’s own price suggestions. The prices guests see do not change. Nothing is changed until the owner confirms it on screen.', {
+  tool('propose_price_limits', 'Prepares new usual, lowest and highest prices for Kozy’s own price suggestions. When Kozy’s prices are live for the property (see sending_to_smoobu in get_prices), guests see the new prices from the next daily run; otherwise the prices guests see do not change. Nothing is changed until the owner confirms it on screen.', {
     property_id: PROPERTY, base: { type: 'integer' }, min: { type: 'integer' }, max: { type: 'integer' },
   }, ['property_id', 'base', 'min', 'max']),
+  ...lawTools(LAW).map((t) => tool(t.name, t.description, t.properties, t.required)),
 ];
 
 // --- Checks ---
@@ -241,7 +249,7 @@ const getPrices: Run = async (userId, input) => {
   const nights = shadow.nights.filter((n) => n.date >= from && n.date < to);
   return {
     result: {
-      property: property.name, currency: 'EUR', computed_on: shadow.snapshot_date, kozy_limits: shadow.rails,
+      property: property.name, currency: 'EUR', computed_on: shadow.snapshot_date, kozy_limits: shadow.rails, sending_to_smoobu: await pushMode(Number(property.id)),
       nights: nights.slice(0, MAX_PRICE_NIGHTS).map((n) => ({
         date: n.date, free: n.available, price_now: n.now, min_stay: n.now_min_stay, kozy: n.kozy, pricelabs: n.pricelabs, market_median: n.market_p50,
       })),
@@ -320,8 +328,16 @@ const proposePriceLimits: Run = async (userId, input) => {
   // The route saves the three together, so all three are shown.
   return propose({
     kind: 'price_limits', id: Number(property.id), title: String(property.name),
+    live: await pushMode(Number(property.id)) === 'live',
     changes: (['base', 'min', 'max'] as const).map((field) => ({ field, before: before?.[field] ?? null, after: input[field] })),
   });
+};
+
+/** Public law: the same for every owner. */
+const readLaw = (name: string): Run => async (_userId, input) => {
+  const found = runLawTool(LAW, name, input);
+  if (!found || 'error' in found) throw new ToolError(found?.error ?? 'Unknown tool.');
+  return { result: found.result };
 };
 
 const RUN: Record<string, Run> = {
@@ -329,6 +345,7 @@ const RUN: Record<string, Run> = {
   list_cleanings: listCleanings, list_cleaner_payments: listCleanerPayments, get_prices: getPrices,
   list_guest_conversations: listGuestConversations, read_guest_messages: readGuestMessages,
   propose_booking_change: proposeBookingChange, propose_property_change: proposePropertyChange, propose_price_limits: proposePriceLimits,
+  search_law: readLaw('search_law'), get_law_article: readLaw('get_law_article'),
 };
 
 /** Runs one tool for this owner. A failure comes back as text for the model, never as an exception. */

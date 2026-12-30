@@ -1,15 +1,8 @@
-import { apiFetch } from '@/api';
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
-
-interface CacheEntry { data: any; ts: number; }
-const CACHE_TTL = 5 * 60 * 1000; // 5 min
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 
 interface AppCtx {
   lang: string; setLang: (l: string) => void;
   dark: boolean; toggleDark: () => void;
-  cache: Record<string, CacheEntry>;
-  fetchCached: (url: string, force?: boolean) => Promise<any>;
-  invalidateCache: (url: string) => void;
   /** Goes up when the assistant saved a change: the page behind it loads its data again. */
   saves: number; dataSaved: () => void;
 }
@@ -24,8 +17,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (saved === 'true' || saved === 'false') return saved === 'true';
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
   });
-  const cacheRef = useRef<Record<string, CacheEntry>>({});
-  const [, setTick] = useState(0);
   const [saves, setSaves] = useState(0);
   const dataSaved = useCallback(() => setSaves((n) => n + 1), []);
 
@@ -43,21 +34,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return next;
   });
 
-  const fetchCached = useCallback(async (url: string, force = false) => {
-    const entry = cacheRef.current[url];
-    if (!force && entry && Date.now() - entry.ts < CACHE_TTL) return entry.data;
-    const res = await apiFetch(url);
-    const data = await res.json();
-    cacheRef.current[url] = { data, ts: Date.now() };
-    return data;
-  }, []);
-
-  const invalidateCache = useCallback((url: string) => {
-    delete cacheRef.current[url];
-  }, []);
-
   return (
-    <AppContext.Provider value={{ lang, setLang, dark, toggleDark, cache: cacheRef.current, fetchCached, invalidateCache, saves, dataSaved }}>
+    <AppContext.Provider value={{ lang, setLang, dark, toggleDark, saves, dataSaved }}>
       {children}
     </AppContext.Provider>
   );

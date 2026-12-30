@@ -115,12 +115,23 @@ PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
       day last year, lead time, French public holidays, gap nights, busy fortnight, lowest / usual / highest per
       property (the owner's, else PriceLabs', else from the prices in Smoobu).
 - [ ] Inputs still missing: school holidays (zones A/C), events
-      (Disneyland, Marseille / Aix), min stay.
+      (Disneyland, Marseille / Aix).
+- [x] Last year first (owner, 2026-12-30): each night starts from exactly what a guest paid for the same weekday 364 days
+      earlier. A night not sold then, or sold for under half of its neighbours, starts from the nights around it (a week each side, wider when little was sold,
+      weekends from weekends, token prices left out). All the steps together move it by 20 % at most. A quiet month never
+      lowers a night that did sell, and slow bookings lower a price only in the last 90 days. The monthly two-year price only serves where last year sold nothing. Without a range of the owner's own, the
+      range comes from last year too, not from PriceLabs. The Prices page opens on a calendar: Kozy's price, last year's
+      under it, and the year month by month.
 - [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
-      openclaw (`scripts/openclaw/kozy-pricing-run.sh` → `POST /api/pricing/run`), so the PriceLabs and
+      Kozy's own timer, so the PriceLabs and
       market figures stay after PriceLabs is cancelled. PriceLabs key: per owner, encrypted, read only.
+- [x] Sending to Smoobu (2026-12-30, `pricing/sender.ts`, `routes/pricing-push.ts`): off / test / live per home, on the
+      Prices page. Live only by approving the exact list of prices; refused while PriceLabs still sends for the home
+      (Kozy can switch that off and on through PriceLabs' API) or without a range of the owner's own. Daily run by
+      Kozy's own timer (`crons` in `vercel.json` → `GET /api/pricing/daily`, 04:20 UTC, again at 10:20 and 16:20 for homes that
+      failed); openclaw only watches it and sends the Telegram alerts (`scripts/openclaw/kozy-pricing-check.py`). It holds back changes above 25 % and prices changed by hand. Every price sent is kept in
+      `pricing_send_log`. Minimum stay and seasons (own lowest / highest price, minimum stay) per home.
 - [ ] Compare 4–6 weeks: Kozy vs PriceLabs recommendations vs what actually books (a report on the snapshots).
-- [ ] Push via `POST /api/rates` (price + min stay), owner switch per property, daily job, audit log.
 - [ ] Cancel PriceLabs once Kozy prices have matched or beaten it for a full month.
 - [ ] Clean up PriceLabs meanwhile: 7 listings tracked, only 3 push (duplicates of the Airbnb
       listings, an empty studio, an old Courbevoie flat) — check what is billed.
@@ -182,15 +193,17 @@ every task of the property, so anything attached to a task would be lost.
       to everyone; a booking change inside 3 weeks sends one planning at 19:00 that day, a change for today or
       tomorrow at once, beyond 3 weeks waits for Sunday (`cleaner.planning_due`). "Send now" on Cleaners. Labels per property (`PUT /api/cleaning/properties/:id`). No reminders or week plans.
       Each cleaner also has a no-login schedule page `/s/<token>`. Outbox `cleaner_message`; openclaw
-      `scripts/openclaw/kozy-cleaning-run.py` sends through its WhatsApp channel (relinked 2026-11-02).
+      `scripts/openclaw/kozy-cleaning-run.py` sent through its WhatsApp channel until 2026-12-30; now `scripts/whatsapp/`.
 - [x] Evening reminder (2026-11-10, owner's wording): 20:00 the day before each cleaning, "Bonjour Ester,\nPetit
       rappel demain intervention en haut et en bas" (`property.cleaning_place`, default 'en ' + label; villa "à la
       villa"). The pack counter is no longer in the planning message (owner adds it by hand; still in the app).
-- [x] Test number: while set, every live message goes to the owner's phone headed `[Christelle]` (on now).
+- [x] Test number: while set, every live message goes to the owner's phone headed `[Christelle]` (off since 2026-12-30).
 - [x] Prepaid pack counter (Ester, 2026-11-02): packs of 6, last line of her planning `9/12` = used / paid,
       +1 per cleaning, +2 on Sunday or a public holiday, moves by itself on the cleaning day.
       "+6 payés" button on Cleaners. Christelle is paid per cleaning: no counter.
-- [ ] Go live to the real numbers: clear the test number (both cleaners' numbers are in).
+- [x] Live to the real numbers (2026-12-30): test number cleared after Christelle confirmed a test message.
+- [x] Own WhatsApp sender (2026-12-30): the owner links their account with a QR code in More; a banner shows while it is
+      not linked, and a lost link is told by notification and email. After a cut, each cleaner gets only the latest message.
 - [ ] Email / SMS as a second channel if a cleaner has no WhatsApp.
 - [ ] Guest-damage reports: flag the ones within 14 days of check-out for an Airbnb / Booking claim.
 - [x] Cleaner accounts (2026-11-02, owner chose accounts over link sign-in): "Envoyer l'invitation" on the cleaner

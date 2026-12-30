@@ -1,11 +1,12 @@
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
+import { useData } from '@/hooks/useData';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import CleanerMessages from '@/components/CleanerMessages';
 import CleaningActivity from '@/components/CleaningActivity';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, ArrowLeft, ArrowRight, Check, Loader2, X, Phone, Mail, Pencil, Trash2, ChevronRight, Users, Sparkles } from 'lucide-react';
 
@@ -27,22 +28,15 @@ interface CleanerDetail extends Cleaner {
 // ─── Main Cleaners Page ───────────────────────────────────────────────────────
 
 export default function Cleaners() {
-  const { lang, fetchCached, invalidateCache } = useApp();
+  const { lang } = useApp();
+  const fr = lang === 'fr';
   const { properties, loading: propLoading, isEmpty } = useProperties();
-  const [cleaners, setCleaners] = useState<Cleaner[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, loading, refresh: loadCleaners } = useData<Cleaner[]>('/cleaners');
+  const cleaners = Array.isArray(data) ? data : [];
+  const [cleanerFilter, setCleanerFilter] = useState<number | null>(null);
   const [view, setView] = useState<'list' | 'add' | 'detail' | 'edit'>('list');
   const [selected, setSelected] = useState<CleanerDetail | null>(null);
-
-  const loadCleaners = async () => {
-    try {
-      const data = await fetchCached('/cleaners', true);
-      setCleaners(data);
-    } catch {}
-    setLoading(false);
-  };
-
-  useEffect(() => { loadCleaners(); }, []);
+  const activeFilter = cleanerFilter !== null && cleaners.some(c => c.id === cleanerFilter) ? cleanerFilter : null;
 
   if (loading || propLoading) return <div className="p-4 text-center text-muted pt-20">{lang === 'fr' ? 'Chargement…' : 'Loading…'}</div>;
 
@@ -99,7 +93,7 @@ export default function Cleaners() {
 
   return (
     <div className="p-4">
-      <div className="flex items-center justify-between mb-6">
+      <div className="top-row flex items-center justify-between mb-6">
         <h1 className="page-title">{t('cleaners', lang)}</h1>
         <button onClick={() => setView('add')} aria-label={lang === 'fr' ? 'Ajouter' : 'Add'} className="bg-accent text-accent-ink w-11 h-11 flex items-center justify-center rounded-xl shadow-sm hover:bg-accent-hover transition-colors">
           <Plus size={20} />
@@ -136,9 +130,21 @@ export default function Cleaners() {
         </div>
       )}
 
-      <CleaningActivity />
+      <div className="mt-8 space-y-3">
+        {cleaners.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label={fr ? 'Filtrer par agent de ménage' : 'Filter by cleaner'}>
+            <button type="button" onClick={() => setCleanerFilter(null)} aria-pressed={activeFilter === null}
+              className={`chip min-h-[44px] px-4 ${activeFilter === null ? 'chip-on' : ''}`}>{fr ? 'Tous' : 'All'}</button>
+            {cleaners.map(c => (
+              <button key={c.id} type="button" onClick={() => setCleanerFilter(c.id)} aria-pressed={activeFilter === c.id}
+                className={`chip min-h-[44px] px-4 ${activeFilter === c.id ? 'chip-on' : ''}`}>{c.name}</button>
+            ))}
+          </div>
+        )}
+        <CleaningActivity cleanerId={activeFilter} />
+      </div>
 
-      <CleanerMessages />
+      <CleanerMessages cleanerId={activeFilter} />
     </div>
   );
 }
@@ -204,7 +210,7 @@ function CleanerDetail({
         <button onClick={onEdit} className="text-accent hover:text-accent p-1">
           <Pencil size={18} />
         </button>
-        <button onClick={handleDelete} disabled={deleting} className="text-danger hover:text-red-400 p-1">
+        <button onClick={handleDelete} disabled={deleting} className="top-row text-danger hover:text-red-400 p-1">
           {deleting ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}
         </button>
       </header>

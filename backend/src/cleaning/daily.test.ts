@@ -88,3 +88,24 @@ test('daily planning: top-up to 3 dates per flat, and a date beyond 30 days ente
   assert.equal(await dailyPlannings('u1', paris('2026-12-07', '08:10'), 'dry_run', null), 1);
   assert.equal((await lina()).at(-1), 'Bonjour,\nVilla : 1 mars ajouté');
 });
+
+test('a change while the last planning is still queued: one full, current planning is left to send', async () => {
+  const { expireQueued } = await import('./outbox.js');
+  await db.execute("INSERT INTO property (id, name, user_id, cleaning_label) VALUES (9, 'Loft', 'u9', 'Loft')");
+  await db.execute("INSERT INTO cleaner (id, name, phone) VALUES (9, 'Nina', '+33600000009')");
+  await db.execute("INSERT INTO cleaning_task (property_id, date, status, assigned_to) VALUES (9, '2026-12-08', 'pending', 9), (9, '2026-12-14', 'pending', 9)");
+  assert.equal(await sendPlannings('u9', paris('2026-12-06', '19:30'), 'live', null), 1);
+  const left = async () => (await db.execute("SELECT body FROM cleaner_message WHERE cleaner_id = 9 AND status = 'queued' ORDER BY id")).rows.map((r: any) => String(r.body));
+  for (const [day, date] of [['2026-12-07', '2026-12-18'], ['2026-12-08', '2026-12-20']]) {
+    await db.execute({ sql: "INSERT INTO cleaning_task (property_id, date, status, assigned_to) VALUES (9, ?, 'pending', 9)", args: [date] });
+    assert.equal(await dailyPlannings('u9', paris(day, '08:10'), 'live', null), 1);
+    await expireQueued(paris(day, '08:11'));
+    assert.equal((await left()).length, 1);
+  }
+  assert.deepEqual(await left(), ['Bonjour,\nLoft : 8, 14, 18, 20 déc']);
+  // Once it is sent, the next change is a short one again.
+  await db.execute("UPDATE cleaner_message SET status = 'sent' WHERE cleaner_id = 9 AND status = 'queued'");
+  await db.execute("INSERT INTO cleaning_task (property_id, date, status, assigned_to) VALUES (9, '2026-12-22', 'pending', 9)");
+  assert.equal(await dailyPlannings('u9', paris('2026-12-09', '08:10'), 'live', null), 1);
+  assert.deepEqual(await left(), ['Bonjour,\nLoft : 22 déc ajouté']);
+});

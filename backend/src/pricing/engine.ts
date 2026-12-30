@@ -1,30 +1,53 @@
 // Kozy's own nightly price, computed from the property's booking history. Pure: no database, no network.
-// Test mode only: nothing here sends a price anywhere.
+// Nothing here sends a price anywhere: see sender.ts. How far each step may go is the owner's choice: rules.ts.
 //
 // The chain, one small bounded step after the other:
-//   1. base      what the home's own weekday nights sold for in that month over the last two years, times its weekend
-//                lift on Fridays and Saturdays
+//   1. base      exactly what a guest paid for the same night last year (same weekday, 364 days earlier), cleaning fee out.
+//                Not sold then, or for under half of the nights around it: what the nights around it sold for, weekends from weekends and weekdays from weekdays.
+//                Hardly anything sold around it: what that month sold for over two years
 //   2. filling   last year the month was nearly full: dearer; half empty: cheaper
 //   3. pace      more nights sold than at the same distance last year: dearer; fewer: cheaper
 //   4. the night holiday, distance, short gap, busy fortnight
-//   5. limits    steps 2 to 4 together stay within TOTAL, then the owner's lowest and highest price
+//   5. limits    steps 2 to 4 together stay within 20 % of the base (`room`), then the owner's lowest and highest price
+
+import { dateRuleOf, type DateRule } from './dates.js';
+import { DEFAULT_RULES, type Rules } from './rules.js';
 
 /** One line of the booking table. A price of 0 or none is an owner block. `bookedOn` = the day it was booked, when known. */
 export interface Stay { checkin: string; checkout: string; price: number | null; bookedOn?: string | null }
 /** A stay that was called off. It was on the books from `bookedOn` until `cancelledOn` (unknown = still there). */
 export interface CancelledStay { checkin: string; checkout: string; bookedOn: string | null; cancelledOn: string | null }
 /** sold = a paid short stay; held = taken without saying anything about demand (owner block, long let). */
-export type NightUse = { kind: 'sold'; rate: number; bookedOn: string | null } | { kind: 'held' };
+export type NightUse = { kind: 'sold'; rate: number; bookedOn: string | null; stay: string } | { kind: 'held' };
 export interface CalendarNight { date: string; available: boolean }
 export interface Rails { base: number; min: number; max: number }
-export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
-export interface PricedNight { date: string; price: number; raw: number; reasons: Reason[] }
+/**
+ * A part of the year with its own limits, every year: `from` and `to` are MM-DD, both included, and may go over New Year.
+ * What is null follows the home. When two seasons cover a night, the first one counts.
+ */
+export interface Season { from: string; to: string; min_price: number | null; max_price: number | null; min_stay: number | null }
+export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling' | 'own_price' | 'own_percent';
+/** What moved a price, for the breakdown: the reasons, the owner's weekend extra, and the room that holds them all together. */
+export type StepKey = Reason | 'weekend_extra' | 'room';
+export interface PricedNight { date: string; price: number; raw: number; reasons: Reason[];
+  /** From `base` to `price`, each step in whole euros: base plus the steps is the price. */
+  steps: Array<[StepKey, number]>;
+  /** Step 1 alone, and what a guest paid for the same weekday last year (null = not sold). */
+  base: number; last_year: number | null;
+  /** False when too little was sold last year around this night: the base is the month's over two years, or the owner's usual. */
+  from_last_year: boolean }
 /** How deep the last-minute cut goes, and how much more a night far ahead costs, as shares of the price. */
 export interface Distance { late: number; early: number }
+/** One night as paid (holiday effect out), the same as a weekday price, and the last-minute or early effect that was in it. */
+export interface LastYear { paid: number; rate: number; distance: number; stay: string }
 export interface Model {
   /** Weekday price per month, January first; null when there is too little history: the owner's usual price is used. */
   base: number[] | null;
   weekend: number;
+  /** What each night of the last 53 weeks sold for, weekend and holiday effects taken out. */
+  rates: Map<string, LastYear>;
+  /** What weekends really added last year, no limit: puts back exactly what was taken out of `rates`' weekday price. */
+  paidWeekend: number;
   /** Share of the sellable nights sold in each month last year; null = not enough nights to say. */
   filling: Array<number | null>;
   distance: Distance;
@@ -86,7 +109,7 @@ export function usesOf(stays: Stay[], cleaningFee = 0): Map<string, NightUse> {
     const sold = rent > 0 && nights <= MAX_STAY;
     for (let i = 0; i < nights; i++) {
       const date = shift(s.checkin, i);
-      if (sold) uses.set(date, { kind: 'sold', rate: rent / nights, bookedOn: s.bookedOn });
+      if (sold) uses.set(date, { kind: 'sold', rate: rent / nights, bookedOn: s.bookedOn, stay: s.checkin });
       else if (!uses.has(date)) uses.set(date, { kind: 'held' });
     }
   }
@@ -106,7 +129,7 @@ function lostNights(cancelled: CancelledStay[]): Map<string, CancelledStay[]> {
   return lost;
 }
 
-const isWeekend = (date: string) => { const d = new Date(at(date)).getUTCDay(); return d === 5 || d === 6; };
+export const isWeekend = (date: string) => { const d = new Date(at(date)).getUTCDay(); return d === 5 || d === 6; };
 
 /** Easter Sunday (Gregorian, Meeus). */
 function easter(year: number): number {
@@ -132,6 +155,7 @@ function isHoliday(date: string): boolean {
   return holidayCache.get(year)!.has(date);
 }
 
+/** What a holiday is taken to have added to a price paid in the past. What it adds to a new price is the owner's rule. */
 const HOLIDAY = 1.1;
 /** The holiday itself and the night before it. */
 const holidayFactor = (date: string) => (isHoliday(date) || isHoliday(shift(date, 1)) ? HOLIDAY : 1);
@@ -144,7 +168,7 @@ function distanceFactor(days: number, d: Distance): number {
   return days > 90 ? 1 + d.early : 1;
 }
 
-interface SoldNight { date: string; rate: number; days: number | null }
+interface SoldNight { date: string; rate: number; days: number | null; stay: string }
 
 const byMonth = <T extends { date: string }>(nights: T[]) => Array.from({ length: 12 }, (_, m) => nights.filter((n) => monthOf(n.date) === m));
 
@@ -185,6 +209,47 @@ function weekendLift(nights: SoldNight[]): number {
   return lifts.length ? median(lifts) : USUAL_WEEKEND;
 }
 
+/** Nights looked at on each side of the same night last year: a week, more only while too few of them were sold. */
+const AROUND = [7, 14, 21];
+const MIN_AROUND = 5;
+/** Fridays and Saturdays are few: each stay counts once, and it takes three, so that one odd stay never sets the price. */
+const MIN_WEEKEND_STAYS = 3;
+function weekendRate(nights: LastYear[]): number | null {
+  const stays = new Map<string, number[]>();
+  for (const n of nights) stays.set(n.stay, [...(stays.get(n.stay) ?? []), n.paid]);
+  const prices = [...stays.values()].map(mean);
+  if (prices.length < MIN_WEEKEND_STAYS) return null;
+  return prices.length < 5 ? median(prices) : trimmedMean(prices);
+}
+/**
+ * What the nights around this date sold for last year: weekends from weekends, weekdays from weekdays, because the
+ * difference changes a lot with the season. When one kind hardly sold, from all of them with the home's weekend lift.
+ * Null when hardly anything was sold.
+ */
+export function lastYearRate(date: string, model: Pick<Model, 'rates' | 'paidWeekend'>): { rate: number; distance: number } | null {
+  const same = shift(date, -YEAR), weekend = isWeekend(date);
+  const near = (around: number) => Array.from({ length: 2 * around + 1 }, (_, i) => shift(same, i - around)).filter((d) => model.rates.has(d));
+  const nights = (dates: string[]) => dates.map((d) => model.rates.get(d)!);
+  const distance = (paid: LastYear[]) => mean(paid.map((p) => p.distance));
+  for (const around of AROUND) {
+    const alike = nights(near(around).filter((d) => isWeekend(d) === weekend));
+    const rate = weekend ? weekendRate(alike) : alike.length >= MIN_AROUND ? trimmedMean(alike.map((p) => p.paid)) : null;
+    if (rate !== null) return { rate, distance: distance(alike) };
+  }
+  const all = nights(near(AROUND[AROUND.length - 1]));
+  return all.length < MIN_AROUND ? null : { rate: trimmedMean(all.map((p) => p.rate)) * (weekend ? model.paidWeekend : 1), distance: distance(all) };
+}
+
+/** The same night last year at the very price paid; null when it was not sold, or for a token price. */
+function sameNight(date: string, model: Pick<Model, 'rates' | 'uses'>): { rate: number; distance: number; holiday: number } | null {
+  const same = shift(date, -YEAR), paid = model.rates.get(same), use = model.uses.get(same);
+  return paid && use?.kind === 'sold' ? { rate: use.rate, distance: paid.distance, holiday: holidayFactor(same) } : null;
+}
+
+const ODD = 0.5;
+/** Below this many days ahead a slow pace cuts the price; earlier, there is time left to sell at last year's price. */
+const CUT_FROM = 90;
+
 /** Learns the home from its stays, future ones included (they are only used for the pace). */
 export function learn(input: { today: string; stays: Stay[]; cleaningFee?: number; cancelled?: CancelledStay[] }): Model {
   const { today } = input;
@@ -192,7 +257,7 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
   const sold: SoldNight[] = [];
   for (const [date, use] of uses) {
     if (use.kind !== 'sold' || date >= today || date < shift(today, -HISTORY_DAYS)) continue;
-    sold.push({ date, rate: use.rate / holidayFactor(date), days: use.bookedOn ? between(use.bookedOn, date) : null });
+    sold.push({ date, rate: use.rate / holidayFactor(date), days: use.bookedOn ? between(use.bookedOn, date) : null, stay: use.stay });
   }
 
   // A night sold on a weekend, on a holiday, in the last days or far ahead already carries that effect in its price: each
@@ -209,6 +274,13 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
   const usual = trimmedMean(plain.map((n) => n.rate));
   const base = known.some((k) => k !== null) ? fillMonths(known).map((p) => clamp(p, usual * 0.5, usual * 2.5)) : null;
 
+  // As paid, last-minute and early prices included: the owner must recognise last year's prices.
+  const paid = sold.filter((n) => n.date >= shift(today, -YEAR - AROUND[AROUND.length - 1]))
+    .map((n) => [n.date, { stay: n.stay, paid: n.rate, rate: n.rate / (isWeekend(n.date) ? paidLift : 1), distance: n.days === null ? 1 : distanceFactor(n.days, distance) }] as const);
+  // A token price (a friend's stay, under a third of the usual) is no price: a long one would drag its whole fortnight down.
+  const token = median(paid.map(([, p]) => p.rate)) / 3;
+  const rates = new Map(paid.filter(([, p]) => p.rate >= token));
+
   // Filling over the last twelve months; owner blocks and long lets were not for sale and do not count either way.
   // Before the first stay the home was not on the market.
   const first = firstSold(uses) ?? today;
@@ -221,24 +293,22 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
     if (use) tally[monthOf(date)].sold++;
   }
   return {
-    base, weekend: cappedLift(paidLift), distance, nights: sold.length, uses, lost: lostNights(input.cancelled ?? []),
+    base, weekend: cappedLift(paidLift), paidWeekend: paidLift, rates, distance, nights: sold.length, uses, lost: lostNights(input.cancelled ?? []),
     filling: tally.map((t) => (t.open >= MIN_NIGHTS ? t.sold / t.open : null)),
   };
 }
 
 /** The target: earning the most, not filling every night. Between the two the price was right. */
 const TARGET = { low: 0.8, high: 0.85 };
-const FILLING_STEP = 0.1;
-/** +10 % for a full month, down to −10 % at half empty and below, in proportion in between. */
-export function fillingFactor(share: number | null): number {
+/** +`step` for a full month, down to −`step` at half empty and below, in proportion in between. */
+export function fillingFactor(share: number | null, step = DEFAULT_RULES.month / 100): number {
   if (share === null) return 1;
-  if (share > TARGET.high) return 1 + FILLING_STEP * (share - TARGET.high) / (1 - TARGET.high);
-  if (share < TARGET.low) return 1 - FILLING_STEP * Math.min(1, (TARGET.low - share) / (TARGET.low - 0.5));
+  if (share > TARGET.high) return 1 + step * (share - TARGET.high) / (1 - TARGET.high);
+  if (share < TARGET.low) return 1 - step * Math.min(1, (TARGET.low - share) / (TARGET.low - 0.5));
   return 1;
 }
 
 const PACE_WINDOW = 15;
-const PACE_STEP = 0.08;
 /** Under this difference in the share of nights sold, it is chance. */
 const PACE_QUIET = 0.05;
 /** The first night a guest paid for: an owner block before it does not put the home on the market. */
@@ -250,7 +320,8 @@ const firstSold = (uses: Map<string, { kind: string }>) => [...uses].filter(([, 
  * 1 when either year has too few nights for sale, or when last year's booking days are not known.
  * Only the nights of `calendar` count, and Smoobu's calendar has the last word: a night it shows free is not sold.
  */
-export function paceFactor(date: string, today: string, model: Pick<Model, 'uses' | 'lost'>, first: string, calendar: Map<string, boolean>): number {
+export function paceFactor(date: string, today: string, model: Pick<Model, 'uses' | 'lost'>, first: string, calendar: Map<string, boolean>,
+  step = DEFAULT_RULES.pace / 100): number {
   if (shift(date, -YEAR - PACE_WINDOW) < first) return 1;
   const sameDay = shift(today, -YEAR);
   let open = 0, sold = 0, openBefore = 0, soldBefore = 0, unknown = 0, soldInTheEnd = 0;
@@ -276,7 +347,7 @@ export function paceFactor(date: string, today: string, model: Pick<Model, 'uses
   if (open < MIN_NIGHTS || openBefore < MIN_NIGHTS || !soldInTheEnd || unknown > soldInTheEnd / 10) return 1;
   const lead = sold / open - soldBefore / openBefore;
   if (Math.abs(lead) <= PACE_QUIET) return 1;
-  return 1 + clamp((lead - Math.sign(lead) * PACE_QUIET) / 2, -PACE_STEP, PACE_STEP);
+  return 1 + clamp((lead - Math.sign(lead) * PACE_QUIET) / 2, -step, step);
 }
 
 /** Month prices glide into each other over the week on each side of the month's end, instead of jumping overnight. */
@@ -290,74 +361,129 @@ function glide(date: string, months: number[]): number {
   return months[m];
 }
 
-/** Everything steps 2 to 4 may do together to the base. */
-const TOTAL = { low: 0.7, high: 1.3 };
+export function seasonOf(date: string, seasons: Season[]): Season | undefined {
+  const day = date.slice(5);
+  return seasons.find((s) => (s.from <= s.to ? day >= s.from && day <= s.to : day >= s.from || day <= s.to));
+}
+
+/** The lowest and highest price of one night: the season's, else the home's. A season's lowest price wins over the home's highest. */
+export function limitsOf(date: string, rails: Pick<Rails, 'min' | 'max'>, seasons: Season[]): { min: number; max: number } {
+  const season = seasonOf(date, seasons);
+  const min = season?.min_price ?? rails.min;
+  return { min, max: Math.max(min, season?.max_price ?? rails.max) };
+}
+
 const round = (v: number) => Math.round(v);
+
+/** The steps in euros, rounded one after the other so that they add up to the price; what does not show is left out. */
+function stepsOf(own: number, parts: Array<[StepKey, number]>, raw: number, price: number): Array<[StepKey, number]> {
+  let run = own;
+  const steps = parts.map(([key, by]): [StepKey, number] => { const before = round(run); run *= by; return [key, round(run) - before]; });
+  steps.push(['room', raw - round(run)], [price > raw ? 'floor' : 'ceiling', price - raw]);
+  return steps.filter(([, euros]) => euros !== 0);
+}
 
 /**
  * A price for each night of `calendar`. A date missing from it is unknown: neither free nor taken.
  * `raw` is what the rules give; `price` is the same, held between the property's lowest and highest price.
  */
-export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails }): PricedNight[] {
-  const { today, calendar, model, rails } = input;
+export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails; seasons?: Season[]; rules?: Rules; dates?: DateRule[] }): PricedNight[] {
+  const { today, calendar, model, rails, rules = DEFAULT_RULES } = input;
+  const distances: Distance = { late: rules.late === null ? model.distance.late : rules.late / 100, early: rules.early === null ? model.distance.early : rules.early / 100 };
   const free = new Map(calendar.map((n) => [n.date, n.available]));
   // Taken by guests, as far as is known: an owner block or a long let does not make a fortnight busy.
   const taken = (date: string) => free.get(date) === false && model.uses.get(date)?.kind !== 'held';
   const first = firstSold(model.uses) ?? today;
   // The owner's usual price is a price for the whole week: weekdays a little under it, weekends over.
   const base = model.base ?? Array<number>(12).fill(rails.base * 7 / (5 + 2 * model.weekend));
-  const filling = model.filling.map(fillingFactor);
+  const filling = model.filling.map((share) => fillingFactor(share, rules.month / 100));
 
   return calendar.map((night) => {
     const reasons: Reason[] = [];
+    const parts: Array<[StepKey, number]> = [];
     const weekend = isWeekend(night.date);
-    const start = glide(night.date, base) * (weekend ? model.weekend : 1);
-    if (weekend && model.weekend >= 1.01) reasons.push('weekend');
+    const around = lastYearRate(night.date, model), sold = sameNight(night.date, model);
+    // One stay let go at under half of what the nights around it made is not a price to start from.
+    const same = sold && around && sold.rate < around.rate * ODD ? null : sold, before = same ?? around;
+    const start = before?.rate ?? glide(night.date, base) * (weekend ? model.weekend : 1);
+    // Dearer than the Wednesday before, last year; without last year, by the weekend lift.
+    const midweek = weekend && around ? lastYearRate(shift(night.date, -((new Date(at(night.date)).getUTCDay() + 4) % 7)), model) : null;
+    const lift = before && midweek ? before.rate / midweek.rate : model.weekend;
+    if (weekend && lift >= 1.01) reasons.push('weekend');
 
-    let factor = glide(night.date, filling);
+    // A quiet month is no reason to go under a price that did sell.
+    let factor = Math.max(glide(night.date, filling), same ? 1 : 0);
     if (factor >= 1.01) reasons.push('full_month');
     if (factor <= 0.99) reasons.push('quiet_month');
+    parts.push([factor >= 1 ? 'full_month' : 'quiet_month', factor]);
 
-    if (holidayFactor(night.date) > 1) { factor *= HOLIDAY; reasons.push('holiday'); }
+    if (holidayFactor(night.date) > (same?.holiday ?? 1) && rules.holiday) { factor *= 1 + rules.holiday / 100; reasons.push('holiday'); parts.push(['holiday', 1 + rules.holiday / 100]); }
 
     const days = between(today, night.date);
-    const distance = distanceFactor(days, model.distance);
-    factor *= distance;
+    const distance = distanceFactor(days, distances);
+    // Last year's price already holds the last-minute cuts and early prices of its own nights: only the difference counts.
+    // A night booked early then is no reason to go lower now.
+    const step = distance / (before?.distance ?? 1), early = distance >= 1 ? Math.max(1, step) : step;
+    factor *= early;
+    parts.push([early < 1 ? 'last_minute' : distance >= 1.01 ? 'far_out' : 'in_time', early]);
+    if (before && distance >= 1 && 1 / before.distance >= 1.01) reasons.push('in_time');
     if (distance < 1) reasons.push('last_minute');
-    if (distance >= 1.01) reasons.push('far_out');
+    if (distance >= 1.01 && early >= 1.005) reasons.push('far_out');
 
     // In the last two weeks the last-minute cut already answers a slow sale: a slow pace would cut twice.
-    let pace = paceFactor(night.date, today, model, first, free);
-    if (pace < 1 && days <= 14) pace = 1;
+    let pace = paceFactor(night.date, today, model, first, free, rules.pace / 100);
+    if (pace < 1 && (days <= 14 || days > CUT_FROM)) pace = 1;
 
     let busy = 1;
     if (night.available) {
       // One or two free nights caught between two stays are hard to sell.
       let from = night.date, to = night.date;
-      while (free.get(shift(from, -1))) from = shift(from, -1);
-      while (free.get(shift(to, 1))) to = shift(to, 1);
+      // Two steps each way are enough to know it is longer than two nights.
+      for (let i = 0; i < 2 && free.get(shift(from, -1)); i++) from = shift(from, -1);
+      for (let i = 0; i < 2 && free.get(shift(to, 1)); i++) to = shift(to, 1);
       const enclosed = free.get(shift(from, -1)) === false && free.get(shift(to, 1)) === false;
-      if (enclosed && between(from, to) + 1 <= 2) { factor *= 0.9; reasons.push('gap'); }
+      if (enclosed && between(from, to) + 1 <= 2) { if (rules.gap) { factor *= 1 - rules.gap / 100; reasons.push('gap'); parts.push(['gap', 1 - rules.gap / 100]); } }
       else {
         // Most of the two weeks around this night are sold: what is left is worth more.
         const around = Array.from({ length: 15 }, (_, k) => shift(night.date, k - 7)).filter((d) => free.has(d));
-        if (around.length >= 10 && around.filter(taken).length / around.length >= 0.7) busy = 1.08;
+        if (around.length >= 10 && around.filter(taken).length / around.length >= 0.7) busy = 1 + rules.busy / 100;
       }
     }
     // A busy fortnight and a fast pace are the same nights seen twice: only the stronger counts.
-    if (busy > 1 && busy >= pace) { factor *= busy; reasons.push('busy'); }
+    if (busy > 1 && busy >= pace) { factor *= busy; reasons.push('busy'); parts.push(['busy', busy]); }
     else {
       factor *= pace;
+      parts.push([pace > 1 ? 'ahead' : 'behind', pace]);
       if (pace >= 1.01) reasons.push('ahead');
       if (pace <= 0.99) reasons.push('behind');
     }
 
-    const raw = round(start * clamp(factor, TOTAL.low, TOTAL.high));
-    const price = clamp(raw, rails.min, rails.max);
+    if (weekend && rules.weekend) { factor *= 1 + rules.weekend / 100; parts.push(['weekend_extra', 1 + rules.weekend / 100]); }
+
+    const mine = input.dates && dateRuleOf(night.date, input.dates);
+    if (mine?.percent) { factor *= 1 + mine.percent / 100; reasons.push('own_percent'); parts.push(['own_percent', 1 + mine.percent / 100]); }
+
+    const own = round(start);
+    // Whole euros inside the room, never rounded past it.
+    const worked = clamp(round(own * factor), Math.ceil(own * (1 - rules.room / 100) - 1e-9), Math.floor(own * (1 + rules.room / 100) + 1e-9));
+    // The owner's own price stands for everything above; only the lowest and highest price still hold.
+    const raw = mine?.price ?? worked;
+    if (mine?.price) { reasons.splice(0, Infinity, 'own_price'); parts.length = 0; }
+    const limits = limitsOf(night.date, rails, input.seasons ?? []);
+    const price = clamp(raw, limits.min, limits.max);
     if (price > raw) reasons.push('floor');
     if (price < raw) reasons.push('ceiling');
-    return { date: night.date, price, raw, reasons };
+    const use = model.uses.get(shift(night.date, -YEAR));
+    return { date: night.date, price, raw, reasons, steps: mine?.price ? stepsOf(own, parts, raw, price).map(([k, e]): [StepKey, number] => [k === 'room' ? 'own_price' : k, e]) : stepsOf(own, parts, raw, price), base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null };
   });
+}
+
+/** The range last year's prices give by themselves: nothing is held back beyond the 20 % steps. Null with under half a year sold. */
+export function railsFromLastYear(calendar: CalendarNight[], model: Model): Rails | null {
+  if (model.rates.size < 180) return null;
+  const bases = priceNights({ today: calendar[0].date, calendar, model, rails: { base: 1, min: 1, max: 1 } }).map((n) => n.base);
+  const room = DEFAULT_RULES.room / 100;
+  return { base: round(median(bases)), min: Math.floor(Math.min(...bases) * (1 - room)), max: Math.ceil(Math.max(...bases) * (1 + room)) };
 }
 
 /** Starting guard rails when the owner has set none: from the prices the property shows today. */

@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 import { Hono } from 'hono';
 import db from '../db.js';
+import { bearer, hasCronSecret } from '../cron-auth.js';
 import {
-  cleanerCredit, cleanerLink, cleanerSchedule, ownsCleaner, parisClock, getCleanerMode, getTestPhone, runCleaning, runCleaningForAll, setCleanerMode, setTestPhone, type CleanerMode,
+  cleanerCredit, cleanerLink, cleanerSchedule, ownsCleaner, parisClock, getCleanerMode, getTestPhone, runCleaning, runCleaningForAll, setCleanerMode, setTestPhone, upcomingMessages, type CleanerMode,
 } from '../cleaning/engine.js';
 import { syncSmoobuForAll } from '../smoobu-auto-sync.js';
 import {
@@ -17,15 +18,6 @@ type Variables = {
 
 const router = new Hono<{ Variables: Variables }>();
 
-/** openclaw (scheduler + WhatsApp sender) authenticates with MESSAGING_CRON_SECRET, not Clerk. */
-function hasCronSecret(provided: string | undefined): boolean {
-  const secret = process.env.MESSAGING_CRON_SECRET;
-  if (!secret || !provided) return false;
-  const a = Buffer.from(provided), b = Buffer.from(secret);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-const bearer = (h: string | undefined) => h?.replace(/^Bearer /, '');
-
 // --- openclaw endpoints: auth is skipped for /api/cleaning/cron/* in index.ts ---
 
 router.post('/api/cleaning/cron/run', async (c) => {
@@ -36,17 +28,7 @@ router.post('/api/cleaning/cron/run', async (c) => {
   return c.json({ results, bookings });
 });
 
-// Messages waiting for WhatsApp. openclaw sends each one, then reports back. A message redirected to the
-// owner's test number is headed with the cleaner's name.
-router.get('/api/cleaning/cron/outbox', async (c) => {
-  if (!hasCronSecret(bearer(c.req.header('Authorization')))) return c.json({ error: 'Unauthorized' }, 401);
-  const rows = (await db.execute(`SELECT m.id, m.phone, m.body, cl.name, cl.phone AS cleaner_phone FROM cleaner_message m
-    LEFT JOIN cleaner cl ON cl.id = m.cleaner_id WHERE m.status = 'queued' ORDER BY m.id LIMIT 20`)).rows as any[];
-  return c.json({ messages: rows.map((r) => ({
-    id: r.id, phone: r.phone, body: r.name && r.phone !== r.cleaner_phone ? `[${r.name}]\n${r.body}` : r.body,
-  })) });
-});
-
+// The WhatsApp sender collects messages with /api/whatsapp/cron/sync, then reports each one here.
 router.post('/api/cleaning/cron/outbox/:id', async (c) => {
   if (!hasCronSecret(bearer(c.req.header('Authorization')))) return c.json({ error: 'Unauthorized' }, 401);
   const { status, error } = await c.req.json();
@@ -265,20 +247,25 @@ router.delete('/api/checklist/:propertyId/stock', async (c) => {
 router.get('/api/cleaning/activity', async (c) => {
   const userId = c.get('userId');
   const today = parisClock(new Date()).date;
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
+  const recentArgs: any[] = [userId, today, today];
+  const reportArgs: any[] = [userId];
+  if (cleanerId) { recentArgs.push(cleanerId); reportArgs.push(cleanerId); }
   const recent = (await db.execute({
     sql: `SELECT ct.id, ct.date, ct.status, ct.started_at AS startedAt, ct.finished_at AS finishedAt, COALESCE(p.cleaning_label, p.name) AS label,
             p.name AS property, cl.name AS cleaner,
             (SELECT COUNT(*) FROM cleaning_report r WHERE r.task_id = ct.id) AS reports
           FROM cleaning_task ct JOIN property p ON p.id = ct.property_id LEFT JOIN cleaner cl ON cl.id = ct.assigned_to
           WHERE p.user_id = ? AND ct.date <= ? AND (ct.started_at IS NOT NULL OR ct.date >= date(?, '-14 day'))
+          ${cleanerId ? 'AND ct.assigned_to = ?' : ''}
           ORDER BY ct.date DESC LIMIT 12`,
-    args: [userId, today, today],
+    args: recentArgs,
   })).rows;
   const reports = (await db.execute({
     sql: `SELECT r.id, r.type, r.what, r.note, r.photo_id AS photoId, r.task_id AS taskId, r.created_at AS createdAt, p.name AS property, cl.name AS cleaner
           FROM cleaning_report r JOIN property p ON p.id = r.property_id LEFT JOIN cleaner cl ON cl.id = r.cleaner_id
-          WHERE p.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`,
-    args: [userId],
+          WHERE p.user_id = ? AND r.status = 'open' ${cleanerId ? 'AND r.cleaner_id = ?' : ''} ORDER BY r.id DESC`,
+    args: reportArgs,
   })).rows;
   const shopping = (await db.execute({
     sql: `SELECT p.name AS property, s.item, s.level FROM stock_level s JOIN property p ON p.id = s.property_id
@@ -357,12 +344,19 @@ router.post('/api/cleaning/run', async (c) => {
   return c.json(await runCleaning(userId));
 });
 
+// Planned messages: the next ones to send and when (preview from the current tasks).
+router.get('/api/cleaning/upcoming', async (c) => {
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
+  return c.json({ upcoming: await upcomingMessages(c.get('userId'), new Date(), cleanerId) });
+});
+
 router.get('/api/cleaning/messages', async (c) => {
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
   const rows = (await db.execute({
     sql: `SELECT m.id, m.kind, m.status, m.body, m.error, m.created_at, m.sent_at, cl.name AS cleaner_name
           FROM cleaner_message m LEFT JOIN cleaner cl ON cl.id = m.cleaner_id
-          WHERE m.user_id = ? ORDER BY m.id DESC LIMIT 50`,
-    args: [c.get('userId')],
+          WHERE m.user_id = ? ${cleanerId ? 'AND m.cleaner_id = ?' : ''} ORDER BY m.id DESC LIMIT 50`,
+    args: cleanerId ? [c.get('userId'), cleanerId] : [c.get('userId')],
   })).rows;
   return c.json({ messages: rows });
 });

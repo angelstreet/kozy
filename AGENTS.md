@@ -60,6 +60,8 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/routes/`: the newer routes, one file per subject. Put new ones here and register them in `index.ts`.
 - `backend/src/{assistant,cleaning,messaging,pricing}/`: the logic behind those routes. The assistant only proposes
   changes: the owner confirms, and the app calls the normal edit route.
+- `backend/src/law/` and `backend/data/law/`: French housing and labour law for the assistant, copied from the official texts by a
+  weekly job. Do not edit them here: the next copy replaces them.
 - `backend/src/db.ts` and `migrations/`: schema. Migrations run at startup, so each must be safe to run again.
 - `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, the `X-Local-User-Id` header, or `dev-user`.
 - `frontend/src/App.tsx`: pages and routes. `pages/owner/` and `pages/cleaner/` are the two roles.
@@ -68,6 +70,7 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `frontend/src/clerk.ts`: `clerkEnabled`. Use it instead of reading the key: it is false in the demo.
 - `frontend/src/i18n/`: texts in English and French. Always change both files.
 - `api/index.ts` and `vercel.json`: production entry point. `scripts/openclaw/`: the owner's own scheduled jobs.
+- `scripts/whatsapp/`: the WhatsApp sender (QR link, runs on an always-on machine). See its README.
 
 Settings are described in `backend/.env.example` and `frontend/.env.example`.
 

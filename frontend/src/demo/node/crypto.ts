@@ -20,8 +20,16 @@ const passThrough = () => ({
   setAuthTag: () => {},
 });
 
+/** Short, but different for different content: the backend compares hashes to see whether a list or a setting moved. */
 const digest = () => {
-  const self = { update: () => self, digest: () => 'demo' };
+  let a = 0x811c9dc5, b = 0x9e3779b9;
+  const self = {
+    update: (v: string | Bytes) => {
+      for (const byte of bytes(v)) { a = Math.imul(a ^ byte, 0x01000193); b = Math.imul(b ^ byte, 0x85ebca6b) ^ (b >>> 13); }
+      return self;
+    },
+    digest: () => [a, b].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('').repeat(4),
+  };
   return self;
 };
 

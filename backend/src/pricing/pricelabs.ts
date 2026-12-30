@@ -1,11 +1,11 @@
-// PriceLabs customer API, read only. Kozy never changes anything in PriceLabs.
+// PriceLabs customer API. Read only, but for one thing the owner can ask for: whether PriceLabs sends its prices for a home.
 // A Smoobu apartment is the PriceLabs listing with the same id and pms "smoobu".
 
 const BASE = 'https://api.pricelabs.co';
 const TIMEOUT_MS = 12_000;
 const PMS = 'smoobu';
 
-export interface PriceLabsListing { id: string; pms: string; no_of_bedrooms?: number | null; min?: number | null; base?: number | null; max?: number | null }
+export interface PriceLabsListing { id: string; pms: string; no_of_bedrooms?: number | null; min?: number | null; base?: number | null; max?: number | null; push_enabled?: boolean }
 export interface PriceLabsNight { price: number | null; raw: number | null; min_stay: number | null; demand: string | null }
 export interface MarketNight { p25: number | null; p50: number | null; p75: number | null; p90: number | null }
 
@@ -33,6 +33,12 @@ export async function listings(key: string): Promise<PriceLabsListing[]> {
 
 export const findListing = (all: PriceLabsListing[], apartment: number) =>
   all.find((l) => l.pms === PMS && String(l.id) === String(apartment)) ?? null;
+
+/** Turns PriceLabs' own sending on or off for one home, and reads it back. The documented value is a string, not a boolean. */
+export async function setPush(key: string, apartment: number, on: boolean): Promise<boolean> {
+  await call(key, '/v1/listings', { listings: [{ id: String(apartment), pms: PMS, push_enabled: on ? 'true' : 'false' }] });
+  return findListing(await listings(key), apartment)?.push_enabled === on;
+}
 
 /** The price PriceLabs sends for each night, and the one its rules give before the owner's lowest and highest price. */
 export async function listingPrices(key: string, apartment: number, from: string, to: string): Promise<Map<string, PriceLabsNight>> {

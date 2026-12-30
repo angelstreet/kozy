@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
-import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
+import { useData } from '@/hooks/useData';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { reportLabel } from '@/components/visit';
@@ -85,20 +85,17 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const WARN = 'bg-warn-tint text-warn';
 
 export default function Dashboard() {
-  const { lang, saves } = useApp();
+  const { lang } = useApp();
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty } = useProperties();
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [reports, setReports] = useState<OpenReport[]>([]);
-  const [preview, setPreview] = useState<MessagingPreview | null | 'error'>(null);
-
-  useEffect(() => {
-    if (isEmpty || loading) return;
-    apiFetch('/bookings').then(r => r.json()).then(d => setBookings(Array.isArray(d) ? d : [])).catch(() => {});
-    apiFetch('/cleaning/activity').then(r => (r.ok ? r.json() : null)).then(d => setReports(Array.isArray(d?.reports) ? d.reports : [])).catch(() => {});
-    apiFetch('/messaging/preview?days=3').then(r => (r.ok ? r.json() : 'error')).then(setPreview).catch(() => setPreview('error'));
-  }, [isEmpty, loading, saves]);
+  // All at once: waiting for one before asking for the next made the page slow.
+  const { data: bookingRows, loading: bookingsLoading } = useData<Booking[]>('/bookings');
+  const bookings = useMemo(() => (Array.isArray(bookingRows) ? bookingRows : []), [bookingRows]);
+  const { data: activity } = useData<{ reports?: OpenReport[] }>('/cleaning/activity');
+  const reports = activity?.reports ?? [];
+  const { data: planned, failed: previewFailed } = useData<MessagingPreview>('/messaging/preview?days=3');
+  const preview = previewFailed ? 'error' : planned ?? null;
 
   const now = new Date();
   const today = ymd(now);
@@ -132,7 +129,7 @@ export default function Dashboard() {
     };
   }, [bookings, properties, today]);
 
-  if (loading) {
+  if (loading || (bookingsLoading && !isEmpty)) {
     return (
       <div className="p-4 space-y-4" aria-busy="true">
         <div className="h-8 w-40 rounded-lg bg-line/60" />
@@ -174,7 +171,7 @@ export default function Dashboard() {
       : <span className="pill bg-soft text-muted"><PauseCircle size={14} aria-hidden />{fr ? 'Arrêté' : 'Off'}</span>;
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-5">
       <div>
         <h1 className="page-title">{fr ? 'Aujourd’hui' : 'Today'}</h1>
         <p className="text-sm text-muted mt-1 first-letter:uppercase">

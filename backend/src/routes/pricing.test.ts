@@ -99,7 +99,7 @@ beforeEach(async () => {
   smoobuDown = false;
   closed = new Set();
   reservations = [];
-  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails', 'pricing_booking_history']) await db.execute(`DELETE FROM ${t}`);
+  for (const t of ['booking', 'property', 'user', 'pricing_settings', 'pricing_snapshot', 'pricing_run', 'pricelabs_rails', 'pricing_booking_history', 'pricing_change']) await db.execute(`DELETE FROM ${t}`);
   const key = encryptApiKey(serializeSmoobuCredentials({ keyId: 'usr_test', secret: 'test-secret' }));
   for (const u of ['owner', 'other']) await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: [u, key] });
   await db.execute(`INSERT INTO property (id, name, user_id, smoobu_apartment_id) VALUES
@@ -511,7 +511,9 @@ test('the cleaning fee: saved with or without a range, taken out of past stays, 
 
   assert.deepEqual((await put({ cleaning_fee: 50 })).body, { ok: true, recalculated: true });
   let body = await get();
-  assert.deepEqual([body.cleaning_fee, body.rails_source, body.rails], [50, 'smoobu', before.rails]);
+  // Last year's own prices now give the range, whatever PriceLabs or today's prices say.
+  assert.deepEqual([body.cleaning_fee, body.rails_source], [50, 'last_year']);
+  assert.ok(Math.abs(body.rails.base - 100) <= 1 && body.nights.every((n: any) => n.kozy >= n.base * 0.8 - 0.5 && n.kozy <= n.base * 1.2 + 0.5));
   const at = (b: any) => b.nights[60].kozy_raw;
   assert.ok(Math.abs(at(body) / at(before) - 100 / 150) < 0.02, `${at(body)} against ${at(before)}`);
 
@@ -526,7 +528,7 @@ test('the cleaning fee: saved with or without a range, taken out of past stays, 
 
   await req('owner', 'DELETE', '/api/properties/1/pricing/settings');
   body = await get();
-  assert.deepEqual([body.cleaning_fee, body.rails_source], [65, 'smoobu']);
+  assert.deepEqual([body.cleaning_fee, body.rails_source], [65, 'last_year']);
   assert.equal(smoobuWrites().length, 0);
 });
 
@@ -579,4 +581,141 @@ test('the daily run needs the secret, stores one property per call, and comes ba
   assert.equal(await count('pricing_run'), 2);
   assert.equal(await count('pricing_snapshot'), 730);
   assert.equal(smoobuWrites().length + priceLabsWrites().length, 0);
+});
+
+test('preview: other settings, night by night, without storing, sending or asking Smoobu anything', async () => {
+  const PREVIEW = '/api/properties/1/pricing/preview';
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 200, seasons: [{ from: '01-01', to: '12-31', min_stay: 3 }] });
+  const stored = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  calls = [];
+  const before = await db.execute('SELECT * FROM pricing_settings');
+
+  const same = (await req('owner', 'POST', PREVIEW, {})).body;
+  assert.deepEqual(same.nights.map((n: any) => [n.date, n.now.price]), stored.nights.map((n: any) => [n.date, n.kozy]), 'the saved settings give the day’s prices');
+  assert.ok(same.nights.every((n: any) => !n.next && n.now.min_stay === 3 && n.shown_min_stay === 2));
+  assert.ok(same.nights.every((n: any) => n.now.base + n.now.steps.reduce((s: number, [, e]: any) => s + e, 0) === n.now.price), 'the steps add up');
+  assert.deepEqual([same.settings.min, same.settings.own_range, same.settings.rules.room, same.learnt], [50, true, 20, { late: 15, early: 5 }]);
+
+  const cut = (await req('owner', 'POST', PREVIEW, { rules: { late: 0 }, base: 100, min: 50, max: 104 })).body;
+  assert.equal(cut.version, same.version);
+  assert.deepEqual([cut.nights[0].now.price < 100, cut.nights[0].next.price > cut.nights[0].now.price], [true, true]);
+  assert.ok(cut.nights.every((n: any) => (n.next ?? n.now).price <= 104));
+  assert.ok(cut.nights.filter((n: any) => n.now.price <= 104).slice(20).every((n: any) => !n.next), 'nights the change does not touch say nothing');
+  assert.equal((await req('owner', 'POST', PREVIEW, { min_stay: 5, seasons: [] })).body.nights[9].next.min_stay, 5);
+
+  for (const bad of [{ rules: { room: 25 } }, { rules: { nope: 1 } }, { rules: [] }, { min: 50 }, { seasons: 'x' }]) assert.equal((await req('owner', 'POST', PREVIEW, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await req('owner', 'POST', PREVIEW, {})).status, 200);
+  assert.equal((await req('owner', 'POST', '/api/properties/2/pricing/preview', {})).status, 404, 'another owner’s home');
+  assert.equal(calls.length, 0);
+  assert.deepEqual((await db.execute('SELECT * FROM pricing_settings')).rows, before.rows);
+});
+
+test('preview of a home without a range: the range follows the cleaning fee, as it will once saved', async () => {
+  // Two years sold: enough for a range from last year.
+  for (let i = 0; i < 100; i++) {
+    await db.execute({ sql: "INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, ?)",
+      args: [`p${i}`, plus(-7 * (i + 1)), plus(-7 * (i + 1) + 5), 500 + (i % 9) * 40] });
+  }
+  const added = (n: any) => n.base + n.steps.reduce((s: number, [, e]: any) => s + e, 0) === n.price;
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.rails_source, 'last_year');
+  const draft = (await req('owner', 'POST', '/api/properties/1/pricing/preview', { cleaning_fee: 100 })).body;
+  assert.ok(draft.nights.every((n: any) => added(n.now) && (!n.next || added(n.next))));
+  assert.ok(draft.nights.filter((n: any) => n.next).length > 200);
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { cleaning_fee: 100 });
+  const saved = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual(draft.nights.map((n: any) => (n.next ?? n.now).price), saved.nights.map((n: any) => n.kozy));
+});
+
+test('rules are saved one by one, within their range; a save made from an older view is refused', async () => {
+  const S = '/api/properties/1/pricing/settings';
+  const view = async () => (await req('owner', 'POST', '/api/properties/1/pricing/preview', {})).body;
+  const first = await view();
+  assert.equal((await req('owner', 'PUT', S, { rules: { late: 0 }, version: first.version })).status, 200);
+  assert.equal((await req('owner', 'PUT', S, { rules: { gap: 0 } })).status, 200);
+  const now = await view();
+  assert.deepEqual([now.settings.rules.late, now.settings.rules.gap, now.settings.rules.month], [0, 0, 10]);
+  assert.notEqual(now.version, first.version);
+  assert.deepEqual((await req('owner', 'PUT', S, { rules: { late: 5 }, version: first.version })), { status: 409, body: { error: 'settings_changed' } });
+  for (const bad of [{ rules: { room: 21 } }, { rules: { late: 1.5 } }, { rules: { month: null } }, { rules: {}, version: 3 }]) assert.equal((await req('owner', 'PUT', S, bad)).status, 400);
+  assert.equal((await view()).version, now.version);
+  const stored = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual(stored.nights.map((n: any) => n.kozy), now.nights.map((n: any) => n.now.price), 'the day is priced again with the rule');
+});
+
+test('own dates and minimum stays: saved, previewed the same, refused when wrong', async () => {
+  const S = '/api/properties/1/pricing/settings';
+  const view = async (body = {}) => (await req('owner', 'POST', '/api/properties/1/pricing/preview', body)).body;
+  const plain = await view();
+  assert.deepEqual([plain.settings.dates, plain.settings.stays], [[], { weekend: null, gaps: 0, late: false }]);
+  const free = plain.nights.find((n: any, i: number) => n.free && i > 40);
+  const price = Math.round((plain.settings.min + plain.settings.max) / 2);
+  const changes = { dates: [{ from: free.date, to: free.date, price }], stays: { weekend: 2 }, min_stay: 3 };
+  const draft = await view(changes);
+  assert.equal(draft.nights.find((n: any) => n.date === free.date).next.price, price);
+  assert.equal((await req('owner', 'PUT', S, changes)).status, 200);
+  assert.equal((await req('owner', 'PUT', S, { stays: { late: true } })).status, 200);
+  const saved = await view();
+  assert.deepEqual([saved.settings.dates, saved.settings.stays], [[{ from: free.date, to: free.date, price, percent: null }], { weekend: 2, gaps: 0, late: true }]);
+  assert.equal(saved.nights.find((n: any) => n.date === free.date).now.price, price);
+  assert.equal((await req('owner', 'PUT', S, { stays: { gaps: 'yes' } })).status, 400);
+  assert.equal((await req('owner', 'PUT', S, { dates: [{ from: free.date, to: free.date }] })).status, 400);
+});
+
+test('every change of the settings is kept with what it was before, and can be put back', async () => {
+  const S = '/api/properties/1/pricing/settings', L = '/api/properties/1/pricing/changes';
+  const log = async () => (await req('owner', 'GET', L)).body.changes;
+  const view = async () => (await req('owner', 'POST', '/api/properties/1/pricing/preview', {})).body;
+  assert.deepEqual(await log(), []);
+  const first = await view();
+  assert.equal(first.settings.own_range, false);
+  await req('owner', 'PUT', S, { base: 90, min: 70, max: 150 });
+  await req('owner', 'PUT', S, { rules: { late: 0 }, source: 'chat' });
+  assert.equal((await req('owner', 'PUT', S, { rules: { late: 0 } })).status, 200);
+  const two = await log();
+  assert.deepEqual(two.map((x: any) => [x.source, x.before.rules.late, x.after.rules.late, x.before.min, x.after.min]), [['chat', null, 0, 70, 70], ['page', null, null, null, 70]], 'a save that changes nothing is not a change');
+  assert.ok(Math.abs(Date.parse(two[0].at) - Date.now()) < 60_000);
+
+  // Back to no range of the owner's own: previewed and saved like any other change, with the same prices as at the start.
+  const back = { base: null, min: null, max: null, rules: { late: null } };
+  const seen = (await req('owner', 'POST', '/api/properties/1/pricing/preview', back)).body;
+  assert.equal((await req('owner', 'PUT', S, { ...back, version: seen.version, source: 'undo' })).status, 400, 'an undo says what it takes back');
+  assert.equal((await req('owner', 'PUT', S, { ...back, version: seen.version, source: 'undo', undoes: two[1].id })).status, 409, 'not the latest any more');
+  assert.equal((await req('owner', 'PUT', S, { ...back, version: seen.version, source: 'undo', undoes: two[0].id })).status, 200);
+  const now = await view();
+  assert.deepEqual(now.settings, first.settings);
+  assert.deepEqual(now.nights.map((n: any) => n.now.price), first.nights.map((n: any) => n.now.price));
+  assert.equal((await log())[0].source, 'undo');
+
+  assert.equal((await req('owner', 'PUT', S, { cleaning_fee: 5, source: 'someone' })).status, 400);
+  assert.equal((await req('owner', 'PUT', S, { base: null, min: 70, max: null })).status, 400);
+  assert.equal((await req('other', 'GET', L)).status, 404, 'another owner sees nothing');
+  await req('owner', 'DELETE', S);
+  assert.equal((await log()).length, 3, 'a reset that changes nothing is not a change');
+  for (const fee of [1, 2, 3]) await req('owner', 'PUT', S, { cleaning_fee: fee });
+  assert.deepEqual((await log()).map((x: any) => x.after.cleaning_fee), [3, 2, 1, 0], 'the four latest, newest first');
+});
+
+test('taking the own range away from a home with little history: the preview gives the prices the save will give', async () => {
+  const S = '/api/properties/1/pricing/settings', back = { base: null, min: null, max: null };
+  await req('owner', 'PUT', S, { base: 60, min: 50, max: 70 });
+  const seen = (await req('owner', 'POST', '/api/properties/1/pricing/preview', back)).body;
+  assert.ok(seen.nights.some((n: any) => n.next && n.next.price !== n.now.price));
+  assert.equal(seen.settings.base, 60, 'the settings are the saved ones');
+  await req('owner', 'PUT', S, back);
+  const now = (await req('owner', 'POST', '/api/properties/1/pricing/preview', {})).body;
+  assert.deepEqual(seen.nights.map((n: any) => (n.next ?? n.now).price), now.nights.map((n: any) => n.now.price));
+  assert.deepEqual(seen.range, now.range);
+});
+
+test('two changes at the same instant: one is saved, the other is told, and the log says what happened', async () => {
+  const { settingsToChange } = await import('../pricing/shadow.js');
+  const { writeSettings } = await import('../pricing/log.js');
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { cleaning_fee: 5 });
+  const { saved, revision } = await settingsToChange(1);
+  const fee = (n: number) => writeSettings(1, revision, 'page', saved, { ...saved, cleaningFee: n }, [{ sql: 'UPDATE pricing_settings SET cleaning_fee = ? WHERE property_id = 1', args: [n] }]);
+  assert.deepEqual((await Promise.all([fee(10), fee(20)])).sort(), [false, true]);
+  const after = await settingsToChange(1), { changes } = (await req('owner', 'GET', '/api/properties/1/pricing/changes')).body;
+  assert.equal(changes.length, 2);
+  assert.equal(changes[0].after.cleaning_fee, after.saved.cleaningFee);
+  assert.equal(after.revision, revision + 1);
 });

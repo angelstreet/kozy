@@ -7,6 +7,8 @@ export interface Proposal {
   id: number;
   title: string;
   changes: { field: string; before: string | number | null; after: string | number }[];
+  /** Guests will see the effect: Kozy sends this home's prices. */
+  live?: boolean;
 }
 export interface ProposalItem extends Proposal { state: ProposalState; error?: string }
 export type Item =
@@ -74,7 +76,7 @@ export function saveRequest(p: Proposal): { path: string; method: 'PATCH' | 'PUT
   const body = Object.fromEntries(p.changes.map((c) => [c.field, c.after]));
   if (p.kind === 'booking') return { path: `/bookings/${p.id}`, method: 'PATCH', body };
   if (p.kind === 'property') return { path: `/properties/${p.id}`, method: 'PATCH', body };
-  return { path: `/properties/${p.id}/pricing/settings`, method: 'PUT', body };
+  return { path: `/properties/${p.id}/pricing/settings`, method: 'PUT', body: { ...body, source: 'chat' } };
 }
 
 /** Whether the values are still those on the card. `saved`: the new ones are already there. */
@@ -110,6 +112,8 @@ const TOOLS: Record<string, [string, string]> = {
   get_prices: ['Reading prices', 'Lecture des prix'],
   list_guest_conversations: ['Reading guest messages', 'Lecture des messages'],
   read_guest_messages: ['Reading guest messages', 'Lecture des messages'],
+  search_law: ['Looking the law up', 'Recherche dans la loi'],
+  get_law_article: ['Reading the law', 'Lecture de la loi'],
 };
 export function toolLabel(name: string | null, fr: boolean): string {
   if (name?.startsWith('propose_')) return fr ? 'Préparation du changement' : 'Preparing the change';
