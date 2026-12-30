@@ -869,7 +869,7 @@ export default function Calendar() {
     <div className="min-h-screen bg-page overflow-x-hidden">
       {/* COMPACT HEADER */}
       <div className="bg-surface sm:border-b border-line px-4 py-3 overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-4">
+        <div className="top-row-wide flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-4">
           {/* Left: Navigation + Month */}
           <div className="flex items-center gap-1 sm:gap-3">
             <button

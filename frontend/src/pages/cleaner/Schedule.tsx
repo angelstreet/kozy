@@ -84,7 +84,7 @@ export default function Schedule() {
 
   return (
     <div className="p-4 space-y-4 max-w-[640px] mx-auto">
-      <div className="flex items-end justify-between gap-3">
+      <div className="top-row flex items-end justify-between gap-3">
         <div>
           <h1 className="page-title">{fr ? `Bonjour ${data.name}` : `Hello ${data.name}`}</h1>
           <p className="text-sm text-muted">{fr ? 'Vos ménages des 30 prochains jours' : 'Your cleanings in the next 30 days'}</p>

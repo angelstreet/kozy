@@ -12,6 +12,8 @@ import { buildShadow, loadShadow, savedSettings, storedInputs, type SavedSetting
 export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; steps: PricedNight['steps'] }
 export interface PreviewNight {
   date: string; free: boolean;
+  /** Taken by a guest, or closed by the owner (a block, a long let). */
+  sold: boolean;
   /** Smoobu's minimum stay as read today. */
   shown_min_stay: number | null;
   /** What was paid that very night last year. */
@@ -24,6 +26,8 @@ export interface Preview {
   settings: ReturnType<typeof publicSettings>;
   /** What this home's own bookings say of the last minute and of far ahead, in %: used where the rule is null. */
   learnt: { late: number; early: number };
+  /** False when Smoobu did not give the booking dates today: these prices leave out how fast nights sell. */
+  complete: boolean;
   nights: PreviewNight[];
 }
 
@@ -57,10 +61,11 @@ export async function previewPrices(userId: string, home: { id: number; smoobu_a
   return {
     snapshot_date: today, version: versionOf(saved), settings: publicSettings(saved, now.rails),
     learnt: { late: percent(now.model.distance.late), early: percent(now.model.distance.early) },
+    complete: shadow.booking_days,
     nights: now.nights.map((a, i) => {
       const b = next.nights[i];
       return {
-        date: a.date, free: shadow.nights[i].available, shown_min_stay: shadow.nights[i].now_min_stay,
+        date: a.date, free: shadow.nights[i].available, sold: !shadow.nights[i].available && now.model.uses.get(a.date)?.kind === 'sold', shown_min_stay: shadow.nights[i].now_min_stay,
         last_year: b.last_year, now: priced(a),
         ...(a.price !== b.price || a.min_stay !== b.min_stay ? { next: priced(b) } : {}),
       };

@@ -171,7 +171,7 @@ export default function Dashboard() {
       : <span className="pill bg-soft text-muted"><PauseCircle size={14} aria-hidden />{fr ? 'Arrêté' : 'Off'}</span>;
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-5">
       <div>
         <h1 className="page-title">{fr ? 'Aujourd’hui' : 'Today'}</h1>
         <p className="text-sm text-muted mt-1 first-letter:uppercase">
