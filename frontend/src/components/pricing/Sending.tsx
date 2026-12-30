@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import FormField from '@/components/FormField';
 import { Panel } from '@/components/pricing/controls';
@@ -20,6 +20,8 @@ export default function Sending({ prices, saved, onReview }: { prices: Prices; s
   const [note, setNote] = useState('');
   const [key, setKey] = useState('');
   const [log, setLog] = useState<LogRow[] | null>(null);
+  // Something was sent or switched: the list read before is out of date.
+  useEffect(() => setLog(null), [push]);
   const [more, setMore] = useState(false);
   const title = tr('Sending to Smoobu', 'Envoi à Smoobu');
   if (!push) {

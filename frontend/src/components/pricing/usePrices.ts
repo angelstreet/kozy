@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/api';
-import { addPatch, changesOf, isListSeen, withPatch, type Night, type Patch, type Preview } from '@/components/pricing/draft';
+import { addPatch, changesOf, isListSeen, withoutStale, withPatch, type Night, type Patch, type Preview } from '@/components/pricing/draft';
 import type { PushPlan, PushState } from '@/components/pricingView';
 
 // One home's settings while they are edited, what they give, and what waits to be sent.
@@ -20,10 +20,15 @@ export function usePrices(propertyId: number, saves: number) {
   const [data, setData] = useState<Preview | null>(null);
   const [draft, setDraft] = useState<{ key: string; preview: Preview } | null>(null);
   const [patch, setPatch] = useState<Patch>({});
+  // Raised at each reading: the draft is then priced again, as bookings may have moved.
+  const [round, setRound] = useState(0);
+  const [stale, setStale] = useState(false);
   const [push, setPush] = useState<PushState | null>(null);
   const [error, setError] = useState('');
   const [draftError, setDraftError] = useState('');
   const [loading, setLoading] = useState(true);
+  const latest = useRef({ data, patch });
+  latest.current = { data, patch };
   // Only the latest answer counts, and none after the page is left.
   const asked = useRef({ data: 0, draft: 0, push: 0 });
   useEffect(() => () => { asked.current = { data: -1, draft: -1, push: -1 }; }, []);
@@ -45,13 +50,18 @@ export function usePrices(propertyId: number, saves: number) {
     const a = read.ok ? await call(`${url}/preview`, 'POST', {}) : read;
     if (mine !== asked.current.data) return;
     setLoading(false);
-    if (a.ok) setData(a as unknown as Preview); else setError(a.error!);
+    if (!a.ok) { setError(a.error!); return; }
+    const fresh = a as unknown as Preview, was = latest.current;
+    const kept = was.data ? withoutStale(was.patch, was.data.settings, fresh.settings) : was.patch;
+    if (kept !== was.patch) { setPatch(kept); setStale(true); }
+    setData(fresh);
+    setRound((r) => r + 1);
   }, [url]);
 
   useEffect(() => { load(); loadPush(); }, [load, loadPush, saves]);
 
   const changes = data && changesOf(data.settings, patch);
-  const key = changes ? JSON.stringify([data!.version, changes]) : '';
+  const key = changes ? JSON.stringify([data!.version, changes, round]) : '';
   useEffect(() => {
     const mine = ++asked.current.draft;
     setDraftError('');
@@ -65,8 +75,8 @@ export function usePrices(propertyId: number, saves: number) {
     return () => clearTimeout(timer);
   }, [key, url]);
 
-  const edit = useCallback((more: Patch) => setPatch((p) => addPatch(p, more)), []);
-  const discard = useCallback(() => setPatch({}), []);
+  const edit = useCallback((more: Patch) => { setStale(false); setPatch((p) => addPatch(p, more)); }, []);
+  const discard = useCallback(() => { setStale(false); setPatch({}); }, []);
   /** The nights shown are those of this very draft. */
   const ready = Boolean(key) && draft?.key === key;
 
@@ -100,7 +110,7 @@ export function usePrices(propertyId: number, saves: number) {
 
   const view = (key && draft?.preview) || data;
   return {
-    url, data, view, nights: (view?.nights ?? []) as Night[], settings: data && withPatch(data.settings, patch), changes, ready, error, draftError, loading, push,
+    url, data, view, nights: (view?.nights ?? []) as Night[], settings: data && withPatch(data.settings, patch), changes, ready, error, draftError, stale, loading, push,
     edit, discard, save, saveAndSend, send, load, loadPush,
   };
 }

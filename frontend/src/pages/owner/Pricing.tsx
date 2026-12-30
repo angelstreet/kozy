@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarDays, Clock, EyeOff, Loader2, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Clock, EyeOff, Loader2, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
@@ -67,6 +67,7 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
   const live = push?.mode === 'live', plan = push?.plan ?? null;
   const night = nights.find((n) => n.date === pick) ?? nights.find((n) => n.free) ?? nights[0];
   const waiting = live && plan ? plan.changes.filter((c) => c.held).length : 0;
+  const held = plan?.changes.filter((c) => c.held === 'new_rules').length ?? 0;
   const say = (text: string, bad = false) => setNote({ text, bad });
   const sent = (n: number) => say(n ? tr(`${n} prices sent.`, `${n} prix envoyés.`) : tr('Saved. No price to send.', 'Enregistré. Aucun prix à envoyer.'));
 
@@ -93,6 +94,7 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
   const StateIcon = state?.[0];
   const editing: Editing | null = data && settings && { saved: data.settings, settings, learnt: view!.learnt, nights, edit: (p) => { setNote(null); prices.edit(p); } };
   const sum = sumUp(nights);
+  const problem = note?.bad ? note.text : prices.stale ? messageOf('dates_changed', fr) : '';
 
   return (
     <div className="px-4 lg:px-8 pt-2 pb-6 space-y-4 max-w-6xl">
@@ -113,7 +115,7 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
       {error && (
         <div className="bg-danger-tint text-danger rounded-xl p-4 flex items-center gap-3" role="alert">
           <X size={18} className="flex-none" aria-hidden /><p className="flex-1 text-sm">{messageOf(error, fr)}</p>
-          {error === 'no_smoobu_key' ? <Link to="/settings" className="btn-secondary">{tr('Open', 'Ouvrir')}</Link>
+          {error === 'no_smoobu_key' ? <Link to="/more" className="btn-secondary">{tr('Open', 'Ouvrir')}</Link>
             : <button type="button" className="btn-secondary" onClick={() => prices.load()}>{tr('Try again', 'Réessayer')}</button>}
         </div>
       )}
@@ -142,28 +144,33 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
 
       {/* Room is left on the right for the assistant's button. */}
       <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-4 z-20 mr-16 empty:hidden" aria-live="polite">
+        {/* Above the draft: a failed save keeps the draft, and must not look like a saved one. */}
+        {problem && (
+          <div className="card shadow-lg p-3 mb-2 text-[14px] text-danger flex items-center gap-2"><AlertTriangle size={16} className="flex-none" aria-hidden /><p className="flex-1" role="alert">{problem}</p>
+            {note?.bad && <button type="button" className="icon-btn" onClick={() => setNote(null)} title={tr('Close', 'Fermer')} aria-label={tr('Close', 'Fermer')}><X size={18} aria-hidden /></button>}</div>)}
         {prices.changes ? (
           <div className="card shadow-lg p-3 flex items-center gap-2 flex-wrap">
             <p className="flex-1 min-w-[9rem] text-[14px] font-semibold tabular-nums">{draftError ? <span className="text-danger">{messageOf(draftError, fr)}</span>
               : !ready ? <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" aria-hidden />{tr('Working out…', 'Calcul…')}</span>
               : sum.prices ? tr(`${sum.prices} prices, ${signed(sum.average)} on average`, `${sum.prices} prix, ${signed(sum.average)} en moyenne`)
               : sum.stays ? `${tr('Minimum stay', 'Séjour minimum')}${colon}${count(sum.stays)}` : tr('No price changes', 'Aucun prix ne change')}</p>
-            <button type="button" className="btn-secondary" onClick={prices.discard}>{tr('Discard', 'Annuler')}</button>
-            <button type="button" className="btn-primary" disabled={!ready} onClick={() => setReading(view)}>{tr('Preview', 'Aperçu')}</button>
+            <button type="button" className="btn-secondary" onClick={() => { setNote(null); prices.discard(); }}>{tr('Discard', 'Annuler')}</button>
+            {draftError ? <button type="button" className="btn-primary" disabled={prices.loading} onClick={() => prices.load()}>{tr('Try again', 'Réessayer')}</button>
+              : <button type="button" className="btn-primary" disabled={!ready} onClick={() => setReading(view)}>{tr('Preview', 'Aperçu')}</button>}
           </div>
-        ) : note ? (
-          <div className={`card shadow-lg p-3 flex items-center gap-2 text-[14px] ${note.bad ? 'text-danger' : ''}`}><p className="flex-1" role={note.bad ? 'alert' : undefined}>{note.text}</p>
+        ) : note && !note.bad ? (
+          <div className="card shadow-lg p-3 flex items-center gap-2 text-[14px]"><p className="flex-1">{note.text}</p>
             <button type="button" className="icon-btn" onClick={() => setNote(null)} title={tr('Close', 'Fermer')} aria-label={tr('Close', 'Fermer')}><X size={18} aria-hidden /></button></div>
         ) : live && plan && (plan.new_rules || waiting > 0) ? (
           <div className="card shadow-lg p-3 flex items-center gap-2 flex-wrap bg-warn-tint">
-            <p className="flex-1 min-w-[9rem] text-[14px] font-semibold tabular-nums text-warn">{!waiting ? tr('Settings saved, to confirm', 'Réglages enregistrés, à confirmer')
-              : plan.new_rules ? tr(`${count(waiting)} saved, not sent yet`, `${count(waiting)} enregistrées, pas encore envoyées`) : tr(`${count(waiting)} need your eye`, `${count(waiting)} à vérifier`)}</p>
+            <p className="flex-1 min-w-[9rem] text-[14px] font-semibold tabular-nums text-warn">{plan.new_rules && !held ? tr('Settings saved, to confirm', 'Réglages enregistrés, à confirmer')
+              : plan.new_rules ? tr(`${count(held)} saved, not sent yet`, `${count(held)} enregistrées, pas encore envoyées`) : tr(`${count(waiting)} need your eye`, `${count(waiting)} à vérifier`)}</p>
             <button type="button" className="btn-primary" onClick={() => setSending({ plan })}>{tr('See and send', 'Voir et envoyer')}</button>
           </div>
         ) : null}
       </div>
 
-      {reading && <BeforeAfter preview={reading} live={live} onSave={onSave} onClose={() => setReading(null)} />}
+      {reading && <BeforeAfter preview={reading} live={push && live} onSave={onSave} onClose={() => setReading(null)} />}
       {sending && <SendDialog plan={sending.plan} note={sending.note} live={live} onSend={prices.send} onClose={(n, failed) => {
         setSending(null);
         if (failed) say(messageOf(failed, fr), true); else if (n !== undefined) sent(n);

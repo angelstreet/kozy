@@ -6,7 +6,7 @@ import { useText } from '@/components/pricing/text';
 
 // Every night a change of settings moves, before and after, and the owner's yes.
 
-export default function BeforeAfter({ preview, live, onSave, onClose }: { preview: Preview; live: boolean; onSave: (send: boolean) => Promise<void>; onClose: () => void }) {
+export default function BeforeAfter({ preview, live, onSave, onClose }: { preview: Preview; live: boolean | null; onSave: (send: boolean) => Promise<void>; onClose: () => void }) {
   const { tr, colon, euro, signed, night, nights: count } = useText();
   const [busy, setBusy] = useState('');
   const rows = changed(preview.nights), sum = sumUp(preview.nights);
@@ -44,6 +44,7 @@ export default function BeforeAfter({ preview, live, onSave, onClose }: { previe
           </div>
         ) : <p>{tr('No free night changes.', 'Aucune nuit libre ne change.')}</p>}
         <p className="text-[13px] text-muted">{live ? tr('Smoobu passes new prices on to every channel at once.', 'Smoobu transmet les nouveaux prix à tous les canaux aussitôt.')
+          : live === null ? tr('Saving sends nothing.', 'Enregistrer n’envoie rien.')
           : tr('This home is not live: nothing is sent.', 'Ce logement n’est pas en direct : rien n’est envoyé.')}</p>
         <div className="flex gap-2 justify-end flex-wrap">
           <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={onClose}>{tr('Close', 'Fermer')}</button>

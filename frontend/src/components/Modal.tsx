@@ -12,7 +12,7 @@ export default function Modal({ label, onClose, sticky, wide, children }: { labe
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return close.current();
       if (e.key !== 'Tab' || !box.current) return;
-      const items = box.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)');
+      const items = box.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]');
       const first = items[0];
       const last = items[items.length - 1];
       if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last?.focus(); }

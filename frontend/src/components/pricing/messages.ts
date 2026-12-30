@@ -6,6 +6,7 @@ const MESSAGES: Record<string, [string, string]> = {
   pricelabs_unknown: ['PriceLabs does not say whether it still sends prices. If you cancelled it, remove its key.', 'PriceLabs ne dit pas s’il envoie encore ses prix. Si vous l’avez résilié, retirez sa clé.'],
   plan_changed: ['The list has changed. Here is the new one: nothing was sent.', 'La liste a changé. Voici la nouvelle : rien n’a été envoyé.'],
   settings_changed: ['Your settings changed elsewhere. Look at the new prices, then save again.', 'Vos réglages ont changé ailleurs. Regardez les nouveaux prix, puis enregistrez.'],
+  dates_changed: ['Your dates or seasons changed elsewhere. Enter yours again.', 'Vos dates ou saisons ont changé ailleurs. Saisissez à nouveau les vôtres.'],
   invalid: ['Kozy cannot use these values together.', 'Kozy ne peut pas utiliser ces valeurs ensemble.'],
   not_sent: ['Saved, but nothing was sent: Smoobu did not answer.', 'Enregistré, mais rien n’est parti : Smoobu ne répond pas.'],
   smoobu_refused: ['Smoobu refused the request. Try again in a minute.', 'Smoobu a refusé la demande. Réessayez dans une minute.'],

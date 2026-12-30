@@ -113,9 +113,26 @@ export function gapsOf(nights: Night[]): Map<string, number> {
   return out;
 }
 
-export interface Waiting { date: string; new_price: number; new_min_stay: number | null }
-/** Is the list about to be sent the one the owner has just read? A night Smoobu already shows right may be missing from it. */
+export interface Waiting { date: string; old_price: number | null; new_price: number; new_min_stay: number | null }
+/** A jump the owner should look at twice, against what guests see now. */
+export const isJump = (w: Pick<Waiting, 'old_price' | 'new_price'>) => Boolean(w.old_price) && Math.abs(w.new_price - w.old_price!) / w.old_price! > BIG_CHANGE;
+
+/**
+ * Is the list about to be sent the one the owner has just read, from the price guests see now to the new one? An earlier
+ * change saved but not sent makes the real step bigger than the one read. A night Smoobu already shows right may be missing from it. */
 export function isListSeen(seen: Night[], waiting: Waiting[]): boolean {
-  const read = new Map(changed(seen).map((n) => [n.date, n.next]));
-  return waiting.every((w) => read.get(w.date)?.price === w.new_price && read.get(w.date)?.min_stay === w.new_min_stay);
+  const read = new Map(changed(seen).map((n) => [n.date, n]));
+  return waiting.every((w) => {
+    const n = read.get(w.date);
+    return n?.now.price === w.old_price && n?.next.price === w.new_price && n?.next.min_stay === w.new_min_stay;
+  });
+}
+
+/**
+ * The draft after the saved settings moved elsewhere (the chat, another device). Dates and seasons are drafted as whole
+ * lists: an older list would silently remove what was added there, so that part of the draft goes.
+ */
+export function withoutStale(patch: Patch, before: Settings, now: Settings): Patch {
+  const stale = (['dates', 'seasons'] as const).filter((k) => patch[k] && JSON.stringify(before[k]) !== JSON.stringify(now[k]));
+  return stale.length ? Object.fromEntries(Object.entries(patch).filter(([k]) => !(stale as string[]).includes(k))) : patch;
 }

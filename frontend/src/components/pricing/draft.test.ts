@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPatch, changesOf, dateRuleOf, effectOf, gapsOf, isBig, isListSeen, limitsOf, soldShare, stepped, sumUp, withOwnPrice, withRail, type Night, type Settings } from './draft';
+import { addPatch, changesOf, dateRuleOf, effectOf, gapsOf, isBig, isJump, isListSeen, limitsOf, soldShare, stepped, sumUp, withOwnPrice, withoutStale, withRail, type Night, type Settings } from './draft';
 
 // Every figure here is invented.
 const saved: Settings = {
@@ -61,9 +61,22 @@ test('gaps are the free nights a booking closes', () => {
 
 test('a list is sent without a second look only when it is the one just read', () => {
   const seen = [night('2027-03-01', { next: to(110) }), night('2027-03-02', { next: to(100, 2) }), night('2027-03-03')];
-  const w = (date: string, new_price: number, new_min_stay: number | null = 3) => ({ date, new_price, new_min_stay });
+  const w = (date: string, new_price: number, new_min_stay: number | null = 3, old_price: number | null = 100) => ({ date, old_price, new_price, new_min_stay });
   assert.ok(isListSeen(seen, [w('2027-03-01', 110), w('2027-03-02', 100, 2)]));
   // Booked since: it is simply not in the list any more.
   assert.ok(isListSeen(seen, [w('2027-03-01', 110)]));
-  for (const other of [w('2027-03-01', 111), w('2027-03-02', 100, 1), w('2027-03-03', 100)]) assert.ok(!isListSeen(seen, [other]), JSON.stringify(other));
+  for (const other of [w('2027-03-01', 111), w('2027-03-02', 100, 1), w('2027-03-03', 100),
+    // Saved before and never sent: guests still see 80, not the 100 that was read.
+    w('2027-03-01', 110, 3, 80), w('2027-03-01', 110, 3, null)]) assert.ok(!isListSeen(seen, [other]), JSON.stringify(other));
+});
+
+test('a jump is told from the price guests see', () => {
+  assert.deepEqual([[100, 125], [100, 126], [100, 74], [null, 90]].map(([old_price, new_price]) => isJump({ old_price, new_price: new_price! })), [false, true, true, false]);
+});
+
+test('dates saved elsewhere are never removed by an older draft', () => {
+  const mine = { from: '2027-03-01', to: '2027-03-02', price: 140, percent: null }, theirs = { ...mine, from: '2027-04-01', to: '2027-04-02' };
+  const patch = { dates: [mine], rules: { busy: 5 } };
+  assert.deepEqual(withoutStale(patch, saved, { ...saved, dates: [theirs] }), { rules: { busy: 5 } });
+  assert.equal(withoutStale(patch, saved, { ...saved, min: 75 }), patch);
 });

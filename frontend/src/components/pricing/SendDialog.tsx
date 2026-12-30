@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Loader2, Send } from 'lucide-react';
+import { AlertTriangle, Loader2, Send } from 'lucide-react';
 import Modal from '@/components/Modal';
+import { isJump } from '@/components/pricing/draft';
 import { messageOf } from '@/components/pricing/messages';
 import { useText } from '@/components/pricing/text';
 import type { Answer } from '@/components/pricing/usePrices';
@@ -19,6 +20,8 @@ export default function SendDialog({ plan: first, live, note: opening, onSend, o
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(opening ?? '');
   const chosen = plan.changes.length - skipped.size, blocked = plan.blockers.length > 0;
+  /** The settings alone can be confirmed when none of their nights waits. */
+  const confirms = live && plan.new_rules && !plan.changes.some((c) => c.held === 'new_rules');
   /** The nights moved by new settings are ticked together: half a rule is never sent. */
   const tick = (c: PushChange, on: boolean) => setSkipped((s) => {
     const next = new Set(s);
@@ -50,6 +53,7 @@ export default function SendDialog({ plan: first, live, note: opening, onSend, o
                 <span className="w-5 flex-none">{c.held && <input type="checkbox" className="w-5 h-5 block accent-accent" checked={!skipped.has(c.date)} disabled={busy} onChange={(e) => tick(c, e.target.checked)} />}</span>
                 <span className="whitespace-nowrap">{date(c.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
                 <span className="flex-1 min-w-0 truncate text-xs text-muted" title={c.held ? why(c) : undefined}>{c.held && why(c)}</span>
+                {isJump(c) && <AlertTriangle size={14} className="flex-none text-warn" role="img" aria-label={tr('Above 25 %', 'Plus de 25 %')} />}
                 <span className="tabular-nums whitespace-nowrap">{c.old_price === null ? '–' : euro(c.old_price)} → <strong>{euro(c.new_price)}</strong>
                   {c.new_min_stay !== null && c.new_min_stay !== c.old_min_stay && <span className="text-muted" title={tr('Minimum nights', 'Nuits minimum')}> · min. {c.new_min_stay}</span>}</span>
               </label></li>
@@ -59,9 +63,9 @@ export default function SendDialog({ plan: first, live, note: opening, onSend, o
         {blocked && <p className="text-[13px] text-danger">{messageOf(plan.blockers[0], fr)}</p>}
         <div className="flex gap-2 justify-end flex-wrap">
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => onClose()}>{tr('Close', 'Fermer')}</button>
-          <button type="button" className="btn-primary" disabled={busy || blocked || (plan.changes.length > 0 && !chosen)} onClick={send}>
+          <button type="button" className="btn-primary" disabled={busy || blocked || (plan.changes.length > 0 && !chosen && !confirms)} onClick={send}>
             {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Send size={18} aria-hidden />}
-            {plan.changes.length ? tr(`Send ${chosen} prices`, `Envoyer ${chosen} prix`) : live ? tr('Confirm', 'Confirmer') : tr('Go live', 'Passer en direct')}</button>
+            {chosen ? tr(`Send ${chosen} prices`, `Envoyer ${chosen} prix`) : live || plan.changes.length ? tr('Confirm', 'Confirmer') : tr('Go live', 'Passer en direct')}</button>
         </div>
       </div>
     </Modal>
