@@ -4,8 +4,8 @@ Sends Kozy's messages to cleaners from each owner's own WhatsApp, linked with a 
 
 It is an unofficial connection ([Baileys](https://github.com/WhiskeySockets/Baileys)): WhatsApp can end the link at
 any time, and could restrict a number. When that happens Kozy shows it and tells the owner (notification on
-their devices, email), and messages wait
-until the QR code is scanned again. Reminders whose day has passed and replaced plannings are dropped, not sent late.
+their devices, email), and messages wait until the QR code is scanned again. Each cleaner then gets only the latest one:
+a new planning replaces those still waiting and covers a waiting reminder, and a reminder whose day has passed is dropped.
 
 It needs a machine that is always on (Kozy itself may be serverless) and Node 22. It calls Kozy; nothing calls it.
 
