@@ -4,6 +4,8 @@ import { ArrowLeftRight, LogOut, Moon, Sun } from 'lucide-react';
 import Sidebar from './Sidebar';
 import BottomNav from './BottomNav';
 import Logo from './Logo';
+import WhatsAppBanner from './WhatsAppBanner';
+import OutdatedNotice from './OutdatedNotice';
 import AssistantChat from './assistant/AssistantChat';
 import { clerkEnabled } from '@/clerk';
 import { isDemo } from '@/demo/mode';
@@ -52,6 +54,8 @@ export default function Layout() {
             </span>}
           </div>
         </header>
+        <OutdatedNotice />
+        {role === 'owner' && <WhatsAppBanner />}
         {/* The owner's pages end above the assistant button. */}
         <main className={role === 'owner' ? 'pb-36 lg:pb-24' : 'pb-24 lg:pb-8'}>
           {role === 'owner' && (

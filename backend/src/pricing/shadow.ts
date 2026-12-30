@@ -5,6 +5,7 @@ import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
 import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
 import { readRules, type Rules } from './rules.js';
+import { versionOf } from './settings.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
 // Shadow mode: Kozy's price for each of the next 365 nights, next to the price shown in Smoobu, PriceLabs'
@@ -46,6 +47,8 @@ export interface Shadow {
   /** The owner's minimum stay (null = not set, Smoobu's is left alone) and the parts of the year with their own limits. */
   min_stay: number | null;
   seasons: Season[];
+  /** Which settings these prices were worked out with; null on a day stored before this was noted. */
+  settings_version: string | null;
   nights: ShadowNight[];
 }
 
@@ -59,10 +62,33 @@ export async function loadPriceLabsKey(userId: string): Promise<string | null> {
 export interface SavedSettings { rails: Rails | null; cleaningFee: number; minStay: number | null; seasons: Season[]; rules: Rules }
 
 /** What the owner saved: a price range (null when none, stored as 0), the cleaning fee included in each stay's total, minimum stay, seasons and rules. */
+const SETTINGS = 'base_price, min_price, max_price, cleaning_fee, min_stay, seasons, rules';
 export async function savedSettings(propertyId: number): Promise<SavedSettings> {
+  return settingsOf((await db.execute({ sql: `SELECT ${SETTINGS} FROM pricing_settings WHERE property_id = ?`, args: [propertyId] })).rows[0]);
+}
+
+/**
+ * The switch, the settings saved and those the owner approved, all read at the same instant: read one after the other, a
+ * change saved in between would pass for approved. `approved` is null unless the home is live and its settings changed since.
+ */
+export async function sendingState(propertyId: number): Promise<{ mode: 'off' | 'dry_run' | 'live'; settings: SavedSettings; approved: SavedSettings | null }> {
   const row = (await db.execute({
-    sql: 'SELECT base_price, min_price, max_price, cleaning_fee, min_stay, seasons, rules FROM pricing_settings WHERE property_id = ?', args: [propertyId],
+    sql: `SELECT p.mode, p.approved, ${SETTINGS} FROM (SELECT ? AS id) h
+          LEFT JOIN pricing_push p ON p.property_id = h.id LEFT JOIN pricing_settings s ON s.property_id = h.id`, args: [propertyId],
   })).rows[0] as any;
+  const mode = row.mode ?? 'off';
+  const settings = settingsOf(row);
+  const approved = mode === 'live' && row.approved ? approvedOf(String(row.approved)) : null;
+  return { mode, settings, approved: approved && versionOf(approved) !== versionOf(settings) ? approved : null };
+}
+
+/** Approved settings as stored. A part added to Kozy since then takes its usual value, as it does in the settings saved. */
+function approvedOf(stored: string): SavedSettings {
+  const { rails, cleaningFee, minStay, seasons, rules } = JSON.parse(stored) as SavedSettings;
+  return { rails, cleaningFee, minStay, seasons, rules: readRules(JSON.stringify(rules)) };
+}
+
+function settingsOf(row: any): SavedSettings {
   return {
     rails: row && Number(row.base_price) > 0 ? { base: Number(row.base_price), min: Number(row.min_price), max: Number(row.max_price) } : null,
     cleaningFee: Number(row?.cleaning_fee ?? 0),
@@ -167,7 +193,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   // from Smoobu here. When that fails, what was read earlier the same day is used again: it is the reservations that are
   // kept, not the prices, so that a new range or fee still counts. With neither, the prices still come out from the
   // table, only without the pace and this home's own distance effect.
-  const [read, priceLabs, { rails: saved, cleaningFee, minStay, seasons, rules }] = await Promise.all([
+  const [read, priceLabs, settings] = await Promise.all([
     fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
       console.error('Smoobu booking days call failed:', e);
       return null;
@@ -176,6 +202,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     savedSettings(propertyId),
   ]);
   const history = read ?? await historyEarlierToday(propertyId, today);
+  const { rails: saved, cleaningFee, minStay, seasons, rules } = settings;
   const model = learn({ today, cleaningFee, ...await staysOf(propertyId, today, history) });
 
   let { state, theirs, market, rails: theirRails } = priceLabs;
@@ -209,7 +236,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   });
 
   const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights,
-    booking_days: history !== null, cleaning_fee: cleaningFee, min_stay: minStay, seasons, nights };
+    booking_days: history !== null, cleaning_fee: cleaningFee, min_stay: minStay, seasons, settings_version: versionOf(settings), nights };
   await store(propertyId, shadow, theirRails, read);
   return shadow;
 }
@@ -244,9 +271,9 @@ async function store(propertyId: number, s: Shadow, theirRails: Rails | null, hi
     });
   }
   statements.push({
-    sql: `INSERT OR REPLACE INTO pricing_run (property_id, snapshot_date, rails_source, base_price, min_price, max_price, pricelabs, history_nights, booking_days)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [propertyId, s.snapshot_date, s.rails_source, s.rails.base, s.rails.min, s.rails.max, s.pricelabs, s.history_nights, s.booking_days ? 1 : 0],
+    sql: `INSERT OR REPLACE INTO pricing_run (property_id, snapshot_date, rails_source, base_price, min_price, max_price, pricelabs, history_nights, booking_days, settings_version)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [propertyId, s.snapshot_date, s.rails_source, s.rails.base, s.rails.min, s.rails.max, s.pricelabs, s.history_nights, s.booking_days ? 1 : 0, s.settings_version],
   });
   await db.batch(statements, 'write');
 }
@@ -287,18 +314,20 @@ async function earlierToday(propertyId: number, day: string) {
 
 /** The snapshot already stored for that day, if any. */
 export async function loadShadow(propertyId: number, day: string): Promise<Shadow | null> {
-  const run = (await db.execute({ sql: 'SELECT * FROM pricing_run WHERE property_id = ? AND snapshot_date = ?', args: [propertyId, day] })).rows[0] as any;
+  // In one step: a day being replaced must not give its version with the nights of another.
+  const [runs, stored] = await db.batch([
+    { sql: 'SELECT * FROM pricing_run WHERE property_id = ? AND snapshot_date = ?', args: [propertyId, day] },
+    { sql: 'SELECT * FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ? ORDER BY stay_date', args: [propertyId, day] },
+  ], 'read');
+  const run = runs.rows[0] as any, rows = stored.rows as any[];
   if (!run) return null;
-  const rows = (await db.execute({
-    sql: 'SELECT * FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ? ORDER BY stay_date', args: [propertyId, day],
-  })).rows as any[];
   const settings = await savedSettings(propertyId);
   return {
     snapshot_date: day,
     rails: { base: Number(run.base_price), min: Number(run.min_price), max: Number(run.max_price) },
     rails_source: run.rails_source, pricelabs: run.pricelabs, history_nights: Number(run.history_nights),
     booking_days: Number(run.booking_days) > 0, cleaning_fee: settings.cleaningFee,
-    min_stay: settings.minStay, seasons: settings.seasons,
+    min_stay: settings.minStay, seasons: settings.seasons, settings_version: run.settings_version ?? null,
     nights: rows.map((r) => ({
       date: String(r.stay_date), available: Number(r.available) > 0,
       now: numberOrNull(r.smoobu_price), now_min_stay: numberOrNull(r.smoobu_min_stay),

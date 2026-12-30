@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageCircle, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
-import { apiFetch } from '@/api';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
 import { useData } from '@/hooks/useData';
 import { useProperties } from '@/hooks/useProperties';
-import { whatsAppBroken, whatsAppToLink, type WhatsAppState } from '@/components/WhatsAppLink';
 import EmptyState from '@/components/EmptyState';
 import { reportLabel } from '@/components/visit';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
@@ -87,7 +85,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const WARN = 'bg-warn-tint text-warn';
 
 export default function Dashboard() {
-  const { lang, saves } = useApp();
+  const { lang } = useApp();
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty } = useProperties();
@@ -98,12 +96,6 @@ export default function Dashboard() {
   const reports = activity?.reports ?? [];
   const { data: planned, failed: previewFailed } = useData<MessagingPreview>('/messaging/preview?days=3');
   const preview = previewFailed ? 'error' : planned ?? null;
-  const [whatsapp, setWhatsapp] = useState<WhatsAppState | null>(null);
-
-  // Not kept on the device: it can hold the QR code that opens the owner's WhatsApp.
-  useEffect(() => {
-    apiFetch('/whatsapp/link').then(r => (r.ok ? r.json() : null)).then(setWhatsapp).catch(() => {});
-  }, [saves]);
 
   const now = new Date();
   const today = ymd(now);
@@ -195,18 +187,8 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
-          {(reports.length > 0 || whatsAppBroken(whatsapp) || whatsAppToLink(whatsapp)) && (
+          {reports.length > 0 && (
             <Section title={fr ? 'À traiter' : 'Needs you'}>
-              {whatsAppBroken(whatsapp) && (
-                <Row to="/more#whatsapp" icon={AlertTriangle} tone={WARN}
-                  title={fr ? 'WhatsApp ne marche plus' : 'WhatsApp stopped working'}
-                  detail={whatsapp?.state === 'logged_out' ? (fr ? 'Scannez à nouveau le code QR' : 'Scan the QR code again') : (fr ? 'Les messages attendent' : 'Messages are waiting')} />
-              )}
-              {whatsAppToLink(whatsapp) && (
-                <Row to="/more#whatsapp" icon={MessageCircle} tone={WARN}
-                  title={fr ? 'Liez votre WhatsApp' : 'Link your WhatsApp'}
-                  detail={fr ? 'Pour écrire à votre équipe' : 'To message your cleaners'} />
-              )}
               {reports.map(r => (
                 <Row key={r.id} to={r.taskId ? `/cleaning/${r.taskId}` : '/cleaners'} icon={AlertTriangle} tone={WARN}
                   title={r.what || reportLabel(r.type, fr)} detail={[r.property, r.cleaner].filter(Boolean).join(' · ')} />

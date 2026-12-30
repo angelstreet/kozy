@@ -5,8 +5,9 @@ import { parisClock } from '../cleaning/engine.js';
 import { encryptApiKey } from '../encryption.js';
 import { listings, PriceLabsError } from '../pricing/pricelabs.js';
 import { previewPrices } from '../pricing/preview.js';
-import { readChanges } from '../pricing/settings.js';
-import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, ShadowError } from '../pricing/shadow.js';
+import { keepApproved } from '../pricing/sender.js';
+import { readChanges, versionOf } from '../pricing/settings.js';
+import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, savedSettings, ShadowError } from '../pricing/shadow.js';
 import { ownedProperty } from './calendar.js';
 
 // Kozy's own prices: read, compare, and the owner's limits. No route here writes to Smoobu or PriceLabs (see pricing-push.ts).
@@ -55,14 +56,20 @@ app.post('/api/properties/:id/pricing/preview', async (c) => {
 app.put('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
-  const changes = readChanges(await c.req.json().catch(() => null));
+  const body = await c.req.json().catch(() => null);
+  const changes = readChanges(body);
   if ('fields' in changes) return c.json({ error: 'invalid', fields: changes.fields }, 400);
-  // Rules are only for the preview until a live home waits for its owner after a rule change.
-  if (changes.rules) return c.json({ error: 'invalid', fields: ['rules'] }, 400);
+  const expected = body?.version;
+  if (expected !== undefined && typeof expected !== 'string') return c.json({ error: 'invalid', fields: ['version'] }, 400);
   if (!Object.keys(changes).length) return c.json({ error: 'invalid', fields: ['base', 'min', 'max'] }, 400);
-  const { rails, cleaningFee: fee, minStay, seasons } = changes;
+  const { rails, cleaningFee: fee, minStay, seasons, rules } = changes;
   const id = Number(property.id);
+  const saved = await savedSettings(id);
+  // The page sends the settings its preview was made from: changed since, what the owner saw is not what they would get.
+  if (expected !== undefined && expected !== versionOf(saved)) return c.json({ error: 'settings_changed' }, 409);
   await db.batch([
+    // On a live home the nights this changes wait for the owner's yes (pricing/sender.ts).
+    ...keepApproved(id, saved),
     // A row without a range holds zeros: the starting values apply.
     { sql: 'INSERT OR IGNORE INTO pricing_settings (property_id, base_price, min_price, max_price) VALUES (?, 0, 0, 0)', args: [id] },
     ...(rails ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
@@ -70,6 +77,7 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
     ...(fee !== undefined ? [{ sql: "UPDATE pricing_settings SET cleaning_fee = ?, updated_at = datetime('now') WHERE property_id = ?", args: [fee, id] }] : []),
     ...(minStay !== undefined ? [{ sql: "UPDATE pricing_settings SET min_stay = ?, updated_at = datetime('now') WHERE property_id = ?", args: [minStay, id] }] : []),
     ...(seasons ? [{ sql: "UPDATE pricing_settings SET seasons = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify(seasons), id] }] : []),
+    ...(rules ? [{ sql: "UPDATE pricing_settings SET rules = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify({ ...saved.rules, ...rules }), id] }] : []),
   ], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
@@ -90,8 +98,9 @@ async function recalculate(userId: string, property: any): Promise<boolean> {
 app.delete('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
-  await db.execute({ sql: "UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0, updated_at = datetime('now') WHERE property_id = ?",
-    args: [Number(property.id)] });
+  const id = Number(property.id);
+  await db.batch([...keepApproved(id, await savedSettings(id)),
+    { sql: "UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0, updated_at = datetime('now') WHERE property_id = ?", args: [id] }], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
 

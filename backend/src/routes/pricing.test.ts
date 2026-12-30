@@ -604,7 +604,6 @@ test('preview: other settings, night by night, without storing, sending or askin
   assert.equal((await req('owner', 'POST', PREVIEW, { min_stay: 5, seasons: [] })).body.nights[9].next.min_stay, 5);
 
   for (const bad of [{ rules: { room: 25 } }, { rules: { nope: 1 } }, { rules: [] }, { min: 50 }, { seasons: 'x' }]) assert.equal((await req('owner', 'POST', PREVIEW, bad)).status, 400, JSON.stringify(bad));
-  assert.equal((await req('owner', 'PUT', '/api/properties/1/pricing/settings', { rules: { room: 10 } })).status, 400, 'no rule can be saved yet');
   assert.equal((await req('owner', 'POST', PREVIEW, {})).status, 200);
   assert.equal((await req('owner', 'POST', '/api/properties/2/pricing/preview', {})).status, 404, 'another owner’s home');
   assert.equal(calls.length, 0);
@@ -625,4 +624,20 @@ test('preview of a home without a range: the range follows the cleaning fee, as 
   await req('owner', 'PUT', '/api/properties/1/pricing/settings', { cleaning_fee: 100 });
   const saved = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
   assert.deepEqual(draft.nights.map((n: any) => (n.next ?? n.now).price), saved.nights.map((n: any) => n.kozy));
+});
+
+test('rules are saved one by one, within their range; a save made from an older view is refused', async () => {
+  const S = '/api/properties/1/pricing/settings';
+  const view = async () => (await req('owner', 'POST', '/api/properties/1/pricing/preview', {})).body;
+  const first = await view();
+  assert.equal((await req('owner', 'PUT', S, { rules: { late: 0 }, version: first.version })).status, 200);
+  assert.equal((await req('owner', 'PUT', S, { rules: { gap: 0 } })).status, 200);
+  const now = await view();
+  assert.deepEqual([now.settings.rules.late, now.settings.rules.gap, now.settings.rules.month], [0, 0, 10]);
+  assert.notEqual(now.version, first.version);
+  assert.deepEqual((await req('owner', 'PUT', S, { rules: { late: 5 }, version: first.version })), { status: 409, body: { error: 'settings_changed' } });
+  for (const bad of [{ rules: { room: 21 } }, { rules: { late: 1.5 } }, { rules: { month: null } }, { rules: {}, version: 3 }]) assert.equal((await req('owner', 'PUT', S, bad)).status, 400);
+  assert.equal((await view()).version, now.version);
+  const stored = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual(stored.nights.map((n: any) => n.kozy), now.nights.map((n: any) => n.now.price), 'the day is priced again with the rule');
 });

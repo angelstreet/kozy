@@ -80,6 +80,13 @@ const goLive = async () => {
   writes = [];
   return plan;
 };
+/** Makes the price Kozy sent for a night 5 € too low, as a day later would: gives the right one. */
+const drift = async (date: string) => {
+  const night = shown.get(date)!, right = night.price!;
+  night.price = right - 5;
+  await db.execute({ sql: "UPDATE pricing_send_log SET new_price = ? WHERE stay_date = ? AND result IN ('sent', 'right')", args: [right - 5, date] });
+  return right;
+};
 /** The daily run is done once a day: forget it to run it again. */
 const nextRun = () => db.execute("DELETE FROM pricing_send_run WHERE started_by = 'daily'");
 
@@ -359,9 +366,9 @@ test("Kozy's own timer: a live home sends by itself; a failed one is told and ta
   assert.deepEqual((await timer('status')).body.homes.map((h: any) => [h.mode, h.status, h.error]), [['live', 'failed', 'pricelabs_pushing']]);
   assert.equal(writes.length, 0);
   priceLabs.push = false;
-  assert.equal((await saveRange(100, 100)).status, 200);
+  const right = await drift(plus(200));
   assert.equal((await timer()).body.sent[0].status, 'ok');
-  assert.ok(writes.length === 1 && writes[0].operations.every((o: any) => o.daily_price === 100));
+  assert.deepEqual(writes.map((w) => w.operations), [[{ dates: [plus(200)], daily_price: right }]]);
   assert.equal((await timer('status')).body.homes[0].status, 'ok');
 });
 
@@ -389,4 +396,152 @@ test('homes left when time runs out wait for the next run', async () => {
   const seen = await inTurn(homes, async (h) => { clock += 60_000; return h.id; }, 0, () => clock);
   assert.ok(seen.length >= 4 && seen.length < 10);
   assert.equal(new Set(seen).size, seen.length);
+});
+
+const put = (body: unknown) => req('PUT', `${HOME}/settings`, body);
+const planNow = async () => (await req('GET', `${HOME}/push`)).body.plan;
+const send = (plan: any, dates?: string[]) => req('POST', `${HOME}/push/send`, { plan_id: plan.plan_id, ...(dates && { dates }) });
+const dates = (changes: any[]) => changes.map((c) => c.date);
+const sentDates = () => writes.flatMap((w) => w.operations.flatMap((o: any) => o.dates)).sort();
+
+test('live home, any setting changed: the nights it moves wait, day after day, until the owner approves that exact list', async () => {
+  for (const change of [{ rules: { late: 0 } }, { base: 106, min: 104, max: 120 }, { base: 90, min: 80, max: 95 }, { min_stay: 4 }, { rules: { weekend: 10 } },
+    { seasons: [{ from: '01-01', to: '12-31', min_price: 110 }] }]) {
+    const name = JSON.stringify(change);
+    await db.batch(['pricing_settings', 'pricing_push', 'pricing_send_run', 'pricing_send_log', 'pricing_snapshot', 'pricing_run'].map((t) => `DELETE FROM ${t}`), 'write');
+    for (const n of shown.values()) Object.assign(n, { price: 100, min_length_of_stay: 2 });
+    await saveRange(60, 120);
+    await goLive();
+    assert.equal((await put(change)).status, 200, name);
+    const plan = await planNow();
+    assert.deepEqual([plan.new_rules, plan.changes.length > 0, plan.changes.every((c: any) => c.held === 'new_rules')], [true, true, true], name);
+    for (let i = 0; i < 3; i++) { await nextRun(); assert.equal((await daily()).status, 'ok'); }
+    assert.equal(writes.length, 0, `${name}: nothing left`);
+    const again = await planNow();
+    assert.equal(again.plan_id, plan.plan_id, name);
+    const answer = await send(again);
+    assert.deepEqual([answer.status, answer.body.status], [200, 'ok'], name);
+    assert.deepEqual(sentDates(), dates(plan.changes), `${name}: exactly the list`);
+    writes = [];
+    const after = await planNow();
+    assert.deepEqual([after.new_rules, after.changes.length], [false, 0], name);
+  }
+});
+
+test('while a change waits, the nights it does not move keep going, at the approved price', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await put({ rules: { late: 0 } });
+  const waiting = new Set(dates((await planNow()).changes));
+  assert.ok(waiting.has(plus(0)) && !waiting.has(plus(200)));
+  // The daily run puts a far night right, and leaves the waiting nights alone.
+  const right = await drift(plus(200));
+  await nextRun();
+  const run = await daily();
+  assert.deepEqual([run.sent, run.held], [1, waiting.size]);
+  assert.deepEqual(writes[0].operations, [{ dates: [plus(200)], daily_price: right }]);
+});
+
+test('the waiting nights go together or not at all; other held nights can go without them and approve nothing', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await put({ rules: { late: 0 } });
+  shown.get(plus(100))!.price = 77;
+  const plan = await planNow();
+  const waiting = dates(plan.changes.filter((c: any) => c.held === 'new_rules'));
+  assert.deepEqual(plan.changes.find((c: any) => c.date === plus(100)).held, 'changed_elsewhere');
+  assert.deepEqual([(await send(plan, waiting.slice(1))).body.error, (await send(plan, [])).body.error, writes.length], ['together', 'nothing', 0]);
+  assert.equal((await send(plan, [plus(100)])).status, 200);
+  assert.deepEqual(sentDates(), [plus(100)]);
+  const left = await planNow();
+  assert.deepEqual([left.new_rules, dates(left.changes)], [true, waiting]);
+  writes = [];
+  assert.equal((await send(left, waiting)).status, 200);
+  assert.equal((await planNow()).new_rules, false);
+});
+
+test('a list opened before a setting changed is worth nothing after; put back as it was, nothing waits', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  shown.get(plus(100))!.price = 77;
+  const old = await planNow();
+  await put({ rules: { weekend: 5 } });
+  assert.equal((await send(old)).body.error, 'plan_changed');
+  await put({ rules: { weekend: 0 } });
+  const back = await planNow();
+  assert.deepEqual([back.new_rules, dates(back.changes)], [false, [plus(100)]]);
+  assert.equal(writes.length, 0);
+});
+
+test('put back while Smoobu is silent: the prices of the setting given up never leave', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  const kozy = async () => (await db.execute('SELECT kozy_price FROM pricing_snapshot ORDER BY stay_date')).rows.map((r: any) => Number(r.kozy_price));
+  const before = await kozy();
+  await put({ rules: { weekend: 10 } });
+  assert.notDeepEqual(await kozy(), before);
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('down', { status: 500 })) as typeof fetch;
+  assert.equal((await put({ rules: { weekend: 0 } })).body.recalculated, false);
+  globalThis.fetch = real;
+  assert.notDeepEqual(await kozy(), before, 'the day still holds the prices given up');
+  await nextRun();
+  assert.deepEqual([(await daily()).status, writes.length, (await planNow()).changes.length], ['ok', 0, 0]);
+});
+
+test('a change that moves nothing today can be approved alone; off forgets every approval', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await put({ rules: { gap: 5 } });
+  const plan = await planNow();
+  assert.deepEqual([plan.new_rules, plan.changes.length], [true, 0]);
+  assert.equal((await send(plan, [])).status, 200);
+  assert.deepEqual([(await planNow()).new_rules, writes.length], [false, 0]);
+  await put({ rules: { late: 0 } });
+  await req('PUT', `${HOME}/push`, { mode: 'off' });
+  assert.equal((await db.execute('SELECT approved FROM pricing_push')).rows[0].approved, null);
+  assert.equal((await cron()).body.pending.length, 0);
+});
+
+test('a range saved on a live home that had none: every changed night waits', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await db.execute('UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0');
+  await put({ base: 90, min: 80, max: 95 });
+  await nextRun();
+  const plan = await planNow();
+  assert.ok(plan.changes.length > 0 && plan.changes.every((c: any) => c.held === 'new_rules'));
+  assert.deepEqual([(await daily()).sent, writes.length], [0, 0]);
+});
+
+test('a day stored before settings had a version, then a change approved: the next run does not undo it', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await db.execute('UPDATE pricing_run SET settings_version = NULL');
+  assert.equal((await planNow()).changes.length, 0);
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('down', { status: 500 })) as typeof fetch;
+  await put({ rules: { late: 0 } });
+  globalThis.fetch = real;
+  assert.equal((await send(await planNow())).status, 200);
+  assert.ok(writes.length > 0);
+  writes = [];
+  await nextRun();
+  assert.deepEqual([(await daily()).sent, writes.length], [0, 0]);
+});
+
+test('other nights sent while the moved ones are booked do not approve the new settings', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await put({ rules: { late: 0 } });
+  const waiting = dates((await planNow()).changes);
+  for (const d of waiting) shown.get(d)!.available = 0;
+  shown.get(plus(200))!.price = 77;
+  const plan = await planNow();
+  assert.deepEqual(dates(plan.changes), [plus(200)]);
+  assert.equal((await send(plan)).status, 200);
+  for (const d of waiting) shown.get(d)!.available = 1;
+  writes = [];
+  await nextRun();
+  assert.deepEqual([(await daily()).sent, writes.length, (await planNow()).new_rules], [0, 0, true]);
 });
