@@ -84,5 +84,5 @@ Settings are described in `backend/.env.example` and `frontend/.env.example`.
 
 ## More
 
-[Product](docs/PRD.md) (the original plan, partly outdated) · [Goals](docs/goals/README.md) ·
+[Product](docs/PRD.md) (the original plan, partly outdated) · [Goals](docs/goals/README.md) · [Leaving Smoobu](docs/SMOOBU-MIGRATION.md) (proposed) ·
 [Sign-in](docs/AUTHENTICATION.md) · [Integration API](docs/api.md) · [Demo](docs/DEMO.md) · [ClawBox](docs/CLAWBOX-INTEGRATION.md)
