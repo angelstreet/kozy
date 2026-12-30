@@ -7,7 +7,7 @@ export interface Stays {
   weekend: number | null;
   /** The shortest gap between two bookings sold as it is; 0 = gaps shorter than the minimum stay are not sold. */
   gaps: number;
-  /** One night less over the next seven days. */
+  /** One night less over the next seven days, except in the gaps `gaps` does not open. */
   late: boolean;
 }
 export const DEFAULT_STAYS: Readonly<Stays> = { weekend: null, gaps: 0, late: false };
@@ -53,9 +53,10 @@ export function minStays(calendar: CalendarNight[], today: string, s: { minStay:
     const season = seasonOf(date, s.seasons)?.min_stay;
     let stay = season ?? (isWeekend(date) ? s.stays.weekend ?? s.minStay : s.minStay);
     if (stay !== null && !season) {
-      if (s.stays.late && date < late) stay = Math.max(1, stay - 1);
       const length = gap.get(date);
-      if (s.stays.gaps && length !== undefined && length >= s.stays.gaps && length < stay) stay = length;
+      // Too short for the usual minimum stay: only `gaps` opens it, never the night less of the last minute.
+      if (length !== undefined && length < stay) { if (s.stays.gaps && length >= s.stays.gaps) stay = length; }
+      else if (s.stays.late && date < late) stay = Math.max(1, stay - 1);
     }
     out.set(date, stay);
   }

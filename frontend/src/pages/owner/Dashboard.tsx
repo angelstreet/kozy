@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageCircle, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
-import { whatsAppBroken, whatsAppToLink, type WhatsAppState } from '@/components/WhatsAppLink';
 import EmptyState from '@/components/EmptyState';
 import { reportLabel } from '@/components/visit';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
@@ -92,14 +91,12 @@ export default function Dashboard() {
   const { properties, loading, isEmpty } = useProperties();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [reports, setReports] = useState<OpenReport[]>([]);
-  const [whatsapp, setWhatsapp] = useState<WhatsAppState | null>(null);
   const [preview, setPreview] = useState<MessagingPreview | null | 'error'>(null);
 
   useEffect(() => {
     if (isEmpty || loading) return;
     apiFetch('/bookings').then(r => r.json()).then(d => setBookings(Array.isArray(d) ? d : [])).catch(() => {});
     apiFetch('/cleaning/activity').then(r => (r.ok ? r.json() : null)).then(d => setReports(Array.isArray(d?.reports) ? d.reports : [])).catch(() => {});
-    apiFetch('/whatsapp/link').then(r => (r.ok ? r.json() : null)).then(setWhatsapp).catch(() => {});
     apiFetch('/messaging/preview?days=3').then(r => (r.ok ? r.json() : 'error')).then(setPreview).catch(() => setPreview('error'));
   }, [isEmpty, loading, saves]);
 
@@ -193,18 +190,8 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
-          {(reports.length > 0 || whatsAppBroken(whatsapp) || whatsAppToLink(whatsapp)) && (
+          {reports.length > 0 && (
             <Section title={fr ? 'À traiter' : 'Needs you'}>
-              {whatsAppBroken(whatsapp) && (
-                <Row to="/more#whatsapp" icon={AlertTriangle} tone={WARN}
-                  title={fr ? 'WhatsApp ne marche plus' : 'WhatsApp stopped working'}
-                  detail={whatsapp?.state === 'logged_out' ? (fr ? 'Scannez à nouveau le code QR' : 'Scan the QR code again') : (fr ? 'Les messages attendent' : 'Messages are waiting')} />
-              )}
-              {whatsAppToLink(whatsapp) && (
-                <Row to="/more#whatsapp" icon={MessageCircle} tone={WARN}
-                  title={fr ? 'Liez votre WhatsApp' : 'Link your WhatsApp'}
-                  detail={fr ? 'Pour écrire à votre équipe' : 'To message your cleaners'} />
-              )}
               {reports.map(r => (
                 <Row key={r.id} to={r.taskId ? `/cleaning/${r.taskId}` : '/cleaners'} icon={AlertTriangle} tone={WARN}
                   title={r.what || reportLabel(r.type, fr)} detail={[r.property, r.cleaner].filter(Boolean).join(' · ')} />
