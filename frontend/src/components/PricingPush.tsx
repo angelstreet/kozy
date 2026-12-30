@@ -81,6 +81,12 @@ export default function PricingPush({ propertyId, version, rails, onRange, onMod
     setNote('');
     setOpen(true);
   };
+  /** The nights moved by new settings are ticked together: half a rule is never sent. */
+  const tick = (plan: PushPlan, c: PushChange, on: boolean) => setSkipped((s) => {
+    const next = new Set(s);
+    for (const { date } of c.held === 'new_rules' ? plan.changes.filter((o) => o.held === 'new_rules') : [c]) { if (on) next.delete(date); else next.add(date); }
+    return next;
+  });
   const send = async (plan: PushPlan) => {
     const dates = plan.changes.filter((c) => !skipped.has(c.date)).map((c) => c.date);
     const answer = await act('send', '/pricing/push/send', 'POST', { plan_id: plan.plan_id, ...(skipped.size && { dates }) });
@@ -117,12 +123,15 @@ export default function PricingPush({ propertyId, version, rails, onRange, onMod
   const blocked = Boolean(plan?.blockers.length);
   const sum = plan && planSummary(plan.changes);
   const chosen = plan ? plan.changes.length - skipped.size : 0;
-  const held = (c: PushChange) => c.held && (c.held === 'big_change' ? tr('Big change', 'Gros écart') : tr('Changed by hand', 'Changé à la main'));
+  const held = (c: PushChange) => c.held && [
+    { big_change: tr('Big change', 'Gros écart'), changed_elsewhere: tr('Changed by hand', 'Changé à la main'), new_rules: tr('New settings', 'Nouveaux réglages') }[c.held],
+    ...(c.held !== 'big_change' && c.old_price && Math.abs(c.new_price - c.old_price) / c.old_price > 0.25 ? [tr('big change', 'gros écart')] : []),
+  ].join(', ');
   const spin = (name: string) => busy === name && <Loader2 size={18} className="animate-spin" aria-hidden />;
   const modes: Array<[PushState['mode'], string, string]> = [
     ['off', tr('Off', 'Arrêté'), tr('Kozy sends nothing.', 'Kozy n’envoie rien.')],
     ['dry_run', tr('Test', 'Test'), tr('Each day Kozy lists what it would send, and sends nothing.', 'Chaque jour, Kozy liste ce qu’il enverrait, sans rien envoyer.')],
-    ['live', tr('Live', 'En direct'), tr('Each day Kozy sends its prices. Big changes and prices set by hand wait for you.', 'Chaque jour, Kozy envoie ses prix. Les gros écarts et les prix changés à la main vous attendent.')],
+    ['live', tr('Live', 'En direct'), tr('Each day Kozy sends its prices. Big changes, prices set by hand and nights moved by new settings wait for you.', 'Chaque jour, Kozy envoie ses prix. Les gros écarts, les prix changés à la main et les nuits modifiées par de nouveaux réglages vous attendent.')],
   ];
 
   return (
@@ -211,7 +220,7 @@ export default function PricingPush({ propertyId, version, rails, onRange, onMod
                   <li key={c.date} className="py-2">
                     <label className="flex items-center gap-3">
                       {c.held && <input type="checkbox" className="w-5 h-5 flex-none accent-accent" checked={!skipped.has(c.date)} disabled={Boolean(busy)}
-                        onChange={(e) => setSkipped((s) => { const next = new Set(s); if (e.target.checked) next.delete(c.date); else next.add(c.date); return next; })} />}
+                        onChange={(e) => tick(plan, c, e.target.checked)} />}
                       <span className="flex-1 capitalize">{day(c.date)}{c.held && <span className="block text-[13px] text-danger normal-case">{held(c)}</span>}</span>
                       <span className="text-right tabular-nums">{euro(c.old_price)} → <strong>{euro(c.new_price)}</strong>
                         {c.new_min_stay !== null && c.new_min_stay !== c.old_min_stay && <span className="block text-[13px] text-muted">
