@@ -98,21 +98,27 @@ const ALERTS = {
   down: 'WhatsApp has been cut off for over 15 minutes. Messages wait, and Kozy keeps trying to reconnect.',
   back: 'WhatsApp works again. Waiting messages are going out.',
 };
+// userId -> the alert Telegram already carried while Kozy did not answer, so that it is not repeated each round.
+const toldByTelegram = new Map();
+
 /** Kozy tells the owner (notification, email). When that reaches nobody, Telegram tells whoever runs this service. */
 async function alertOwner(session) {
+  const { userId } = session;
   const kind = dueAlert(session, Date.now());
-  if (!kind) return;
-  const by = await kozy('/api/whatsapp/cron/alert', { userId: session.userId, kind }).catch(() => null);
+  if (!kind) { toldByTelegram.delete(userId); return; }
+  const by = await kozy('/api/whatsapp/cron/alert', { userId, kind }).catch(() => null);
   let sent = [by?.push && 'notification', by?.email && 'email'].filter(Boolean).join(' and ');
+  if (!sent && toldByTelegram.get(userId) === kind) sent = 'Telegram, earlier';
   if (!sent && TG_TOKEN && TG_CHAT) {
     const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000),
-      body: JSON.stringify({ chat_id: TG_CHAT, text: `Kozy: ${ALERTS[kind]}` }),
+      body: JSON.stringify({ chat_id: TG_CHAT, text: `Kozy (${session.phone ? `+${session.phone}` : userId}): ${ALERTS[kind]}` }),
     }).catch(() => null); // the error text would hold the token
-    if (r?.ok) sent = 'Telegram';
+    if (r?.ok) { sent = 'Telegram'; toldByTelegram.set(userId, kind); }
   }
-  log(`alert ${kind}: ${sent || 'reached nobody'}`);
-  if (!sent && !by) return; // Kozy did not answer: try again on the next round
+  log(`alert ${kind}: ${sent || 'reached nobody'}${by ? '' : ' (Kozy did not answer, trying again)'}`);
+  if (!by) return; // the owner has not been told yet: ask Kozy again on the next round
+  toldByTelegram.delete(userId);
   session.alertedAt = kind === 'back' ? null : Date.now();
   session.persist();
 }

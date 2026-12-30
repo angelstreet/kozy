@@ -21,14 +21,21 @@ export function isPushService(endpoint: unknown): endpoint is string {
 
 async function keys(): Promise<{ publicKey: string; privateKey: string }> {
   const read = async () => (await db.execute('SELECT public_key, private_key FROM push_key WHERE id = 1')).rows[0] as any;
+  const open = (r: any) => { try { return { publicKey: String(r.public_key), privateKey: decryptApiKey(String(r.private_key)) }; } catch { return null; } };
   let row = await read();
+  if (row && !open(row)) { // ENCRYPTION_KEY changed: this pair is lost. Devices see the new one and can be turned on again.
+    await db.execute({ sql: 'DELETE FROM push_key WHERE private_key = ?', args: [row.private_key] });
+    row = await read();
+  }
   if (!row) {
     const made = generateVAPIDKeys();
     // Two first calls at once: the first pair stays, and both read it.
     await db.execute({ sql: 'INSERT OR IGNORE INTO push_key (id, public_key, private_key) VALUES (1, ?, ?)', args: [made.publicKey, encryptApiKey(made.privateKey)] });
     row = await read();
   }
-  return { publicKey: String(row.public_key), privateKey: decryptApiKey(String(row.private_key)) };
+  const pair = open(row);
+  if (!pair) throw new Error('The push key cannot be read');
+  return pair;
 }
 
 export const publicKey = async () => (await keys()).publicKey;

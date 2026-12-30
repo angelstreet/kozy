@@ -1,6 +1,8 @@
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { isDemo } from '@/demo/mode';
+import { pushWorker, rememberDeviceOwner, sameKey } from '@/devicePush';
 import { Bell, BellOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -8,7 +10,6 @@ type State = 'loading' | 'unsupported' | 'install' | 'blocked' | 'off' | 'on';
 
 const isIos = () => /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = () => window.matchMedia('(display-mode: standalone)').matches;
-const worker = () => navigator.serviceWorker?.getRegistration();
 const save = (subscription: PushSubscription, lang: string, hello: boolean) => apiFetch('/push', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription, lang, hello }),
 });
@@ -16,6 +17,7 @@ const save = (subscription: PushSubscription, lang: string, hello: boolean) => a
 /** Turns notifications on or off on this device, for a lost WhatsApp link. */
 export default function DeviceAlerts() {
   const { lang } = useApp();
+  const { userId } = useAuth();
   const fr = lang === 'fr';
   const [state, setState] = useState<State>('loading');
   const [email, setEmail] = useState(false);
@@ -27,29 +29,30 @@ export default function DeviceAlerts() {
     let gone = false;
     (async () => {
       const info = await apiFetch('/push').then(r => (r.ok ? r.json() : null)).catch(() => null);
-      const reg = await worker();
+      const reg = await pushWorker();
       let next: State = 'off';
       if (!('PushManager' in window) || !('Notification' in window) || !reg) next = isIos() && !installed() ? 'install' : 'unsupported';
       else if (Notification.permission === 'denied') next = 'blocked';
       else {
         const sub = await reg.pushManager.getSubscription();
         // Saved again each time: the server may have dropped it, or another account used this browser.
-        if (sub && (await save(sub, lang, false).catch(() => null))?.ok) next = 'on';
+        if (sub && info && sameKey(sub, info.publicKey) && (await save(sub, lang, false).catch(() => null))?.ok) { next = 'on'; rememberDeviceOwner(userId); }
       }
       if (!gone) { setEmail(Boolean(info?.email)); setState(next); }
     })().catch(() => { if (!gone) setState('unsupported'); });
     return () => { gone = true; };
-  }, [lang]);
+  }, [lang, userId]);
 
   const turnOn = async () => {
     setBusy(true); setFailed(false);
     try {
       const answer = await Notification.requestPermission(); // first: Safari only allows it right after the click
       if (answer !== 'granted') { setState(answer === 'denied' ? 'blocked' : 'off'); return; }
-      const [reg, info] = [await worker(), await (await apiFetch('/push')).json()];
+      const [reg, info] = [await pushWorker(), await (await apiFetch('/push')).json()];
       await (await reg!.pushManager.getSubscription())?.unsubscribe(); // it may belong to an older key
       const sub = await reg!.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: info.publicKey });
       if (!(await save(sub, lang, true)).ok) { await sub.unsubscribe(); throw new Error('not saved'); }
+      rememberDeviceOwner(userId);
       setState('on');
     } catch { setFailed(true); } finally { setBusy(false); }
   };
@@ -57,7 +60,7 @@ export default function DeviceAlerts() {
   const turnOff = async () => {
     setBusy(true); setFailed(false);
     try {
-      const sub = await (await worker())?.pushManager.getSubscription();
+      const sub = await (await pushWorker())?.pushManager.getSubscription();
       if (sub) {
         await apiFetch('/push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
         await sub.unsubscribe();

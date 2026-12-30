@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { API_BASE } from '@/apiBase';
+import { releaseDevice } from '@/devicePush';
 import { clerkEnabled } from '@/clerk';
 import { demoSession, isDemo, leaveDemo, openDemo } from '@/demo/mode';
 
@@ -52,6 +53,14 @@ function DemoAuthProvider({ children }: { children: ReactNode }) {
 function ClerkAuthProvider({ children }: { children: ReactNode }) {
   const clerk = clerkAuth.useAuth();
   const [me, setMe] = useState<{ role: Role; cleanerId: number | null } | null>(null);
+  const wasSignedIn = useRef(false);
+
+  useEffect(() => {
+    if (!clerk.isLoaded) return;
+    // Not when the page opens signed out: an expired session must not silence the owner's alerts.
+    if (clerk.isSignedIn || wasSignedIn.current) releaseDevice(clerk.userId ?? null).catch(() => {});
+    wasSignedIn.current = Boolean(clerk.isSignedIn);
+  }, [clerk.isLoaded, clerk.isSignedIn, clerk.userId]);
 
   useEffect(() => {
     if (!clerk.isLoaded) return;

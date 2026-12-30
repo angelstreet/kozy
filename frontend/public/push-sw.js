@@ -11,9 +11,8 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = new URL(event.notification.data.page, self.registration.scope).href;
   event.waitUntil((async () => {
-    const [open] = await self.clients.matchAll({ type: 'window' });
-    if (!open) return self.clients.openWindow(url);
-    await open.focus();
-    return open.navigate(url);
+    // Another open page is left alone: it may hold a half-filled form.
+    const open = (await self.clients.matchAll({ type: 'window' })).find((w) => w.url === url);
+    return open ? open.focus() : self.clients.openWindow(url);
   })());
 });

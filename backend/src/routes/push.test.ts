@@ -50,6 +50,15 @@ test('the key pair is made once, and the private half is not readable in the dat
   assert.match(String((await db.execute('SELECT private_key FROM push_key')).rows[0].private_key), /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/);
 });
 
+test('a pair that can no longer be read is replaced', async () => {
+  const before = (await call('u1', 'GET')).body.publicKey;
+  await db.execute("UPDATE push_key SET private_key = '00:00:00'");
+  const after = await call('u1', 'GET');
+  assert.equal(after.status, 200);
+  assert.notEqual(after.body.publicKey, before);
+  assert.equal((await call('u1', 'GET')).body.publicKey, after.body.publicKey);
+});
+
 test('alerts reach the owner’s own devices, in their language', async () => {
   await call('u1', 'POST', { subscription: device('phone'), lang: 'fr', hello: true });
   await call('u1', 'POST', { subscription: device('laptop'), lang: 'en' });

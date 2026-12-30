@@ -15,7 +15,8 @@ export const directory = {
 export async function emailTo(userId: string, subject: string, text: string): Promise<boolean> {
   if (!emailOn()) return false;
   try {
-    const to = await directory.addressOf(userId);
+    const late = new Promise<never>((_, no) => { setTimeout(() => no(new Error('Clerk did not answer')), 8_000).unref?.(); });
+    const to = await Promise.race([directory.addressOf(userId), late]);
     if (!to) return false;
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST', signal: AbortSignal.timeout(10_000),
