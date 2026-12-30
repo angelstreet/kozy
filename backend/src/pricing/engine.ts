@@ -3,7 +3,7 @@
 //
 // The chain, one small bounded step after the other:
 //   1. base      what guests paid for the same nights last year: the week before and after the same weekday 364 days
-//                earlier, cleaning fee out, times the home's weekend lift on Fridays and Saturdays. Where last year sold
+//                earlier, cleaning fee out, weekends from weekends and weekdays from weekdays. Where last year sold
 //                too little: what that month sold for over two years
 //   2. filling   last year the month was nearly full: dearer; half empty: cheaper
 //   3. pace      more nights sold than at the same distance last year: dearer; fewer: cheaper
@@ -15,7 +15,7 @@ export interface Stay { checkin: string; checkout: string; price: number | null;
 /** A stay that was called off. It was on the books from `bookedOn` until `cancelledOn` (unknown = still there). */
 export interface CancelledStay { checkin: string; checkout: string; bookedOn: string | null; cancelledOn: string | null }
 /** sold = a paid short stay; held = taken without saying anything about demand (owner block, long let). */
-export type NightUse = { kind: 'sold'; rate: number; bookedOn: string | null } | { kind: 'held' };
+export type NightUse = { kind: 'sold'; rate: number; bookedOn: string | null; stay: string } | { kind: 'held' };
 export interface CalendarNight { date: string; available: boolean }
 export interface Rails { base: number; min: number; max: number }
 /**
@@ -31,15 +31,15 @@ export interface PricedNight { date: string; price: number; raw: number; reasons
   from_last_year: boolean }
 /** How deep the last-minute cut goes, and how much more a night far ahead costs, as shares of the price. */
 export interface Distance { late: number; early: number }
-/** A weekday price as paid, and the last-minute or early effect that was in it. */
-export interface LastYear { rate: number; distance: number }
+/** One night as paid (holiday effect out), the same as a weekday price, and the last-minute or early effect that was in it. */
+export interface LastYear { paid: number; rate: number; distance: number; stay: string }
 export interface Model {
   /** Weekday price per month, January first; null when there is too little history: the owner's usual price is used. */
   base: number[] | null;
   weekend: number;
   /** What each night of the last 53 weeks sold for, weekend and holiday effects taken out. */
   rates: Map<string, LastYear>;
-  /** What weekends really added last year, no limit: puts back exactly what was taken out of `rates`. */
+  /** What weekends really added last year, no limit: puts back exactly what was taken out of `rates`' weekday price. */
   paidWeekend: number;
   /** Share of the sellable nights sold in each month last year; null = not enough nights to say. */
   filling: Array<number | null>;
@@ -102,7 +102,7 @@ export function usesOf(stays: Stay[], cleaningFee = 0): Map<string, NightUse> {
     const sold = rent > 0 && nights <= MAX_STAY;
     for (let i = 0; i < nights; i++) {
       const date = shift(s.checkin, i);
-      if (sold) uses.set(date, { kind: 'sold', rate: rent / nights, bookedOn: s.bookedOn });
+      if (sold) uses.set(date, { kind: 'sold', rate: rent / nights, bookedOn: s.bookedOn, stay: s.checkin });
       else if (!uses.has(date)) uses.set(date, { kind: 'held' });
     }
   }
@@ -160,7 +160,7 @@ function distanceFactor(days: number, d: Distance): number {
   return days > 90 ? 1 + d.early : 1;
 }
 
-interface SoldNight { date: string; rate: number; days: number | null }
+interface SoldNight { date: string; rate: number; days: number | null; stay: string }
 
 const byMonth = <T extends { date: string }>(nights: T[]) => Array.from({ length: 12 }, (_, m) => nights.filter((n) => monthOf(n.date) === m));
 
@@ -204,14 +204,32 @@ function weekendLift(nights: SoldNight[]): number {
 /** Nights looked at on each side of the same night last year: a week, more only while too few of them were sold. */
 const AROUND = [7, 14, 21];
 const MIN_AROUND = 5;
-/** What a weekday around this date sold for last year; null when hardly anything was sold near it. */
-export function lastYearRate(date: string, rates: Map<string, LastYear>): LastYear | null {
-  const same = shift(date, -YEAR);
+/** Fridays and Saturdays are few: each stay counts once, and it takes three, so that one odd stay never sets the price. */
+const MIN_WEEKEND_STAYS = 3;
+function weekendRate(nights: LastYear[]): number | null {
+  const stays = new Map<string, number[]>();
+  for (const n of nights) stays.set(n.stay, [...(stays.get(n.stay) ?? []), n.paid]);
+  const prices = [...stays.values()].map(mean);
+  if (prices.length < MIN_WEEKEND_STAYS) return null;
+  return prices.length < 5 ? median(prices) : trimmedMean(prices);
+}
+/**
+ * What the nights around this date sold for last year: weekends from weekends, weekdays from weekdays, because the
+ * difference changes a lot with the season. When one kind hardly sold, from all of them with the home's weekend lift.
+ * Null when hardly anything was sold.
+ */
+export function lastYearRate(date: string, model: Pick<Model, 'rates' | 'paidWeekend'>): { rate: number; distance: number } | null {
+  const same = shift(date, -YEAR), weekend = isWeekend(date);
+  const near = (around: number) => Array.from({ length: 2 * around + 1 }, (_, i) => shift(same, i - around)).filter((d) => model.rates.has(d));
+  const nights = (dates: string[]) => dates.map((d) => model.rates.get(d)!);
+  const distance = (paid: LastYear[]) => mean(paid.map((p) => p.distance));
   for (const around of AROUND) {
-    const paid = Array.from({ length: 2 * around + 1 }, (_, i) => rates.get(shift(same, i - around))).filter((r) => r !== undefined);
-    if (paid.length >= MIN_AROUND) return { rate: trimmedMean(paid.map((p) => p.rate)), distance: mean(paid.map((p) => p.distance)) };
+    const alike = nights(near(around).filter((d) => isWeekend(d) === weekend));
+    const rate = weekend ? weekendRate(alike) : alike.length >= MIN_AROUND ? trimmedMean(alike.map((p) => p.paid)) : null;
+    if (rate !== null) return { rate, distance: distance(alike) };
   }
-  return null;
+  const all = nights(near(AROUND[AROUND.length - 1]));
+  return all.length < MIN_AROUND ? null : { rate: trimmedMean(all.map((p) => p.rate)) * (weekend ? model.paidWeekend : 1), distance: distance(all) };
 }
 
 /** Learns the home from its stays, future ones included (they are only used for the pace). */
@@ -221,7 +239,7 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
   const sold: SoldNight[] = [];
   for (const [date, use] of uses) {
     if (use.kind !== 'sold' || date >= today || date < shift(today, -HISTORY_DAYS)) continue;
-    sold.push({ date, rate: use.rate / holidayFactor(date), days: use.bookedOn ? between(use.bookedOn, date) : null });
+    sold.push({ date, rate: use.rate / holidayFactor(date), days: use.bookedOn ? between(use.bookedOn, date) : null, stay: use.stay });
   }
 
   // A night sold on a weekend, on a holiday, in the last days or far ahead already carries that effect in its price: each
@@ -240,7 +258,7 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
 
   // As paid, last-minute and early prices included: the owner must recognise last year's prices.
   const paid = sold.filter((n) => n.date >= shift(today, -YEAR - AROUND[AROUND.length - 1]))
-    .map((n) => [n.date, { rate: n.rate / (isWeekend(n.date) ? paidLift : 1), distance: n.days === null ? 1 : distanceFactor(n.days, distance) }] as const);
+    .map((n) => [n.date, { stay: n.stay, paid: n.rate, rate: n.rate / (isWeekend(n.date) ? paidLift : 1), distance: n.days === null ? 1 : distanceFactor(n.days, distance) }] as const);
   // A token price (a friend's stay, under a third of the usual) is no price: a long one would drag its whole fortnight down.
   const token = median(paid.map(([, p]) => p.rate)) / 3;
   const rates = new Map(paid.filter(([, p]) => p.rate >= token));
@@ -359,9 +377,11 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
   return calendar.map((night) => {
     const reasons: Reason[] = [];
     const weekend = isWeekend(night.date);
-    const before = lastYearRate(night.date, model.rates);
-    const lift = before ? model.paidWeekend : model.weekend;
-    const start = (before?.rate ?? glide(night.date, base)) * (weekend ? lift : 1);
+    const before = lastYearRate(night.date, model);
+    const start = before?.rate ?? glide(night.date, base) * (weekend ? model.weekend : 1);
+    // Dearer than the Wednesday before, last year; without last year, by the weekend lift.
+    const midweek = weekend && before ? lastYearRate(shift(night.date, -((new Date(at(night.date)).getUTCDay() + 4) % 7)), model) : null;
+    const lift = before && midweek ? before.rate / midweek.rate : model.weekend;
     if (weekend && lift >= 1.01) reasons.push('weekend');
 
     let factor = glide(night.date, filling);
