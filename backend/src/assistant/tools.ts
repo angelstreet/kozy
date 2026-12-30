@@ -6,6 +6,7 @@ import { pushMode } from '../pricing/sender.js';
 import { loadShadow, savedSettings } from '../pricing/shadow.js';
 import { cleaningAfter, ownedBooking, VALID } from '../routes/bookings.js';
 import { averageRate, guestStays, isBlock, isCancelled, nightsBetween, nightsInPeriod, revenueInPeriod } from './stays.js';
+import { lawTools, runLawTool, type LawScope } from '../law/assistant.js';
 import type { ToolDef } from './providers.js';
 
 /**
@@ -34,6 +35,9 @@ const TIME = { type: 'string', description: 'HH:MM, 24 h' };
 
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): ToolDef =>
   ({ name, description, input_schema: { type: 'object', properties, required } });
+
+/** The law a rental owner needs: homes, and the people who clean them. */
+const LAW: LawScope = { topics: ['housing', 'labour'], countries: ['fr'] };
 
 export const TOOLS: ToolDef[] = [
   tool('list_properties', 'The owner’s properties: id, name, address, usual check-in and check-out times, cleaning length and rates.'),
@@ -64,6 +68,7 @@ export const TOOLS: ToolDef[] = [
   tool('propose_price_limits', 'Prepares new usual, lowest and highest prices for Kozy’s own price suggestions. When Kozy’s prices are live for the property (see sending_to_smoobu in get_prices), guests see the new prices from the next daily run; otherwise the prices guests see do not change. Nothing is changed until the owner confirms it on screen.', {
     property_id: PROPERTY, base: { type: 'integer' }, min: { type: 'integer' }, max: { type: 'integer' },
   }, ['property_id', 'base', 'min', 'max']),
+  ...lawTools(LAW).map((t) => tool(t.name, t.description, t.properties, t.required)),
 ];
 
 // --- Checks ---
@@ -328,11 +333,19 @@ const proposePriceLimits: Run = async (userId, input) => {
   });
 };
 
+/** Public law: the same for every owner. */
+const readLaw = (name: string): Run => async (_userId, input) => {
+  const found = runLawTool(LAW, name, input);
+  if (!found || 'error' in found) throw new ToolError(found?.error ?? 'Unknown tool.');
+  return { result: found.result };
+};
+
 const RUN: Record<string, Run> = {
   list_properties: listProperties, find_bookings: findBookings, get_booking: getBooking, get_results: getResults,
   list_cleanings: listCleanings, list_cleaner_payments: listCleanerPayments, get_prices: getPrices,
   list_guest_conversations: listGuestConversations, read_guest_messages: readGuestMessages,
   propose_booking_change: proposeBookingChange, propose_property_change: proposePropertyChange, propose_price_limits: proposePriceLimits,
+  search_law: readLaw('search_law'), get_law_article: readLaw('get_law_article'),
 };
 
 /** Runs one tool for this owner. A failure comes back as text for the model, never as an exception. */

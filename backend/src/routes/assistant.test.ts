@@ -242,3 +242,16 @@ test('a full quota per minute is not a lack of credit, and a refused account say
   assert.deepEqual(await listed({ error: { message: 'Quota', code: 'insufficient_quota' } }, 429), { error: 'no_credit' });
   assert.deepEqual(await listed({ error: { message: 'Your organization must be verified' } }, 403), { error: 'model_refused', detail: 'Your organization must be verified' });
 });
+
+test('the law is looked up in the copy, the same for every owner', async () => {
+  const run = async (name: string, input: object) => { const r = await runTool('owner', name, input); return r.isError ? r : JSON.parse(r.content); };
+  const found = await run('search_law', { topic: 'housing', query: 'meublé de tourisme déclaration' });
+  assert.ok(found.guide.some((g: any) => g.read_first[0].text === 'code-tourisme'));
+  // Every article the guide sends the assistant to must be in the copy and in force.
+  const { TOPICS } = await import('../law/topics.js');
+  for (const topic of TOPICS.filter((t) => t.country === 'fr' && t.domain !== 'accounting')) {
+    for (const a of topic.articles) assert.equal((await run('get_law_article', { text: a.text, article: a.num })).in_force, true, `${topic.title}: ${a.text} ${a.num}`);
+  }
+  assert.equal((await run('search_law', { topic: 'accounting', query: 'bilan' })).isError, true);
+  assert.equal((await run('get_law_article', { text: 'loi-89-462', article: '9999' })).isError, true);
+});
