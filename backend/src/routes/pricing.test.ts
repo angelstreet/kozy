@@ -511,7 +511,9 @@ test('the cleaning fee: saved with or without a range, taken out of past stays, 
 
   assert.deepEqual((await put({ cleaning_fee: 50 })).body, { ok: true, recalculated: true });
   let body = await get();
-  assert.deepEqual([body.cleaning_fee, body.rails_source, body.rails], [50, 'smoobu', before.rails]);
+  // Last year's own prices now give the range, whatever PriceLabs or today's prices say.
+  assert.deepEqual([body.cleaning_fee, body.rails_source], [50, 'last_year']);
+  assert.ok(Math.abs(body.rails.base - 100) <= 1 && body.nights.every((n: any) => n.kozy >= n.base * 0.8 - 0.5 && n.kozy <= n.base * 1.2 + 0.5));
   const at = (b: any) => b.nights[60].kozy_raw;
   assert.ok(Math.abs(at(body) / at(before) - 100 / 150) < 0.02, `${at(body)} against ${at(before)}`);
 
@@ -526,7 +528,7 @@ test('the cleaning fee: saved with or without a range, taken out of past stays, 
 
   await req('owner', 'DELETE', '/api/properties/1/pricing/settings');
   body = await get();
-  assert.deepEqual([body.cleaning_fee, body.rails_source], [65, 'smoobu']);
+  assert.deepEqual([body.cleaning_fee, body.rails_source], [65, 'last_year']);
   assert.equal(smoobuWrites().length, 0);
 });
 

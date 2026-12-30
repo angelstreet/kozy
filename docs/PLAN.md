@@ -116,6 +116,11 @@ PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
       property (the owner's, else PriceLabs', else from the prices in Smoobu).
 - [ ] Inputs still missing: school holidays (zones A/C), events
       (Disneyland, Marseille / Aix).
+- [x] Last year first (owner, 2026-12-30): each night starts from what guests paid around the same weekday 364 days earlier
+      (a week each side, wider when little was sold, token prices left out) and all the steps together move it by 20 % at
+      most. The monthly two-year price only serves where last year sold nothing. Without a range of the owner's own, the
+      range comes from last year too, not from PriceLabs. The Prices page opens on a calendar: Kozy's price, last year's
+      under it, and the year month by month.
 - [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
       openclaw (`scripts/openclaw/kozy-pricing-run.sh` → `POST /api/pricing/run`), so the PriceLabs and
       market figures stay after PriceLabs is cancelled. PriceLabs key: per owner, encrypted, read only.

@@ -5,6 +5,8 @@ export interface PricingNight {
   date: string; available: boolean;
   now: number | null; now_min_stay: number | null;
   kozy: number; kozy_raw: number; reasons: Reason[];
+  /** Last year's price Kozy starts from, and what a guest paid that same weekday last year (null = not sold). */
+  base: number | null; last_year: number | null;
   pricelabs: number | null; pricelabs_raw: number | null; pricelabs_min_stay: number | null; demand: string | null;
   market_p25: number | null; market_p50: number | null; market_p75: number | null; market_p90: number | null;
 }
@@ -12,7 +14,7 @@ export interface Rails { base: number; min: number; max: number }
 /** From and to as MM-DD, both included, every year. What is null follows the home. */
 export interface Season { from: string; to: string; min_price: number | null; max_price: number | null; min_stay: number | null }
 export interface Pricing {
-  snapshot_date: string; rails: Rails; rails_source: 'saved' | 'pricelabs' | 'smoobu';
+  snapshot_date: string; rails: Rails; rails_source: 'saved' | 'last_year' | 'pricelabs' | 'smoobu';
   /** partial = no market today; stale = read earlier today; refused = PriceLabs refuses the key. */
   pricelabs: 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error'; history_nights: number;
   /** False when Smoobu did not give the booking dates: these prices leave the pace out. */
@@ -47,6 +49,27 @@ export function summarise(nights: PricingNight[], days: number): Summary {
 
 /** The months covered, in order, as YYYY-MM. */
 export const monthsOf = (nights: PricingNight[]) => [...new Set(nights.map((n) => n.date.slice(0, 7)))];
+
+/** Kozy may move this share up or down from last year's price (TOTAL in the engine). */
+export const ROOM = 0.2;
+/** Change from one price to another in whole per cent; null when one is unknown. */
+export const percent = (price: number | null, from: number | null) => (price === null || !from ? null : Math.round((price / from - 1) * 100));
+/** "+12 %", "−8 %", "0 %". */
+export const signed = (p: number) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)} %`;
+
+/** Empty squares before the first night, for a calendar whose weeks start on Monday. */
+export const blanksBefore = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+
+export interface MonthRow { month: string; nights: number; sold: number; lastYear: number | null; kozy: number | null; change: number | null }
+/** Month by month: nights sold and average paid on the same nights last year, and Kozy's average for all nights. */
+export function yearRows(nights: PricingNight[]): MonthRow[] {
+  return monthsOf(nights).map((month) => {
+    const own = nights.filter((n) => n.date.startsWith(month));
+    const sold = own.filter((n) => n.last_year !== null);
+    const lastYear = average(sold.map((n) => n.last_year)), kozy = average(own.map((n) => n.kozy));
+    return { month, nights: own.length, sold: sold.length, lastYear, kozy, change: percent(kozy, lastYear) };
+  });
+}
 
 /** "+12", "−8" or "" when the two prices are the same or one is unknown. A real minus sign, not a hyphen. */
 export function gap(price: number | null, against: number | null): string {
