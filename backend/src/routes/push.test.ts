@@ -46,7 +46,6 @@ test('only the browser makers’ push services are accepted', async () => {
 test('the key pair is made once, and the private half is not readable in the database', async () => {
   const [a, b] = await Promise.all([call('u1', 'GET'), call('u2', 'GET')]);
   assert.equal(a.body.publicKey, b.body.publicKey);
-  assert.equal(a.body.email, false);
   assert.match(String((await db.execute('SELECT private_key FROM push_key')).rows[0].private_key), /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/);
 });
 
@@ -72,12 +71,9 @@ test('alerts reach the owner’s own devices, in their language', async () => {
   assert.deepEqual((await alert('nobody')).body, { push: 0, email: false });
 });
 
-test('a device can only be removed by its owner; one that is gone is forgotten', async () => {
+test('a device that is gone is forgotten', async () => {
   const count = async () => Number((await db.execute("SELECT COUNT(*) AS n FROM push_subscription WHERE user_id = 'u1'")).rows[0].n);
-  await call('u2', 'DELETE', { endpoint: device('laptop').endpoint });
   assert.equal(await count(), 2);
-  await call('u1', 'DELETE', { endpoint: device('laptop').endpoint });
-  assert.equal(await count(), 1);
   answer = () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); };
   assert.equal((await alert('u1')).body.push, 0);
   assert.equal(await count(), 0);

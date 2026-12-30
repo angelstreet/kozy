@@ -2,6 +2,7 @@ import { apiFetch } from '@/api';
 import { whatsAppBroken, whatsAppToLink, type WhatsAppState } from '@/components/WhatsAppLink';
 import { useApp } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { canAskForAlerts, enableAlerts } from '@/devicePush';
 import { AlertTriangle, MessageCircle, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -26,6 +27,16 @@ export default function WhatsAppBanner() {
     }).catch(() => {});
     return () => { gone = true; };
   }, [path, store]);
+
+  // Notifications are on by default: on a device that has not been asked, the first tap brings the browser's question.
+  const linkedOnce = Boolean(link && link.state !== 'off');
+  useEffect(() => {
+    enableAlerts(userId, lang, false).catch(() => {});
+    if (!linkedOnce || !canAskForAlerts()) return;
+    const ask = () => { enableAlerts(userId, lang, true).catch(() => {}); };
+    document.addEventListener('click', ask, { once: true });
+    return () => document.removeEventListener('click', ask);
+  }, [userId, lang, linkedOnce]);
 
   const problem = whatsAppToLink(link) ? 'link' : !whatsAppBroken(link) ? null : link!.state === 'logged_out' ? 'lost' : 'down';
   if (!problem || problem === closed || path.endsWith('/more')) return null;
