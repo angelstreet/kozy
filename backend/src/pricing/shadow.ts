@@ -4,7 +4,9 @@ import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
 import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
+import type { DateRule } from './dates.js';
 import { readRules, type Rules } from './rules.js';
+import { readStays, type Stays } from './stays.js';
 import { versionOf } from './settings.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
@@ -59,10 +61,10 @@ export async function loadPriceLabsKey(userId: string): Promise<string | null> {
   return row?.pricelabs_api_key_encrypted ? decryptApiKey(row.pricelabs_api_key_encrypted) : null;
 }
 
-export interface SavedSettings { rails: Rails | null; cleaningFee: number; minStay: number | null; seasons: Season[]; rules: Rules }
+export interface SavedSettings { rails: Rails | null; cleaningFee: number; minStay: number | null; seasons: Season[]; rules: Rules; dates: DateRule[]; stays: Stays }
 
 /** What the owner saved: a price range (null when none, stored as 0), the cleaning fee included in each stay's total, minimum stay, seasons and rules. */
-const SETTINGS = 'base_price, min_price, max_price, cleaning_fee, min_stay, seasons, rules';
+const SETTINGS = 'base_price, min_price, max_price, cleaning_fee, min_stay, seasons, rules, dates, stays';
 export async function savedSettings(propertyId: number): Promise<SavedSettings> {
   return settingsOf((await db.execute({ sql: `SELECT ${SETTINGS} FROM pricing_settings WHERE property_id = ?`, args: [propertyId] })).rows[0]);
 }
@@ -84,8 +86,8 @@ export async function sendingState(propertyId: number): Promise<{ mode: 'off' | 
 
 /** Approved settings as stored. A part added to Kozy since then takes its usual value, as it does in the settings saved. */
 function approvedOf(stored: string): SavedSettings {
-  const { rails, cleaningFee, minStay, seasons, rules } = JSON.parse(stored) as SavedSettings;
-  return { rails, cleaningFee, minStay, seasons, rules: readRules(JSON.stringify(rules)) };
+  const { rails, cleaningFee, minStay, seasons, rules, dates, stays } = JSON.parse(stored) as SavedSettings;
+  return { rails, cleaningFee, minStay, seasons, rules: readRules(JSON.stringify(rules)), dates: dates ?? [], stays: readStays(JSON.stringify(stays)) };
 }
 
 function settingsOf(row: any): SavedSettings {
@@ -95,6 +97,8 @@ function settingsOf(row: any): SavedSettings {
     minStay: row?.min_stay ? Number(row.min_stay) : null,
     seasons: row?.seasons ? JSON.parse(String(row.seasons)) : [],
     rules: readRules(row?.rules),
+    dates: row?.dates ? JSON.parse(String(row.dates)) : [],
+    stays: readStays(row?.stays),
   };
 }
 
@@ -202,7 +206,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     savedSettings(propertyId),
   ]);
   const history = read ?? await historyEarlierToday(propertyId, today);
-  const { rails: saved, cleaningFee, minStay, seasons, rules } = settings;
+  const { rails: saved, cleaningFee, minStay, seasons, rules, dates } = settings;
   const model = learn({ today, cleaningFee, ...await staysOf(propertyId, today, history) });
 
   let { state, theirs, market, rails: theirRails } = priceLabs;
@@ -223,7 +227,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (!rails) throw new ShadowError('no_prices', 409);
   const railsSource: RailsSource = saved ? 'saved' : fromLastYear ? 'last_year' : theirRails ? 'pricelabs' : 'smoobu';
 
-  const priced = priceNights({ today, calendar, model, rails, seasons, rules });
+  const priced = priceNights({ today, calendar, model, rails, seasons, rules, dates });
   const nights: ShadowNight[] = calendar.map((n, i) => {
     const pl = theirs.get(n.date);
     const mk = market.get(n.date);
