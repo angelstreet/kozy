@@ -50,7 +50,7 @@ export default function CleaningReport() {
           </div>
           <div className="card p-3 text-center">
             <p className="text-xs text-muted">Photos</p>
-            <p className="text-lg font-semibold tabular-nums">{d.progress.photos}/{d.progress.photosNeeded}</p>
+            <p className="text-lg font-semibold tabular-nums">{d.progress.photos}</p>
           </div>
         </div>
 

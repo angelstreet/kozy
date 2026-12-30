@@ -1,6 +1,6 @@
 /**
- * The cleaning itself, as the cleaner does it in the app: checklist per property (rooms → steps, some needing a
- * photo), ticked per task, photos, reports (missing / broken / product / guest damage), stock levels, finish.
+ * The cleaning itself, as the cleaner does it in the app: checklist per property (rooms → steps, some offering an
+ * optional photo), ticked per task, photos, reports (missing / broken / product / guest damage), stock levels, finish.
  * The owner gets a WhatsApp note for each report and each finished cleaning (outbox, like the plannings).
  */
 import db from '../db.js';
@@ -102,7 +102,7 @@ export async function taskDetail(taskId: number) {
     task: t, rooms, reports,
     progress: {
       done: all.filter((s) => s.done).length, total: all.length,
-      photos: all.filter((s) => s.needsPhoto && s.photoId).length, photosNeeded: all.filter((s) => s.needsPhoto).length,
+      photos: all.filter((s) => s.needsPhoto && s.photoId).length, photoSteps: all.filter((s) => s.needsPhoto).length,
     },
   };
 }
@@ -119,6 +119,12 @@ export async function setStep(taskId: number, stepId: number, done: boolean, pho
   }
   await db.execute({ sql: "UPDATE cleaning_task SET started_at = COALESCE(started_at, ?), status = CASE WHEN status = 'pending' THEN 'in_progress' ELSE status END WHERE id = ?",
     args: [new Date().toISOString(), taskId] });
+}
+
+/** Current status of a cleaning, or null when the task does not exist. */
+export async function taskStatus(taskId: number): Promise<string | null> {
+  const row = (await db.execute({ sql: 'SELECT status FROM cleaning_task WHERE id = ?', args: [taskId] })).rows[0] as any;
+  return row ? String(row.status) : null;
 }
 
 /** Mark the cleaning as started. Idempotent; a finished cleaning is left as it is. */
@@ -153,12 +159,6 @@ export async function createReport(r: { propertyId: number; taskId: number | nul
   await notifyOwner(String(p.user_id), r.cleanerId, 'owner_report',
     `Signalé · ${p.label}\n${TYPE_FR[r.type] ?? r.type} : ${r.what}${r.note ? `\n${r.note}` : ''}${r.photoId ? '\n(photo dans Kozy)' : ''}`);
   return Number(res.lastInsertRowid);
-}
-
-/** Photo steps of a cleaning that have no photo yet: it can only be finished with them missing if a reason is written. */
-export async function missingPhotos(taskId: number): Promise<{ id: number; room: string; label: string }[]> {
-  const d = await taskDetail(taskId);
-  return d.rooms.flatMap((r) => r.steps.filter((s) => s.needsPhoto && !s.photoId).map((s) => ({ id: s.id, room: r.room, label: s.label })));
 }
 
 /** A photo can prove a step only if it was taken during this cleaning. */
