@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
-/** Pop-up in the middle of the screen, above the header and the bottom menu. Closes on Escape or a click outside; `sticky` (forms) ignores the click. */
-export default function Modal({ label, onClose, sticky, children }: { label: string; onClose: () => void; sticky?: boolean; children: ReactNode }) {
+/** Pop-up in the middle of the screen, above the header and the bottom menu. Closes on Escape or a click outside; `sticky` (forms) ignores the click; `wide` is for tables. */
+export default function Modal({ label, onClose, sticky, wide, children }: { label: string; onClose: () => void; sticky?: boolean; wide?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -26,7 +26,7 @@ export default function Modal({ label, onClose, sticky, children }: { label: str
     <div className="fixed inset-0 !m-0 z-[60] flex items-center justify-center p-4 bg-black/60" onClick={sticky ? undefined : onClose}>
       <div
         ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
-        className="card w-full max-w-sm max-h-full overflow-y-auto shadow-2xl p-4 focus:outline-none"
+        className={`card w-full ${wide ? 'max-w-lg' : 'max-w-sm'} max-h-full overflow-y-auto shadow-2xl p-4 focus:outline-none`}
         onClick={e => e.stopPropagation()}
       >
         {children}
