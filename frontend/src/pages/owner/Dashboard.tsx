@@ -203,7 +203,7 @@ export default function Dashboard() {
               {whatsAppToLink(whatsapp) && (
                 <Row to="/cleaners" icon={MessageCircle} tone={WARN}
                   title={fr ? 'Liez votre WhatsApp' : 'Link your WhatsApp'}
-                  detail={fr ? 'Pour écrire à vos agents de ménage' : 'To message your cleaners'} />
+                  detail={fr ? 'Pour écrire à votre équipe' : 'To message your cleaners'} />
               )}
               {reports.map(r => (
                 <Row key={r.id} to={r.taskId ? `/cleaning/${r.taskId}` : '/cleaners'} icon={AlertTriangle} tone={WARN}
