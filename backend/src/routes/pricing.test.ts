@@ -779,6 +779,17 @@ test('asked for more than a limit allows, the chat stops and prepares the neares
   assert.match((await chat('propose_price_rules', { room: 50 })).said, /already so\. room: 50 is not allowed, the nearest allowed value is 20/);
 });
 
+test('a season with a lower limit is said; dates gone by are no change', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 80, max: 150, seasons: [{ from: plus(31).slice(5), to: plus(33).slice(5), max_price: 110 }] });
+  const r = await chat('propose_price_dates', { periods: [{ from: plus(30), to: plus(34), price: 140 }] });
+  assert.deepEqual([r.proposal!.prices!.stopped, r.proposal!.prices!.patch.dates![0].price], [[{ field: 'season', asked: 140, limit: 110 }], 140]);
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { dates: [{ from: plus(5), to: plus(6), price: 90 }] });
+  await db.execute({ sql: 'UPDATE pricing_settings SET dates = REPLACE(REPLACE(dates, ?, ?), ?, ?)', args: [plus(5), plus(-6), plus(6), plus(-5)] });
+  assert.match(String((await db.execute('SELECT dates FROM pricing_settings WHERE property_id = 1')).rows[0].dates), new RegExp(plus(-5)));
+  const none = await chat('propose_price_dates', { periods: [{ from: plus(40), to: plus(41), remove: true }] });
+  assert.deepEqual([none.isError, none.proposal], [true, undefined], none.content);
+});
+
 test('a wrong request to the chat prepares nothing', async () => {
   await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 80, max: 150 });
   for (const bad of [{}, { min: 200 }, { late: '3' }, { late: 3, automatic: ['late'] }, { automatic: ['room'] }, { seasons: [] }, { shorter_last_minute: 1 }, { min: 80 }]) {

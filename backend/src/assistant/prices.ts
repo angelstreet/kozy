@@ -133,10 +133,15 @@ const allowed = (stopped: Stopped[], field: string, asked: number, [low, high]: 
   return limit;
 };
 
-async function proposal(userId: string, home: Home, patch: PricePatch, stopped: Stopped[], dates: string[] = []) {
-  const p = await preview(userId, home, patch);
-  const saved = await savedSettings(home.id), changes = readChanges(patch);
-  const said = stopped.map((s) => `${s.field}: ${s.asked} is not allowed, the nearest allowed value is ${s.limit}`);
+async function proposal(userId: string, home: Home, given: PricePatch, stopped: Stopped[], dates: string[] = []) {
+  const p = await preview(userId, home, given);
+  const stored = await savedSettings(home.id), changes = readChanges(given);
+  // Dates gone by are dropped at the next save: on their own they are no change.
+  const saved = { ...stored, dates: stored.dates.filter((d) => d.to >= p.snapshot_date) };
+  // The dates as they will be kept, so that the page can tell once they are.
+  const patch: PricePatch = 'dates' in changes ? { ...given, dates: changes.dates } : given;
+  const said = stopped.map((s) => (s.field === 'season' ? `${s.asked} is not allowed in a season with limits of its own: its nights stay at ${s.limit}`
+    : `${s.field}: ${s.asked} is not allowed, the nearest allowed value is ${s.limit}`));
   if ('fields' in changes || versionOf(withChanges(saved, changes)) === versionOf(saved)) throw new ToolError(['Nothing to change: it is already so.', ...said].join(' '));
   const moved = p.nights.filter((n) => n.free && n.next), prices = moved.filter((n) => n.next!.price !== n.now.price);
   const average = prices.length ? Math.round(prices.reduce((t, n) => t + n.next!.price - n.now.price, 0) / prices.length) : 0;
@@ -207,7 +212,7 @@ export async function proposePriceDates(userId: string, home: Home, input: Recor
   const now = await preview(userId, home, {});
   const first = now.snapshot_date, last = now.nights.at(-1)?.date ?? first;
   const stopped: Stopped[] = [];
-  let dates = now.settings.dates;
+  let dates = now.settings.dates.filter((d) => d.to >= first);
   const asked: string[] = [];
   for (const p of periods as unknown[]) {
     if (!p || typeof p !== 'object') throw new ToolError('Each period must be an object.');
@@ -225,7 +230,9 @@ export async function proposePriceDates(userId: string, home: Home, input: Recor
       // Seasons have limits of their own. Where they differ inside the period, the widest count: each night is then held to its own.
       const limits = now.nights.filter((n) => n.date >= from && n.date <= to).map((n) => limitsOf(n.date, now.range, now.settings.seasons));
       const range = [Math.min(...limits.map((l) => l.min)), Math.max(...limits.map((l) => l.max))] as const;
-      dates = [...dates, { from, to, price: allowed(stopped, 'price', number(price, 'price'), range), percent: null }];
+      const value = allowed(stopped, 'price', number(price, 'price'), range);
+      for (const limit of new Set(limits.map((l) => Math.min(l.max, Math.max(l.min, value))))) if (limit !== value) stopped.push({ field: 'season', asked: value, limit });
+      dates = [...dates, { from, to, price: value, percent: null }];
     } else {
       const value = allowed(stopped, 'percent', number(share, 'percent'), [-MAX_PERCENT, MAX_PERCENT]);
       if (value === 0) throw new ToolError('0 % is Kozy’s price: use remove.');

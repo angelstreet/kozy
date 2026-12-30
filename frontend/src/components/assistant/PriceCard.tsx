@@ -10,6 +10,8 @@ function stopText({ field, asked, limit }: Stopped, { tr, euro, signed, colon }:
   if (field === 'price') return under ? tr(`${euro(asked)} is under your lowest price, ${euro(limit)}.`, `${euro(asked)} est sous votre prix le plus bas, ${euro(limit)}.`)
     : tr(`${euro(asked)} is above your highest price, ${euro(limit)}.`, `${euro(asked)} dépasse votre prix le plus haut, ${euro(limit)}.`);
   if (field === 'percent') return tr(`${signed(asked, '%')} is too much. The limit is ${signed(limit, '%')}.`, `${signed(asked, '%')}, c’est trop. La limite est ${signed(limit, '%')}.`);
+  if (field === 'season') return under ? tr(`${euro(asked)} is under a season’s lowest price. Its nights stay at ${euro(limit)}.`, `${euro(asked)} est sous le prix le plus bas d’une saison. Ses nuits restent à ${euro(limit)}.`)
+    : tr(`${euro(asked)} is above a season’s highest price. Its nights stay at ${euro(limit)}.`, `${euro(asked)} dépasse le prix le plus haut d’une saison. Ses nuits restent à ${euro(limit)}.`);
   const rail = field === 'base' || field === 'min' || field === 'max';
   const name = rail ? railName(field, tr) : field === 'cleaning_fee' ? tr('Cleaning fee', 'Frais de ménage')
     : field === 'min_stay' ? tr('Minimum stay', 'Séjour minimum') : field === 'weekend_min_stay' ? tr('Weekend minimum stay', 'Séjour minimum week-end')

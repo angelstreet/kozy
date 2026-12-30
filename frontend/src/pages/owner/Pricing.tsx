@@ -3,12 +3,13 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { AlertTriangle, Bot, CalendarDays, Clock, EyeOff, Loader2, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
-import AssistantPanel, { type Outcome, type PricesLink } from '@/components/assistant/AssistantPanel';
+import type { Outcome, PricesLink } from '@/components/assistant/AssistantPanel';
 import { draftOf, type ProposalItem } from '@/components/assistant/chat';
+import { useChatHere } from '@/components/assistant/dock';
 import EmptyState from '@/components/EmptyState';
 import PricingSeasons from '@/components/PricingSeasons';
 import BeforeAfter from '@/components/pricing/BeforeAfter';
-import { soldShare, sumUp, type Preview } from '@/components/pricing/draft';
+import { changesOf, soldShare, sumUp, type Preview } from '@/components/pricing/draft';
 import LastChanges from '@/components/pricing/LastChanges';
 import { messageOf } from '@/components/pricing/messages';
 import PriceCalendar from '@/components/pricing/PriceCalendar';
@@ -62,6 +63,9 @@ export default function Pricing() {
 
 const TABS = ['simple', 'rules', 'chat'] as const;
 
+/** A proposal being shown. `drawn`: its draft is on the page. `failure`: why its save failed, until the settings are read again. */
+interface Proposed { proposal: ProposalItem; end: (o: Outcome) => void; drawn?: boolean; reread?: boolean; failure?: string }
+
 function HomePrices({ id, homes, link, onLink }: { id: number; homes: React.ReactNode; link: PricesLink | null; onLink: () => void }) {
   const { saves } = useApp();
   const { fr, tr, colon, signed, euro, date, nights: count } = useText();
@@ -78,28 +82,55 @@ function HomePrices({ id, homes, link, onLink }: { id: number; homes: React.Reac
   const [opening, setOpening] = useState(false);
   useEffect(() => { if (opening && ready) { setOpening(false); setReading(view); } }, [opening, ready, view]);
 
-  // Kept once opened: a running answer is not lost by a look at another tab.
-  const [chatted, setChatted] = useState(tab === 'chat');
-  useEffect(() => { if (tab === 'chat') setChatted(true); }, [tab]);
   useEffect(() => { if (link?.night) { setPick(link.night); setMonth(link.night.slice(0, 7)); onLink(); } }, [link, onLink]);
   // A proposal of the chat: its draft lives as long as the window, and the chat is told how it ended.
-  const [proposed, setProposed] = useState<{ proposal: ProposalItem; end: (o: Outcome) => void; drawn?: boolean } | null>(null);
-  const endProposal = (o: Outcome) => { if (!proposed) return; setProposed(null); setOpening(false); prices.discard(); proposed.end(o); };
+  const [proposed, setProposed] = useState<Proposed | null>(null);
+  const job = useRef<Proposed | null>(null), saving = useRef(false), left = useRef(false);
+  const follow = (next: Proposed | null) => { job.current = next; setProposed(next); };
+  const endProposal = (o: Outcome) => {
+    const { current } = job;
+    if (!current) return;
+    follow(null);
+    setOpening(false);
+    if (current.drawn) prices.discard();
+    current.end(o);
+  };
   useEffect(() => {
-    if (!proposed) return;
-    const change = proposed.proposal.prices!;
-    if (proposed.drawn) { if (draftError) endProposal({ state: 'failed', error: messageOf(draftError, fr) }); return; }
+    left.current = false;
+    // Gone to another home or page: the card waits again. A save on its way still tells how it went.
+    return () => { left.current = true; if (!saving.current) job.current?.end({ state: 'waiting' }); };
+  }, []);
+  useEffect(() => {
+    if (!proposed || saving.current || reading) return;
+    const change = proposed.proposal.prices!, draft = draftOf(change);
+    const settled = () => Boolean(data && !changesOf(data.settings, draft));
+    if (proposed.drawn) {
+      if (draftError) endProposal({ state: 'failed', error: messageOf(draftError, fr) });
+      else if (!prices.changes) endProposal({ state: settled() ? 'done' : 'outdated' }); // nothing left to show
+      return;
+    }
+    if (prices.changes) return endProposal({ state: 'failed', error: tr('Save or discard your own changes first.', 'Enregistrez ou annulez d’abord vos changements.') });
+    if (prices.loading) return;
     if (error) return endProposal({ state: 'failed', error: messageOf(error, fr) });
-    if (!data || prices.loading) return;
-    if (data.version !== change.version) return endProposal({ state: 'outdated' });
+    if (!data) return;
+    // A save whose answer was lost, or cut by a reload, may well have worked: the settings themselves tell.
+    if ((proposed.failure || data.version !== change.version) && settled()) { prices.loadPush(); return endProposal({ state: 'done' }); }
+    if (data.version !== change.version) {
+      if (proposed.reread) return endProposal({ state: 'outdated' });
+      // Changed on another screen: this page may be the one that is behind.
+      follow({ ...proposed, reread: true });
+      prices.load();
+      return;
+    }
+    if (proposed.failure) return endProposal({ state: 'failed', error: messageOf(proposed.failure, fr) });
     setNote(null);
-    setProposed({ ...proposed, drawn: true });
+    follow({ ...proposed, drawn: true });
     setOpening(true);
-    prices.propose(draftOf(change), 'chat');
-  }, [proposed, data, prices.loading, error, draftError]);
+    prices.propose(draft, 'chat');
+  }, [proposed, reading, data, prices.loading, prices.changes, error, draftError]);
   const openProposal = (proposal: ProposalItem) => new Promise<Outcome>((end) => {
-    if (prices.changes) end({ state: 'failed', error: tr('Save or discard your own changes first.', 'Enregistrez ou annulez d’abord vos changements.') });
-    else setProposed({ proposal, end });
+    endProposal({ state: 'waiting' }); // one at a time: the card opened before waits again
+    follow({ proposal, end });
   });
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
   const tabs = useRef<HTMLDivElement>(null);
@@ -112,12 +143,17 @@ function HomePrices({ id, homes, link, onLink }: { id: number; homes: React.Reac
   const sent = (n: number) => say(n ? tr(`${n} prices sent.`, `${n} prix envoyés.`) : tr('Saved. No price to send.', 'Enregistré. Aucun prix à envoyer.'));
 
   const onSave = async (alsoSend: boolean) => {
+    saving.current = true;
     const a = alsoSend ? await prices.saveAndSend(reading!) : await prices.save(reading!);
+    saving.current = false;
     setReading(null);
     if (proposed) {
-      const kept = a.ok || a.saved;
-      endProposal(kept ? { state: 'done' } : a.error === 'settings_changed' ? { state: 'outdated' } : { state: 'failed', error: messageOf(a.error!, fr) });
-      if (!kept) return;
+      if (a.ok || a.saved) endProposal({ state: 'done' });
+      else if (left.current) return endProposal({ state: 'waiting' });
+      else {
+        prices.discard();
+        return follow({ ...proposed, drawn: false, failure: a.error });
+      }
     }
     if (a.error === 'plan_changed' && a.plan) return setSending({ plan: a.plan, note: messageOf(a.error, fr) });
     if (a.error) return say(messageOf(a.error, fr), true);
@@ -138,7 +174,7 @@ function HomePrices({ id, homes, link, onLink }: { id: number; homes: React.Reac
   const state = push && (live ? [Send, tr('Live: sent every day', 'En direct : envoi chaque jour')] as const
     : [EyeOff, push.mode === 'dry_run' ? tr('Test: nothing is sent', 'Test : rien n’est envoyé') : tr('Off: nothing is sent', 'Arrêté : rien n’est envoyé')] as const);
   const StateIcon = state?.[0];
-  const editing: Editing | null = data && settings && { saved: data.settings, settings, learnt: view!.learnt, nights, edit: (p) => { setNote(null); prices.edit(p); } };
+  const editing: Editing | null = data && settings && { saved: data.settings, settings, learnt: view!.learnt, nights, edit: (p) => { endProposal({ state: 'waiting' }); setNote(null); prices.edit(p); } };
   const sum = sumUp(nights);
   // Questions with real dates and prices of this home. The price under the lowest one shows how Kozy answers when a limit stops it.
   const ideas = useMemo(() => {
@@ -156,6 +192,7 @@ function HomePrices({ id, homes, link, onLink }: { id: number; homes: React.Reac
       tr('Double the prices in July', 'Double les prix en juillet'),
     ];
   }, [data, nights, tr, date, euro]);
+  const chat = useChatHere(tab === 'chat', { home: id, ideas, open: openProposal, card: link?.card, onCard: onLink });
   const problem = note?.bad ? note.text : prices.stale ? messageOf('dates_changed', fr) : '';
   // At the bottom of the screen; on the chat above it, where it hides neither the answer nor the question box.
   const bar = (
@@ -231,13 +268,9 @@ function HomePrices({ id, homes, link, onLink }: { id: number; homes: React.Reac
           <RulesView e={editing} today={view.snapshot_date}
             seasons={<PricingSeasons seasons={editing.settings.seasons} onTry={(seasons) => editing.edit({ seasons })} />}
             sending={<Sending prices={prices} saved={data!.settings} onReview={() => plan && setSending({ plan })} />}
-            log={<LastChanges url={prices.url} data={data!} busy={Boolean(prices.changes)} onUndo={(p, id) => { setNote(null); setOpening(true); prices.propose(p, 'undo', id); }} />} />
+            log={<LastChanges url={prices.url} data={data!} busy={Boolean(prices.changes)} onUndo={(p, id) => { endProposal({ state: 'waiting' }); setNote(null); setOpening(true); prices.propose(p, 'undo', id); }} />} />
         )}
-        {chatted && (
-          <div className={`${tab === 'chat' ? 'flex' : 'hidden'} card overflow-hidden flex-col min-h-[380px] h-[calc(100dvh-22.75rem)] lg:h-[calc(100dvh-17.5rem)]`}>
-            <AssistantPanel open={tab === 'chat'} prices={{ home: id, ideas, open: openProposal, card: link?.card, onCard: onLink }} />
-          </div>
-        )}
+        <div ref={chat} className={`${tab === 'chat' ? 'flex' : 'hidden'} card overflow-hidden flex-col min-h-[380px] h-[calc(100dvh-22.75rem)] lg:h-[calc(100dvh-17.5rem)]`} />
       </div>
 
       {tab !== 'chat' && bar}

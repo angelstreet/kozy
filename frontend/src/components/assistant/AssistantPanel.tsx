@@ -37,7 +37,7 @@ export interface OnPrices {
 function stored(key: string): Item[] {
   try {
     const items = JSON.parse(sessionStorage.getItem(key) || '[]') as Item[];
-    return items.map((i) => (i.role === 'user' ? i : { ...i, proposals: i.proposals.filter((p) => p.kind !== 'prices' || p.prices).map((p) => (p.state === 'saving' ? { ...p, state: 'waiting' } : p)) }));
+    return items.map((i) => (i.role === 'user' ? i : { ...i, proposals: i.proposals.filter((p) => p.kind === 'booking' || p.kind === 'property' || p.prices).map((p) => (p.state === 'saving' ? { ...p, state: 'waiting' } : p)) }));
   } catch { return []; }
 }
 

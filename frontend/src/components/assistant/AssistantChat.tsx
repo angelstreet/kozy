@@ -1,16 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Bot } from 'lucide-react';
 import AssistantPanel from './AssistantPanel';
+import { useDock } from './dock';
 
 /** The assistant: a floating button on every owner page, and the chat panel it opens. Same place and size as in Konto. */
 export default function AssistantChat() {
   const [open, setOpen] = useState(false);
   // Mounted on first opening, then kept: a half-written question or a running answer is not lost.
   const [opened, setOpened] = useState(false);
-  // The Prices page has the chat as a tab of its own, with the same conversation.
+  // The Prices page has the chat as a tab of its own: the very same panel, moved there.
   const onPrices = useLocation().pathname === '/pricing';
-  useEffect(() => { if (onPrices) { setOpen(false); setOpened(false); } }, [onPrices]);
+  const dock = useDock();
+  useEffect(() => { if (onPrices) setOpen(false); }, [onPrices]);
+  useEffect(() => { if (dock?.open) setOpened(true); }, [dock?.open]);
+  const [box] = useState(() => { const div = document.createElement('div'); div.className = 'contents'; return div; });
+  const float = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = dock?.slot ?? float.current;
+    if (place && box.parentNode !== place) place.appendChild(box);
+  });
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const { pathname, state } = useLocation();
@@ -47,21 +57,21 @@ export default function AssistantChat() {
     } else if (moved && !window.matchMedia('(min-width: 768px)').matches) setOpen(false);
   }, [pathname, asked, navigate]);
 
-  if (onPrices) return null;
   return (
     <>
-      {!open && (
+      {!open && !onPrices && (
         <button ref={button} type="button" onClick={show} title="Assistant" aria-label="Assistant" aria-haspopup="dialog"
           className="fixed right-3 bottom-[calc(76px+env(safe-area-inset-bottom))] lg:right-4 lg:bottom-4 z-40 w-14 h-14 rounded-full flex items-center justify-center bg-accent text-accent-ink hover:bg-accent-hover shadow-lg">
           <Bot size={24} strokeWidth={1.75} aria-hidden />
         </button>
       )}
-      {opened && (
+      {opened && !onPrices && (
         <section ref={panel} role="dialog" aria-label="Assistant" tabIndex={-1}
           className={`${open ? 'flex' : 'hidden'} fixed z-[55] inset-0 flex-col bg-page text-ink outline-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-auto md:right-4 md:bottom-20 lg:bottom-4 md:w-[28rem] md:h-[min(44rem,calc(100dvh-6rem))] lg:h-[min(44rem,calc(100dvh-2rem))] md:p-0 md:border md:border-line md:rounded-2xl md:shadow-2xl md:overflow-hidden`}>
-          <AssistantPanel open={open} onClose={() => setOpen(false)} />
+          <div ref={float} className="contents" />
         </section>
       )}
+      {opened && createPortal(<AssistantPanel open={dock ? dock.open : open} onClose={dock ? undefined : () => setOpen(false)} prices={dock?.prices} />, box)}
     </>
   );
 }
