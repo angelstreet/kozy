@@ -335,6 +335,7 @@ export async function sendPlannings(userId: string, now: Date, mode: CleanerMode
 /**
  * Daily planning (from DAILY_HOUR, once a day per cleaner): her plan over today + DAILY_HORIZON_DAYS against what she
  * was last told (cleaner_plan_sent). Same: nothing. Changed: the delta (or the full list, planMode 'full').
+ * Her last planning is still queued: the full list, which replaces it (outbox), as a delta alone would make no sense.
  * Skipped for a cleaner who already had a planning queued today, and on Sunday (the weekly comes at 19:00).
  * Nothing stored yet (under this mode): record the current plan and send nothing. Right after deploy that
  * is every cleaner, and they already have this week's planning; a new cleaner hears hers on Sunday or send-now.
@@ -364,12 +365,17 @@ export async function dailyPlannings(
     }
     const delta = planDelta(last.plan, snapshotOf(flats), to, today);
     if (!delta.length) continue;
-    const body = planMode === 'full' && flats.length ? planningMessage(flats, langOf(c)) : deltaMessage(delta, langOf(c));
+    const waiting = (await db.execute({
+      sql: "SELECT 1 FROM cleaner_message WHERE user_id = ? AND cleaner_id = ? AND kind = 'planning' AND status = 'queued'",
+      args: [userId, c.id],
+    })).rows.length > 0;
+    const replaces = waiting && flats.length > 0;
+    const body = (planMode === 'full' || replaces) && flats.length ? planningMessage(flats, langOf(c)) : deltaMessage(delta, langOf(c));
     const phone = testPhone || c.phone;
     const status = mode === 'dry_run' ? 'dry_run' : phone ? 'queued' : 'no_phone';
     const res = await db.execute({
       sql: `INSERT OR IGNORE INTO cleaner_message (user_id, cleaner_id, kind, dedupe_key, phone, body, status) VALUES (?, ?, 'planning', ?, ?, ?, ?)`,
-      args: [userId, c.id, `${mode}:daily:${c.id}:${today}`, phone, body, status],
+      args: [userId, c.id, replaces ? `${mode}:planning:${c.id}:${now.getTime()}` : `${mode}:daily:${c.id}:${today}`, phone, body, status],
     });
     if (Number(res.rowsAffected) === 0) continue;
     await saveSnapshot(c.id, mode, flats, to, today, now);
