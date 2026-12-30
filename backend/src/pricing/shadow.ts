@@ -4,6 +4,7 @@ import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
 import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type Rails, type Reason, type Season } from './engine.js';
+import { readRules, type Rules } from './rules.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
 // Shadow mode: Kozy's price for each of the next 365 nights, next to the price shown in Smoobu, PriceLabs'
@@ -55,18 +56,19 @@ export async function loadPriceLabsKey(userId: string): Promise<string | null> {
   return row?.pricelabs_api_key_encrypted ? decryptApiKey(row.pricelabs_api_key_encrypted) : null;
 }
 
-export interface SavedSettings { rails: Rails | null; cleaningFee: number; minStay: number | null; seasons: Season[] }
+export interface SavedSettings { rails: Rails | null; cleaningFee: number; minStay: number | null; seasons: Season[]; rules: Rules }
 
-/** What the owner saved: a price range (null when none, stored as 0), the cleaning fee included in each stay's total, minimum stay and seasons. */
+/** What the owner saved: a price range (null when none, stored as 0), the cleaning fee included in each stay's total, minimum stay, seasons and rules. */
 export async function savedSettings(propertyId: number): Promise<SavedSettings> {
   const row = (await db.execute({
-    sql: 'SELECT base_price, min_price, max_price, cleaning_fee, min_stay, seasons FROM pricing_settings WHERE property_id = ?', args: [propertyId],
+    sql: 'SELECT base_price, min_price, max_price, cleaning_fee, min_stay, seasons, rules FROM pricing_settings WHERE property_id = ?', args: [propertyId],
   })).rows[0] as any;
   return {
     rails: row && Number(row.base_price) > 0 ? { base: Number(row.base_price), min: Number(row.min_price), max: Number(row.max_price) } : null,
     cleaningFee: Number(row?.cleaning_fee ?? 0),
     minStay: row?.min_stay ? Number(row.min_stay) : null,
     seasons: row?.seasons ? JSON.parse(String(row.seasons)) : [],
+    rules: readRules(row?.rules),
   };
 }
 
@@ -135,7 +137,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   // from Smoobu here. When that fails, what was read earlier the same day is used again: it is the reservations that are
   // kept, not the prices, so that a new range or fee still counts. With neither, the prices still come out from the
   // table, only without the pace and this home's own distance effect.
-  const [read, priceLabs, { rails: saved, cleaningFee, minStay, seasons }] = await Promise.all([
+  const [read, priceLabs, { rails: saved, cleaningFee, minStay, seasons, rules }] = await Promise.all([
     fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
       console.error('Smoobu booking days call failed:', e);
       return null;
@@ -179,7 +181,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (!rails) throw new ShadowError('no_prices', 409);
   const railsSource: RailsSource = saved ? 'saved' : fromLastYear ? 'last_year' : theirRails ? 'pricelabs' : 'smoobu';
 
-  const priced = priceNights({ today, calendar, model, rails, seasons });
+  const priced = priceNights({ today, calendar, model, rails, seasons, rules });
   const nights: ShadowNight[] = calendar.map((n, i) => {
     const pl = theirs.get(n.date);
     const mk = market.get(n.date);

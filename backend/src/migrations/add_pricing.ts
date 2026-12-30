@@ -76,6 +76,8 @@ export async function migratePricing() {
   `);
   await addColumn('pricing_settings', 'min_stay', 'INTEGER');
   await addColumn('pricing_settings', 'seasons', 'TEXT');
+  // How far each pricing step may go, as JSON (pricing/rules.ts). Empty = the usual rules.
+  await addColumn('pricing_settings', 'rules', 'TEXT');
   // Last year's price Kozy starts from, and what a guest paid that night last year: shown on the prices calendar.
   await addColumn('pricing_snapshot', 'base_price', 'INTEGER');
   await addColumn('pricing_snapshot', 'last_year_price', 'INTEGER');
