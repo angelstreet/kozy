@@ -58,7 +58,7 @@ function Header({ title, fr, back, onClose, children }: { title: string; fr: boo
 }
 
 /** What the floating button opens, and the Ask Kozy tab (`prices`). `open` is false while it is hidden: the conversation and a running answer carry on. */
-export default function AssistantPanel({ open, onClose, prices }: { open: boolean; onClose?: () => void; prices?: OnPrices }) {
+export default function AssistantPanel({ open, onClose, prices, slot }: { open: boolean; onClose?: () => void; prices?: OnPrices; slot?: HTMLElement }) {
   const { lang } = useApp();
   const { userId } = useAuth();
   const fr = lang === 'fr';
@@ -110,10 +110,10 @@ export default function AssistantPanel({ open, onClose, prices }: { open: boolea
       </>
     );
   }
-  return <Chat key={userId ?? ''} storageKey={demoKey(`kozy_assistant:${userId ?? ''}`)} fr={fr} open={open} onClose={onClose} prices={prices} onSettings={() => setSettings(true)} />;
+  return <Chat key={userId ?? ''} storageKey={demoKey(`kozy_assistant:${userId ?? ''}`)} fr={fr} open={open} onClose={onClose} prices={prices} slot={slot} onSettings={() => setSettings(true)} />;
 }
 
-function Chat({ storageKey, fr, open, onClose, prices, onSettings }: { storageKey: string; fr: boolean; open: boolean; onClose?: () => void; prices?: OnPrices; onSettings: () => void }) {
+function Chat({ storageKey, fr, open, onClose, prices, slot, onSettings }: { storageKey: string; fr: boolean; open: boolean; onClose?: () => void; prices?: OnPrices; slot?: HTMLElement; onSettings: () => void }) {
   const { dataSaved } = useApp();
   const navigate = useNavigate();
   const placeholder = prices ? (fr ? 'Une question sur vos prix' : 'Ask about your prices') : (fr ? 'Votre question' : 'Your question');
@@ -129,14 +129,18 @@ function Chat({ storageKey, fr, open, onClose, prices, onSettings }: { storageKe
 
   useEffect(() => { sessionStorage.setItem(storageKey, JSON.stringify(items)); }, [items, storageKey]);
   // Follow the answer as it grows, unless the owner scrolled up to read. Reopening the panel also goes back to the end.
+  const top = useRef(0);
   const toEnd = () => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; };
   const onScroll = () => {
     const el = scroller.current;
     if (!el || !el.clientHeight) return; // hidden
+    top.current = el.scrollTop;
     follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 80;
     setAtEnd(follow.current);
   };
   useEffect(() => { if (open && follow.current && items.length) toEnd(); }, [items, busy, step, open]);
+  // Hidden or moved to another place on the page, the browser scrolls it back to the top.
+  useEffect(() => { if (follow.current) toEnd(); else if (scroller.current) scroller.current.scrollTop = top.current; }, [slot, open]);
   useEffect(() => () => request.current?.abort(), []);
 
   const ask = async (question: string) => {

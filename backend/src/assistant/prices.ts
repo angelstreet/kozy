@@ -157,7 +157,7 @@ async function proposal(userId: string, home: Home, given: PricePatch, stopped: 
     },
     proposal: {
       kind: 'prices' as const, id: home.id, title: home.name, live, changes: [],
-      prices: { patch, before: p.settings, version: p.version, stopped, prices: prices.length, average, stays: moved.length - prices.length },
+      prices: { patch, before: { ...p.settings, dates: saved.dates }, version: p.version, stopped, prices: prices.length, average, stays: moved.length - prices.length },
     },
   };
 }

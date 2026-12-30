@@ -71,7 +71,7 @@ export default function AssistantChat() {
           <div ref={float} className="contents" />
         </section>
       )}
-      {opened && createPortal(<AssistantPanel open={dock ? dock.open : open} onClose={dock ? undefined : () => setOpen(false)} prices={dock?.prices} />, box)}
+      {opened && createPortal(<AssistantPanel open={dock ? dock.open : open} onClose={dock ? undefined : () => setOpen(false)} prices={dock?.prices} slot={dock?.slot} />, box)}
     </>
   );
 }

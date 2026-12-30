@@ -788,6 +788,8 @@ test('a season with a lower limit is said; dates gone by are no change', async (
   assert.match(String((await db.execute('SELECT dates FROM pricing_settings WHERE property_id = 1')).rows[0].dates), new RegExp(plus(-5)));
   const none = await chat('propose_price_dates', { periods: [{ from: plus(40), to: plus(41), remove: true }] });
   assert.deepEqual([none.isError, none.proposal], [true, undefined], none.content);
+  const more = await chat('propose_price_dates', { periods: [{ from: plus(40), to: plus(41), price: 120 }] });
+  assert.deepEqual(more.proposal!.prices!.before.dates, [], 'a date gone by is not shown as taken away');
 });
 
 test('a wrong request to the chat prepares nothing', async () => {
