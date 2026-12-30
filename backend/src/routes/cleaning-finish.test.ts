@@ -22,43 +22,58 @@ const photo = async (taskId: number) => ((await (await call('POST', '/api/visit/
 const photoSteps = async (taskId: number) => ((await (await call('GET', `/api/visit/tasks/${taskId}`)).json()) as any)
   .rooms.flatMap((r: any) => r.steps).filter((s: any) => s.needsPhoto);
 
-test('a cleaning with required photos missing is not finished without a reason', async () => {
+test('a cleaning cannot be finished before it is started', async () => {
   await call('GET', '/api/properties'); // first request also creates the tables
   await db.executeMultiple(`
     INSERT INTO property (id, name, user_id, enabled) VALUES (1, 'Flat A', 'owner-a', 1);
-    INSERT INTO cleaning_task (id, property_id, date, status) VALUES (1, 1, '2026-12-01', 'pending'), (2, 1, '2026-12-02', 'pending'), (3, 1, '2026-12-03', 'pending');
+    INSERT INTO cleaning_task (id, property_id, date, status) VALUES
+      (1, 1, '2026-12-01', 'pending'), (2, 1, '2026-12-02', 'confirmed'), (3, 1, '2026-12-03', 'pending'),
+      (4, 1, '2026-12-04', 'pending'), (5, 1, '2026-12-05', 'pending');
   `);
-
-  // Straight to the API, on a cleaning nobody has opened: the checklist is still checked.
-  for (const body of [{}, { note: '   ' }, undefined]) {
-    const res = await call('POST', '/api/visit/tasks/1/finish', body);
-    assert.equal(res.status, 400);
-    const out = await res.json() as any;
-    assert.match(out.error, /required photo/);
-    assert.equal(out.missingPhotos.length, 5);
+  for (const [id, initial] of [[1, 'pending'], [2, 'confirmed']] as const) {
+    assert.equal((await call('POST', `/api/visit/tasks/${id}/finish`, {})).status, 409);
+    assert.equal((await status(id)).status, initial);
+    assert.equal((await call('PATCH', `/api/tasks/${id}`, { status: 'done' })).status, 409);
+    assert.equal((await status(id)).status, initial);
   }
-  // The older status route follows the same rule.
-  assert.equal((await call('PATCH', '/api/tasks/1', { status: 'done' })).status, 400);
-  assert.equal((await status(1)).status, 'pending');
-
-  assert.equal((await call('POST', '/api/visit/tasks/1/finish', { note: ' Camera broken ' })).status, 200);
-  assert.deepEqual({ ...(await status(1)) }, { status: 'done', note: 'Camera broken' });
 });
 
-test('a cleaning with every required photo is finished without a note, unticked steps and all', async () => {
-  const steps = await photoSteps(2);
-  for (const [i, s] of steps.entries()) {
-    assert.equal((await call('POST', '/api/visit/tasks/2/finish', {})).status, 400, `${i} of ${steps.length} photos`);
-    assert.equal((await call('PUT', `/api/visit/tasks/2/steps/${s.id}`, { done: true, photoId: await photo(2) })).status, 200);
-  }
-  assert.equal((await call('POST', '/api/visit/tasks/2/finish', {})).status, 200);
+test('start then one finish press marks it cleaned, with no checklist steps, photos or note', async () => {
+  assert.equal((await call('POST', '/api/visit/tasks/1/start')).status, 200);
+  const res = await call('POST', '/api/visit/tasks/1/finish', {});
+  assert.equal(res.status, 200);
+  const body = await res.json() as any;
+  assert.equal(body.task.status, 'done');
+  assert.ok(body.task.finishedAt, 'finishedAt set');
+  assert.equal(body.task.finishNote, null);
+  assert.equal(body.progress.done, 0, 'no checklist step was ticked');
+  assert.equal(body.progress.photos, 0, 'no photo was taken');
+  assert.deepEqual({ ...(await status(1)) }, { status: 'done', note: null });
+  // Pressing finish again leaves the finished cleaning as it is.
+  assert.equal((await call('POST', '/api/visit/tasks/1/finish', { note: 'late' })).status, 200);
+  assert.deepEqual({ ...(await status(1)) }, { status: 'done', note: null });
+});
+
+test('the legacy status route also needs a start, and a note stays optional', async () => {
+  assert.equal((await call('PATCH', '/api/tasks/2', { status: 'in_progress' })).status, 200);
+  assert.equal((await call('PATCH', '/api/tasks/2', { status: 'done' })).status, 200);
   assert.equal((await status(2)).status, 'done');
+
+  assert.equal((await call('POST', '/api/visit/tasks/3/start')).status, 200);
+  assert.equal((await call('POST', '/api/visit/tasks/3/finish', { note: ' Camera broken ' })).status, 200);
+  assert.deepEqual({ ...(await status(3)) }, { status: 'done', note: 'Camera broken' });
 });
 
-test('a made-up photo, or one from another cleaning, does not count', async () => {
-  const [step] = await photoSteps(3);
-  for (const photoId of [9999, await photo(2)]) {
-    assert.equal((await call('PUT', `/api/visit/tasks/3/steps/${step.id}`, { done: true, photoId })).status, 400);
+test('photos are optional and still belong to their cleaning', async () => {
+  await call('POST', '/api/visit/tasks/4/start');
+  const [step] = await photoSteps(4);
+  const own = await photo(4);
+  assert.equal((await call('PUT', `/api/visit/tasks/4/steps/${step.id}`, { done: true, photoId: own })).status, 200);
+  for (const photoId of [9999, await photo(5)]) {
+    assert.equal((await call('PUT', `/api/visit/tasks/4/steps/${step.id}`, { done: true, photoId })).status, 400);
   }
-  assert.equal((await photoSteps(3))[0].photoId, null);
+  assert.equal((await photoSteps(4))[0].photoId, own);
+  // Finishing without the other photo steps is allowed.
+  assert.equal((await call('POST', '/api/visit/tasks/4/finish', {})).status, 200);
+  assert.equal((await status(4)).status, 'done');
 });

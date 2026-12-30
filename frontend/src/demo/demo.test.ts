@@ -84,14 +84,14 @@ test('Kozy prices go live in the demo: a range, PriceLabs stopped, the list appr
   assert.deepEqual([after.mode, after.plan.changes.length], ['live', 0]);
 });
 
-test('finished demo cleanings have their required photos', async () => {
+test('finished demo cleanings have their photos and steps', async () => {
   as('owner');
   const done = (await get('/cleaning/activity')).recent.filter((t: any) => t.status === 'done');
   assert.ok(done.length);
   for (const t of done) {
     const { progress, rooms } = await get(`/visit/tasks/${t.id}`);
-    assert.ok(progress.photosNeeded > 0);
-    assert.equal(progress.photos, progress.photosNeeded, `task ${t.id}`);
+    assert.ok(progress.photoSteps > 0);
+    assert.equal(progress.photos, progress.photoSteps, `task ${t.id}`);
     assert.equal((await send('GET', `/visit/photos/${rooms.flatMap((r: any) => r.steps).find((s: any) => s.photoId).photoId}`)).status, 200);
   }
 });
@@ -124,21 +124,26 @@ test('the cleaners screen can filter cleanings, reports and messages per cleaner
   assert.equal((await get(`/cleaning/upcoming?cleanerId=${julie.id}`)).upcoming.length, 0);
 });
 
-test('the cleaner has a cleaning today and can do it, and the host sees it', async () => {
+test('the cleaner finishes a cleaning in two presses, with no steps or photos required, and the host sees it', async () => {
   as('cleaner');
   const planning = await get('/cleaner/planning');
   const task = planning.tasks.find((t: any) => t.date === planning.today && t.status !== 'done');
   assert.ok(task, 'no cleaning today');
-  const detail = await get(`/visit/tasks/${task.id}`);
-  const step = (detail.steps ?? detail.rooms?.[0]?.steps)[0];
-  assert.equal((await send('PUT', `/visit/tasks/${task.id}/steps/${step.id}`, { done: true })).status, 200);
-  assert.equal((await send('POST', `/visit/tasks/${task.id}/finish`, {})).status, 400, 'photos are still missing');
+  // Not started: finishing directly is rejected.
+  assert.equal((await send('POST', `/visit/tasks/${task.id}/finish`, {})).status, 409);
+  assert.equal((await send('POST', `/visit/tasks/${task.id}/start`)).status, 200);
+  assert.equal((await send('POST', `/visit/tasks/${task.id}/finish`, {})).status, 200);
+  const done = await get(`/visit/tasks/${task.id}`);
+  assert.equal(done.task.status, 'done');
+  assert.equal(done.progress.done, 0, 'no checklist step was ticked');
+  assert.equal(done.progress.photos, 0, 'no photo was taken');
+
+  // Photos stay optional: they can still be added and attached to a report.
   const propertyId = (await get('/visit/stock')).properties[0].id;
   const photo = await send('POST', '/visit/photos', { propertyId, taskId: task.id, data: `data:image/jpeg;base64,${Buffer.from('photo').toString('base64')}` });
   assert.equal(photo.status, 201, JSON.stringify(photo.body));
   assert.equal((await send('POST', '/visit/reports', { propertyId, taskId: task.id, type: 'damage', what: 'Chaise', photoId: photo.body.id })).status, 201);
   assert.equal((await send('PUT', `/visit/stock/${propertyId}`, { item: 'Éponges', level: 'out' })).status, 200);
-  assert.equal((await send('POST', `/visit/tasks/${task.id}/finish`, { note: 'ok' })).status, 200);
   assert.equal((await send('GET', '/checklist/3')).status, 404, 'a cleaner cannot edit checklists');
 
   as('owner');

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Brush, CheckCircle2, ChevronRight, Circle, CircleDot, Clock, Loader2, MessageSquare, Pencil, Phone, XCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Brush, CheckCircle2, ChevronRight, Clock, Loader2, MessageSquare, Pencil, Phone, XCircle } from 'lucide-react';
 import { apiFetch } from '@/api';
+import CleaningStatusBadge from '@/components/CleaningStatusBadge';
 import { useApp } from '@/contexts/AppContext';
 import { dateText, DASH, guestsText, guestTitle, languageText, moneyText, nightsBetween, nightsText, telHref, type BookingRecord } from '@/components/bookingFormat';
 import { isOwnerBlock } from '@/components/owner/bookingActivityUtils';
@@ -55,13 +56,6 @@ function PaidPill({ paid, fr }: { paid: boolean; fr: boolean }) {
     : <span className="pill bg-warn-tint text-warn"><Clock size={14} aria-hidden />{fr ? 'Non payé' : 'Not paid'}</span>;
 }
 
-const CLEANING = {
-  pending: { icon: Circle, en: 'Not started', fr: 'Pas commencé' },
-  confirmed: { icon: CheckCircle2, en: 'Confirmed', fr: 'Confirmé' },
-  in_progress: { icon: CircleDot, en: 'In progress', fr: 'En cours' },
-  done: { icon: CheckCircle2, en: 'Done', fr: 'Terminé' },
-};
-
 export default function BookingDetails() {
   const { id } = useParams<{ id: string }>();
   const { lang, saves } = useApp();
@@ -70,12 +64,12 @@ export default function BookingDetails() {
   const { booking, error } = useBooking(id, saves);
   return (
     <BookingPage title={fr ? 'Réservation' : 'Reservation'} booking={booking} error={error} fr={fr}>
-      {booking && <Details b={booking} fr={fr} saved={saved} />}
+      {booking && <Details b={booking} fr={fr} saved={saved} lang={lang} />}
     </BookingPage>
   );
 }
 
-function Details({ b, fr, saved }: { b: BookingDetail; fr: boolean; saved: boolean }) {
+function Details({ b, fr, saved, lang }: { b: BookingDetail; fr: boolean; saved: boolean; lang: string }) {
   const { icon: Icon, tone } = sourceLook(b, fr);
   const tel = telHref(b.phone);
   // Airbnb collects the money itself, so Smoobu's "not paid" says nothing there.
@@ -99,7 +93,6 @@ function Details({ b, fr, saved }: { b: BookingDetail; fr: boolean; saved: boole
     ['Note', b.notice || DASH],
   ];
   const cleaning = b.cleaning;
-  const state = cleaning && CLEANING[cleaning.status as keyof typeof CLEANING];
 
   return (
     <>
@@ -133,10 +126,11 @@ function Details({ b, fr, saved }: { b: BookingDetail; fr: boolean; saved: boole
           <h2 className="section-title pt-1">{fr ? 'Ménage' : 'Cleaning'}</h2>
           <Link to={`/cleaning/${cleaning.id}`} className="card p-4 flex items-center gap-3 hover:border-accent">
             <span className="tile bg-warn-tint text-warn"><Brush size={20} strokeWidth={1.75} aria-hidden /></span>
-            <span className="flex-1 min-w-0">
+            <span className="flex-1 min-w-0 space-y-1">
               <span className="block font-semibold truncate">{cleaning.cleaner_name || (fr ? 'Pas encore attribué' : 'Nobody assigned')}</span>
-              <span className="block text-sm text-muted">
-                {state && <><state.icon size={14} className="inline -mt-0.5 mr-1.5" aria-hidden />{fr ? state.fr : state.en} · </>}{dateText(cleaning.date, cleaning.start_time, fr)}
+              <span className="flex items-center gap-2 text-sm text-muted flex-wrap">
+                <CleaningStatusBadge status={cleaning.status} lang={lang} />
+                <span>{dateText(cleaning.date, cleaning.start_time, fr)}</span>
               </span>
             </span>
             <ChevronRight size={18} className="text-muted flex-none" aria-hidden />
