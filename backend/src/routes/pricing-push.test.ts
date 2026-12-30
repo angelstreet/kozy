@@ -502,3 +502,46 @@ test('a change that moves nothing today can be approved alone; off forgets every
   assert.equal((await db.execute('SELECT approved FROM pricing_push')).rows[0].approved, null);
   assert.equal((await cron()).body.pending.length, 0);
 });
+
+test('a range saved on a live home that had none: every changed night waits', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await db.execute('UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0');
+  await put({ base: 90, min: 80, max: 95 });
+  await nextRun();
+  const plan = await planNow();
+  assert.ok(plan.changes.length > 0 && plan.changes.every((c: any) => c.held === 'new_rules'));
+  assert.deepEqual([(await daily()).sent, writes.length], [0, 0]);
+});
+
+test('a day stored before settings had a version, then a change approved: the next run does not undo it', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await db.execute('UPDATE pricing_run SET settings_version = NULL');
+  assert.equal((await planNow()).changes.length, 0);
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('down', { status: 500 })) as typeof fetch;
+  await put({ rules: { late: 0 } });
+  globalThis.fetch = real;
+  assert.equal((await send(await planNow())).status, 200);
+  assert.ok(writes.length > 0);
+  writes = [];
+  await nextRun();
+  assert.deepEqual([(await daily()).sent, writes.length], [0, 0]);
+});
+
+test('other nights sent while the moved ones are booked do not approve the new settings', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  await put({ rules: { late: 0 } });
+  const waiting = dates((await planNow()).changes);
+  for (const d of waiting) shown.get(d)!.available = 0;
+  shown.get(plus(200))!.price = 77;
+  const plan = await planNow();
+  assert.deepEqual(dates(plan.changes), [plus(200)]);
+  assert.equal((await send(plan)).status, 200);
+  for (const d of waiting) shown.get(d)!.available = 1;
+  writes = [];
+  await nextRun();
+  assert.deepEqual([(await daily()).sent, writes.length, (await planNow()).new_rules], [0, 0, true]);
+});

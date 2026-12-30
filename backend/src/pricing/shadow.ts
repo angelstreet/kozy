@@ -314,11 +314,13 @@ async function earlierToday(propertyId: number, day: string) {
 
 /** The snapshot already stored for that day, if any. */
 export async function loadShadow(propertyId: number, day: string): Promise<Shadow | null> {
-  const run = (await db.execute({ sql: 'SELECT * FROM pricing_run WHERE property_id = ? AND snapshot_date = ?', args: [propertyId, day] })).rows[0] as any;
+  // In one step: a day being replaced must not give its version with the nights of another.
+  const [runs, stored] = await db.batch([
+    { sql: 'SELECT * FROM pricing_run WHERE property_id = ? AND snapshot_date = ?', args: [propertyId, day] },
+    { sql: 'SELECT * FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ? ORDER BY stay_date', args: [propertyId, day] },
+  ], 'read');
+  const run = runs.rows[0] as any, rows = stored.rows as any[];
   if (!run) return null;
-  const rows = (await db.execute({
-    sql: 'SELECT * FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ? ORDER BY stay_date', args: [propertyId, day],
-  })).rows as any[];
   const settings = await savedSettings(propertyId);
   return {
     snapshot_date: day,

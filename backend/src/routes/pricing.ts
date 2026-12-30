@@ -69,7 +69,7 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
   if (expected !== undefined && expected !== versionOf(saved)) return c.json({ error: 'settings_changed' }, 409);
   await db.batch([
     // On a live home the nights this changes wait for the owner's yes (pricing/sender.ts).
-    keepApproved(id, saved),
+    ...keepApproved(id, saved),
     // A row without a range holds zeros: the starting values apply.
     { sql: 'INSERT OR IGNORE INTO pricing_settings (property_id, base_price, min_price, max_price) VALUES (?, 0, 0, 0)', args: [id] },
     ...(rails ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
@@ -99,7 +99,7 @@ app.delete('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
   const id = Number(property.id);
-  await db.batch([keepApproved(id, await savedSettings(id)),
+  await db.batch([...keepApproved(id, await savedSettings(id)),
     { sql: "UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0, updated_at = datetime('now') WHERE property_id = ?", args: [id] }], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
