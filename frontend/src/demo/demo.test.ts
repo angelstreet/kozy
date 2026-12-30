@@ -68,6 +68,20 @@ test('the host finds something on every screen', async () => {
   }
 });
 
+test('Kozy prices go live in the demo: a range, PriceLabs stopped, the list approved', async () => {
+  as('owner');
+  const push = () => get('/properties/3/pricing/push');
+  const { rails } = await get('/properties/3/pricing');
+  assert.deepEqual((await push()).plan.blockers, ['no_range', 'pricelabs_pushing']);
+  assert.equal((await send('PUT', '/properties/3/pricing/settings', rails)).status, 200);
+  assert.equal((await send('PUT', '/properties/3/pricing/pricelabs-push', { on: false })).status, 200);
+  const { plan } = await push();
+  assert.ok(plan.changes.length > 0 && !plan.blockers.length);
+  assert.equal((await send('POST', '/properties/3/pricing/push/send', { plan_id: plan.plan_id })).status, 200);
+  const after = await push();
+  assert.deepEqual([after.mode, after.plan.changes.length], ['live', 0]);
+});
+
 test('finished demo cleanings have their required photos', async () => {
   as('owner');
   const done = (await get('/cleaning/activity')).recent.filter((t: any) => t.status === 'done');

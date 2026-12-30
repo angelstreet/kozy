@@ -7,6 +7,8 @@ export interface Proposal {
   id: number;
   title: string;
   changes: { field: string; before: string | number | null; after: string | number }[];
+  /** Guests will see the effect: Kozy sends this home's prices. */
+  live?: boolean;
 }
 export interface ProposalItem extends Proposal { state: ProposalState; error?: string }
 export type Item =

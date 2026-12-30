@@ -3,16 +3,17 @@ import crypto from 'crypto';
 import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { encryptApiKey } from '../encryption.js';
+import type { Season } from '../pricing/engine.js';
 import { listings, PriceLabsError } from '../pricing/pricelabs.js';
 import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, ShadowError } from '../pricing/shadow.js';
 import { ownedProperty } from './calendar.js';
 
-// Kozy's own prices in shadow mode: read and compare only. No route here writes a price to Smoobu or PriceLabs.
+// Kozy's own prices: read, compare, and the owner's limits. No route here writes to Smoobu or PriceLabs (see pricing-push.ts).
 const app = new Hono<{ Variables: { userId: string } }>();
 
 const today = () => parisClock(new Date()).date;
 
-async function linkedProperty(c: any): Promise<any | Response> {
+export async function linkedProperty(c: any): Promise<any | Response> {
   const property = await ownedProperty(c.get('userId'), c.req.param('id'));
   if (!property) return c.json({ error: 'not_found' }, 404);
   if (!property.smoobu_apartment_id) return c.json({ error: 'not_in_smoobu' }, 409);
@@ -37,14 +38,31 @@ const isPrice = (v: unknown): v is number => Number.isInteger(v) && (v as number
 
 const isFee = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1000;
 
-// The owner's price range (base, min and max together) and the cleaning fee included in each stay's total, both or
-// either: what is not sent stays as it was. Used by Kozy's own prices only.
+const isStay = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 60;
+// 2024 is a leap year: 29 February is a day a season can start or end on.
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{2}-\d{2}$/.test(v)
+  && !Number.isNaN(Date.parse(`2024-${v}`)) && new Date(`2024-${v}`).toISOString().slice(5, 10) === v;
+/** The seasons as they are stored, or null when one is wrong. */
+function readSeasons(v: unknown): Season[] | null {
+  if (!Array.isArray(v) || v.length > 12) return null;
+  const out: Season[] = [];
+  for (const s of v) {
+    const { from, to, min_price = null, max_price = null, min_stay = null } = (s && typeof s === 'object' ? s : {}) as Record<string, any>;
+    if (!isDay(from) || !isDay(to) || (min_price !== null && !isPrice(min_price)) || (max_price !== null && !isPrice(max_price))
+      || (min_stay !== null && !isStay(min_stay)) || (min_price !== null && max_price !== null && min_price > max_price)) return null;
+    out.push({ from, to, min_price, max_price, min_stay });
+  }
+  return out;
+}
+
+// The owner's price range (base, min and max together) and the cleaning fee included in each stay's total, the
+// minimum stay (null = none) and the seasons, any of them: what is not sent stays as it was. Used by Kozy's own prices only.
 app.put('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
   const body = await c.req.json().catch(() => null);
-  const { base, min, max, cleaning_fee: fee } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const withRange = fee === undefined || [base, min, max].some((v) => v !== undefined);
+  const { base, min, max, cleaning_fee: fee, min_stay: minStay, seasons: given } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const withRange = (fee === undefined && minStay === undefined && given === undefined) || [base, min, max].some((v) => v !== undefined);
   const fields: string[] = [];
   if (withRange) {
     fields.push(...[!isPrice(base) && 'base', !isPrice(min) && 'min', !isPrice(max) && 'max'].filter(Boolean) as string[]);
@@ -52,6 +70,9 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
     if (!fields.length && (max as number) < (base as number)) fields.push('max');
   }
   if (fee !== undefined && !isFee(fee)) fields.push('cleaning_fee');
+  if (minStay !== undefined && minStay !== null && !isStay(minStay)) fields.push('min_stay');
+  const seasons = given === undefined ? undefined : readSeasons(given);
+  if (seasons === null) fields.push('seasons');
   if (fields.length) return c.json({ error: 'invalid', fields }, 400);
   const id = Number(property.id);
   await db.batch([
@@ -60,6 +81,8 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
     ...(withRange ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
       args: [base as number, min as number, max as number, id] }] : []),
     ...(fee !== undefined ? [{ sql: "UPDATE pricing_settings SET cleaning_fee = ?, updated_at = datetime('now') WHERE property_id = ?", args: [fee as number, id] }] : []),
+    ...(minStay !== undefined ? [{ sql: "UPDATE pricing_settings SET min_stay = ?, updated_at = datetime('now') WHERE property_id = ?", args: [minStay as number | null, id] }] : []),
+    ...(seasons ? [{ sql: "UPDATE pricing_settings SET seasons = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify(seasons), id] }] : []),
   ], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
@@ -123,7 +146,7 @@ app.delete('/api/settings/pricelabs-key', async (c) => {
   return c.json({ ok: true });
 });
 
-function hasCronSecret(provided: string | undefined): boolean {
+export function hasCronSecret(provided: string | undefined): boolean {
   const secret = process.env.MESSAGING_CRON_SECRET;
   if (!secret || !provided) return false;
   const a = Buffer.from(provided), b = Buffer.from(secret);

@@ -28,6 +28,7 @@ export default function ProposalCard({ proposal: p, fr, onConfirm, onCancel }: {
           </div>
         ))}
       </dl>
+      {p.live && <p className="text-sm">{fr ? 'Ce logement est en direct : Kozy enverra les nouveaux prix sur tous les canaux au prochain passage.' : 'This home is live: Kozy sends the new prices to every channel at its next run.'}</p>}
       <div aria-live="polite">
         {p.state === 'done' && <span className="pill bg-tint text-accent"><Check size={14} aria-hidden />{fr ? 'Enregistré' : 'Saved'}</span>}
         {p.state === 'cancelled' && <span className="pill bg-soft text-muted"><X size={14} aria-hidden />{fr ? 'Annulé' : 'Cancelled'}</span>}

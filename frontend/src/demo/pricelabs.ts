@@ -1,13 +1,17 @@
-// Pretend PriceLabs: the three read-only calls Kozy makes (backend/src/pricing/pricelabs.ts).
+// Pretend PriceLabs: the calls Kozy makes (backend/src/pricing/pricelabs.ts).
 import { addDays, daysBetween, today } from './dates';
 import { chance, HOMES, nightPrice } from './homes';
 
 const LABELS = ['25th Percentile', '50th Percentile', '75th Percentile', '90th Percentile'];
 const DEMAND = ['Low Demand', 'Normal Demand', 'Good Demand', 'High Demand'];
 
+/** Does PriceLabs send its own prices for this home? Kept until the page is reloaded. */
+const pushing = new Map<string, boolean>();
+
 export function priceLabs(url: URL, body: any): Response {
   if (url.pathname === '/v1/listings') {
-    return Response.json({ listings: HOMES.map((h) => ({ id: String(h.apartment), pms: 'smoobu', no_of_bedrooms: h.bedrooms, min: h.min, base: h.base, max: h.max })) });
+    for (const l of body?.listings ?? []) if (l.push_enabled) pushing.set(String(l.id), l.push_enabled === 'true');
+    return Response.json({ listings: HOMES.map((h) => ({ id: String(h.apartment), pms: 'smoobu', no_of_bedrooms: h.bedrooms, min: h.min, base: h.base, max: h.max, push_enabled: pushing.get(String(h.apartment)) ?? true })) });
   }
   if (url.pathname === '/v1/listing_prices') {
     const { id, dateFrom, dateTo } = body.listings[0];

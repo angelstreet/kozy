@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CircleDot, Clock, EyeOff, Loader2, Lock, RefreshCw, X } from 'lucide-react';
+import { Check, CircleDot, Clock, EyeOff, Loader2, Lock, RefreshCw, Send, X } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import FormField from '@/components/FormField';
-import { gap, monthsOf, settingsToSave, showsPriceLabs, summarise, type Pricing as PricingData, type Reason } from '@/components/pricingView';
+import PricingPush from '@/components/PricingPush';
+import PricingSeasons from '@/components/PricingSeasons';
+import { gap, monthsOf, settingsToSave, showsPriceLabs, summarise, type Pricing as PricingData, type PushState, type Reason } from '@/components/pricingView';
 import { isDemo } from '@/demo/mode';
 
-// Kozy's own prices next to the price shown today, PriceLabs' and the market. Test mode: this page sends nothing.
+// Kozy's own prices next to the price shown today, PriceLabs' and the market. Sending them is PricingPush.
 
 const WINDOW_DAYS = 90;
 
@@ -49,6 +51,7 @@ export default function Pricing() {
   const [rails, setRails] = useState({ base: '', min: '', max: '' });
   const [fee, setFee] = useState('');
   const [railsState, setRailsState] = useState<'idle' | 'saving' | 'saved' | 'later' | 'failed'>('idle');
+  const [mode, setMode] = useState<PushState['mode'] | null>(null);
   const [key, setKey] = useState('');
   const [keyState, setKeyState] = useState<'idle' | 'saving' | string>('idle');
 
@@ -57,7 +60,7 @@ export default function Pricing() {
   // Only the latest request may touch the screen: a slow answer for the home shown before is dropped.
   const request = useRef(0);
   const shown = useRef<number | null>(null);
-  const load = useCallback(async (id: number, refresh = false) => {
+  const load = useCallback(async (id: number, refresh = false, keepForm = false) => {
     const mine = ++request.current;
     setLoading(true);
     setError('');
@@ -67,8 +70,10 @@ export default function Pricing() {
       if (mine !== request.current) return;
       if (!res.ok || !body?.nights) { setData(null); setError(res.ok ? 'failed' : body?.error || 'failed'); return; }
       setData(body);
-      setRails({ base: String(body.rails.base), min: String(body.rails.min), max: String(body.rails.max) });
-      setFee(String(body.cleaning_fee ?? 0));
+      if (!keepForm) {
+        setRails({ base: String(body.rails.base), min: String(body.rails.min), max: String(body.rails.max) });
+        setFee(String(body.cleaning_fee ?? 0));
+      }
       // Open on the first month that still has a night to sell.
       const firstFree = body.nights.find((n: PricingData['nights'][number]) => n.available)?.date.slice(0, 7);
       setMonth((m) => (monthsOf(body.nights).includes(m) ? m : firstFree || monthsOf(body.nights)[0] || ''));
@@ -89,6 +94,7 @@ export default function Pricing() {
     setRails({ base: '', min: '', max: '' });
     setFee('');
     setRailsState('idle');
+    setMode(null);
     load(propertyId);
   }, [propertyId, load, saves]);
 
@@ -108,6 +114,16 @@ export default function Pricing() {
     if (shown.current !== propertyId) return;
     await load(propertyId);
     if (shown.current === propertyId) setRailsState(recalculated ? 'saved' : 'later');
+  };
+
+  /** Saves settings of the home shown, then reads its prices again. What is typed in the range form stays. */
+  const saveSettings = async (body: unknown): Promise<boolean> => {
+    if (propertyId === null) return false;
+    const res = await apiFetch(`/properties/${propertyId}/pricing/settings`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).catch(() => null);
+    if (res?.ok && shown.current === propertyId) await load(propertyId, false, true);
+    return Boolean(res?.ok);
   };
 
   const saveKey = async () => {
@@ -172,7 +188,9 @@ export default function Pricing() {
       <header className="space-y-2">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="page-title">{tr('Prices', 'Prix')}</h1>
-          <span className="pill bg-info-tint text-info"><EyeOff size={14} aria-hidden />{tr('Test mode: nothing is sent', 'Mode test : rien n’est envoyé')}</span>
+          {mode && <span className="pill bg-info-tint text-info">{mode === 'live' ? <Send size={14} aria-hidden /> : <EyeOff size={14} aria-hidden />}
+            {mode === 'live' ? tr('Live: sent every day', 'En direct : envoi chaque jour') : mode === 'dry_run' ? tr('Test mode: nothing is sent', 'Mode test : rien n’est envoyé')
+              : tr('Off: nothing is sent', 'Arrêté : rien n’est envoyé')}</span>}
         </div>
         <p className="text-muted">{tr('Kozy’s price for each night, next to the price shown today.', 'Le prix Kozy de chaque nuit, à côté du prix affiché aujourd’hui.')}</p>
       </header>
@@ -254,11 +272,15 @@ export default function Pricing() {
                     : railsState === 'failed' ? tr('Not saved. Try again.', 'Non enregistré. Réessayez.')
                     : railsState === 'saved' ? tr('Saved. Kozy prices updated.', 'Enregistré. Prix Kozy mis à jour.')
                     : railsState === 'later' ? tr('Saved. Smoobu is not answering: prices update later.', 'Enregistré. Smoobu ne répond pas : les prix suivront.')
-                    : tr('Used for Kozy’s prices only. “Usual” serves while there are too few past bookings.', 'Sert aux prix Kozy seulement. « Habituel » sert tant qu’il y a trop peu de réservations passées.')}
+                    : tr('“Usual” serves while there are too few past bookings.', '« Habituel » sert tant qu’il y a trop peu de réservations passées.')}
                 </p>
               </div>
             </form>
           </section>
+
+          <PricingSeasons key={`seasons-${propertyId}`} minStay={data.min_stay} seasons={data.seasons} save={saveSettings} />
+          <PricingPush key={`push-${propertyId}`} propertyId={propertyId!} version={data} rails={data.rails} onMode={setMode}
+            onRange={() => saveSettings(data.rails)} />
 
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-3">

@@ -1,5 +1,5 @@
 // Kozy's own nightly price, computed from the property's booking history. Pure: no database, no network.
-// Test mode only: nothing here sends a price anywhere.
+// Nothing here sends a price anywhere: see sender.ts.
 //
 // The chain, one small bounded step after the other:
 //   1. base      what the home's own weekday nights sold for in that month over the last two years, times its weekend
@@ -17,6 +17,11 @@ export interface CancelledStay { checkin: string; checkout: string; bookedOn: st
 export type NightUse = { kind: 'sold'; rate: number; bookedOn: string | null } | { kind: 'held' };
 export interface CalendarNight { date: string; available: boolean }
 export interface Rails { base: number; min: number; max: number }
+/**
+ * A part of the year with its own limits, every year: `from` and `to` are MM-DD, both included, and may go over New Year.
+ * What is null follows the home. When two seasons cover a night, the first one counts.
+ */
+export interface Season { from: string; to: string; min_price: number | null; max_price: number | null; min_stay: number | null }
 export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'gap' | 'busy' | 'floor' | 'ceiling';
 export interface PricedNight { date: string; price: number; raw: number; reasons: Reason[] }
 /** How deep the last-minute cut goes, and how much more a night far ahead costs, as shares of the price. */
@@ -290,6 +295,18 @@ function glide(date: string, months: number[]): number {
   return months[m];
 }
 
+export function seasonOf(date: string, seasons: Season[]): Season | undefined {
+  const day = date.slice(5);
+  return seasons.find((s) => (s.from <= s.to ? day >= s.from && day <= s.to : day >= s.from || day <= s.to));
+}
+
+/** The lowest and highest price of one night: the season's, else the home's. A season's lowest price wins over the home's highest. */
+export function limitsOf(date: string, rails: Pick<Rails, 'min' | 'max'>, seasons: Season[]): { min: number; max: number } {
+  const season = seasonOf(date, seasons);
+  const min = season?.min_price ?? rails.min;
+  return { min, max: Math.max(min, season?.max_price ?? rails.max) };
+}
+
 /** Everything steps 2 to 4 may do together to the base. */
 const TOTAL = { low: 0.7, high: 1.3 };
 const round = (v: number) => Math.round(v);
@@ -298,7 +315,7 @@ const round = (v: number) => Math.round(v);
  * A price for each night of `calendar`. A date missing from it is unknown: neither free nor taken.
  * `raw` is what the rules give; `price` is the same, held between the property's lowest and highest price.
  */
-export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails }): PricedNight[] {
+export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails; seasons?: Season[] }): PricedNight[] {
   const { today, calendar, model, rails } = input;
   const free = new Map(calendar.map((n) => [n.date, n.available]));
   // Taken by guests, as far as is known: an owner block or a long let does not make a fortnight busy.
@@ -353,7 +370,8 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     }
 
     const raw = round(start * clamp(factor, TOTAL.low, TOTAL.high));
-    const price = clamp(raw, rails.min, rails.max);
+    const limits = limitsOf(night.date, rails, input.seasons ?? []);
+    const price = clamp(raw, limits.min, limits.max);
     if (price > raw) reasons.push('floor');
     if (price < raw) reasons.push('ceiling');
     return { date: night.date, price, raw, reasons };
