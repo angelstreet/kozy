@@ -66,9 +66,11 @@ const setLive = (propertyId: number, approved: SavedSettings | null) => db.execu
 });
 
 /** To run in the same batch as a change of settings, before it: a live home keeps `current` as the approved ones, unless it already has some. */
-export const keepApproved = (propertyId: number, current: SavedSettings) => ({
-  sql: "UPDATE pricing_push SET approved = ? WHERE property_id = ? AND mode = 'live' AND approved IS NULL", args: [JSON.stringify(current), propertyId],
-});
+export const keepApproved = (propertyId: number, current: SavedSettings) => [
+  { sql: "UPDATE pricing_push SET approved = ? WHERE property_id = ? AND mode = 'live' AND approved IS NULL", args: [JSON.stringify(current), propertyId] },
+  // Prices stored before the settings had a version: made with other settings than the ones being saved, so never sent as they are.
+  { sql: "UPDATE pricing_run SET settings_version = '' WHERE property_id = ? AND settings_version IS NULL", args: [propertyId] },
+];
 
 /** Does PriceLabs still send its own prices for this home? Two senders would overwrite each other all day. */
 export async function priceLabsPush(userId: string, apartment: number): Promise<PriceLabsPush> {
@@ -159,6 +161,8 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
       && (before.new_min_stay === null || n.min_stay === before.old_min_stay);
     const asAgreed = agreed?.get(n.date);
     const held: Held | null = before && !kept && !untouched ? 'changed_elsewhere'
+      // Approved without a range of its own: what it gave then is not known any more, so every night waits.
+      : approved && !approved.rails ? 'new_rules'
       : asAgreed && (asAgreed.price !== price || agreedStay!.get(n.date) !== minStay) ? 'new_rules'
       : n.price && Math.abs(price - n.price) / n.price > BIG_CHANGE ? 'big_change' : null;
     changes.push({ ...change, held });
@@ -322,7 +326,8 @@ export async function approvedPush(userId: string, home: Home, today: string, pl
   const waiting = plan.changes.filter((c) => c.held === 'new_rules');
   const taken = waiting.filter((c) => go.includes(c)).length;
   if (taken && taken < waiting.length) return { refused: 'together', plan };
-  const agrees = !plan.new_rules || taken === waiting.length;
+  // With none waiting, only an empty choice approves the settings: other nights sent say nothing about them.
+  const agrees = !plan.new_rules || (waiting.length ? taken === waiting.length : !go.length);
   if (!go.length && (plan.new_rules ? waiting.length : only || plan.changes.length)) return { refused: 'nothing', plan };
   const live = () => setLive(Number(home.id), agrees ? plan.settings : null);
   const rest = [...plan.changes.filter((c) => c.held && !go.includes(c)).map((change) => ({ change, result: 'held' as Outcome })), ...rightRows(plan)];

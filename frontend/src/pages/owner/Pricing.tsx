@@ -22,6 +22,7 @@ const REASONS: Record<Reason, [string, string]> = {
   full_month: ['Full last year', 'Rempli l’an dernier'], quiet_month: ['Quiet last year', 'Calme l’an dernier'],
   ahead: ['Selling fast', 'Se vend vite'], behind: ['Selling slowly', 'Se vend lentement'],
   floor: ['At lowest', 'Au plus bas'], ceiling: ['At highest', 'Au plus haut'],
+  own_price: ['Your price', 'Votre prix'], own_percent: ['Your dates', 'Vos dates'],
 };
 const ERRORS: Record<string, [string, string]> = {
   no_smoobu_key: ['Add your Smoobu key first, in More.', 'Ajoutez d’abord votre clé Smoobu, dans Plus.'],
