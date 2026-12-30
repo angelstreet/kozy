@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CalendarDays, Clock, EyeOff, Loader2, RefreshCw, Send, SlidersHorizontal, X } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
@@ -7,6 +7,7 @@ import EmptyState from '@/components/EmptyState';
 import PricingSeasons from '@/components/PricingSeasons';
 import BeforeAfter from '@/components/pricing/BeforeAfter';
 import { soldShare, sumUp, type Preview } from '@/components/pricing/draft';
+import LastChanges from '@/components/pricing/LastChanges';
 import { messageOf } from '@/components/pricing/messages';
 import PriceCalendar from '@/components/pricing/PriceCalendar';
 import RulesView from '@/components/pricing/RulesView';
@@ -61,6 +62,9 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
   const [month, setMonth] = useState('');
   const [reading, setReading] = useState<Preview | null>(null);
   const [sending, setSending] = useState<{ plan: PushPlan; note?: string } | null>(null);
+  // A change made elsewhere on the page is shown in the window as soon as its prices are known.
+  const [opening, setOpening] = useState(false);
+  useEffect(() => { if (opening && ready) { setOpening(false); setReading(view); } }, [opening, ready, view]);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
   const tabs = useRef<HTMLDivElement>(null);
 
@@ -138,7 +142,8 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
         {editing && view && tab === 'rules' && (
           <RulesView e={editing} today={view.snapshot_date}
             seasons={<PricingSeasons seasons={editing.settings.seasons} onTry={(seasons) => editing.edit({ seasons })} />}
-            sending={<Sending prices={prices} saved={data!.settings} onReview={() => plan && setSending({ plan })} />} />
+            sending={<Sending prices={prices} saved={data!.settings} onReview={() => plan && setSending({ plan })} />}
+            log={<LastChanges url={prices.url} data={data!} busy={Boolean(prices.changes)} onUndo={(p) => { setNote(null); setOpening(true); prices.propose(p, 'undo'); }} />} />
         )}
       </div>
 
@@ -154,7 +159,7 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
               : !ready ? <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" aria-hidden />{tr('Working out…', 'Calcul…')}</span>
               : sum.prices ? tr(`${sum.prices} prices, ${signed(sum.average)} on average`, `${sum.prices} prix, ${signed(sum.average)} en moyenne`)
               : sum.stays ? `${tr('Minimum stay', 'Séjour minimum')}${colon}${count(sum.stays)}` : tr('No price changes', 'Aucun prix ne change')}</p>
-            <button type="button" className="btn-secondary" onClick={() => { setNote(null); prices.discard(); }}>{tr('Discard', 'Annuler')}</button>
+            <button type="button" className="btn-secondary" onClick={() => { setNote(null); setOpening(false); prices.discard(); }}>{tr('Discard', 'Annuler')}</button>
             {draftError ? <button type="button" className="btn-primary" disabled={prices.loading} onClick={() => prices.load()}>{tr('Try again', 'Réessayer')}</button>
               : <button type="button" className="btn-primary" disabled={!ready} onClick={() => setReading(view)}>{tr('Preview', 'Aperçu')}</button>}
           </div>

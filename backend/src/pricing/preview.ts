@@ -23,7 +23,7 @@ export interface PreviewNight {
 }
 export interface Preview {
   snapshot_date: string; version: string;
-  settings: ReturnType<typeof publicSettings>;
+  settings: PublicSettings;
   /** What this home's own bookings say of the last minute and of far ahead, in %: used where the rule is null. */
   learnt: { late: number; early: number };
   /** False when Smoobu did not give the booking dates today: these prices leave out how fast nights sell. */
@@ -32,9 +32,11 @@ export interface Preview {
 }
 
 /** The settings as the page and the save route write them. The range is the one in use, also when the owner saved none. */
-export const publicSettings = (s: SavedSettings, rails: Rails) => ({
-  ...rails, own_range: s.rails !== null, cleaning_fee: s.cleaningFee, min_stay: s.minStay, seasons: s.seasons, rules: s.rules, dates: s.dates, stays: s.stays,
+export const publicSettings = (s: SavedSettings, rails: Rails | null) => ({
+  base: rails?.base ?? null, min: rails?.min ?? null, max: rails?.max ?? null, own_range: s.rails !== null, cleaning_fee: s.cleaningFee, min_stay: s.minStay, seasons: s.seasons, rules: s.rules, dates: s.dates, stays: s.stays,
 });
+
+export type PublicSettings = ReturnType<typeof publicSettings>;
 
 type Inputs = Awaited<ReturnType<typeof storedInputs>>;
 /** Every night under `settings`, from the day's inputs. */

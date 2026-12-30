@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPatch, changesOf, dateRuleOf, effectOf, gapsOf, isBig, isJump, isListSeen, limitsOf, soldShare, stepped, sumUp, withOwnPrice, withoutStale, withRail, type Night, type Settings } from './draft';
+import { addPatch, changesOf, dateRuleOf, effectOf, gapsOf, isBig, isJump, isListSeen, limitsOf, soldShare, stepped, sumUp, undoOf, withOwnPrice, withoutStale, withRail, type Night, type Settings } from './draft';
 
 // Every figure here is invented.
 const saved: Settings = {
@@ -79,4 +79,17 @@ test('dates saved elsewhere are never removed by an older draft', () => {
   const patch = { dates: [mine], rules: { busy: 5 } };
   assert.deepEqual(withoutStale(patch, saved, { ...saved, dates: [theirs] }), { rules: { busy: 5 } });
   assert.equal(withoutStale(patch, saved, { ...saved, min: 75 }), patch);
+});
+
+test('undoing a change takes back only what it moved, and no date gone by', () => {
+  const { base, min, max } = saved, day = (d: string) => ({ from: d, to: d, price: 90, percent: null });
+  const after = { ...saved, own_range: true, min: 75, rules: { ...saved.rules, late: 0 }, dates: [day('2027-02-01')] };
+  const was = { ...saved, own_range: true, dates: [day('2026-12-01'), day('2027-02-01')] };
+  assert.deepEqual(undoOf(was, after, '2026-12-30'), { base, min, max, rules: { late: saved.rules.late } });
+  const none = undoOf({ ...was, own_range: false, base: null, min: null, max: null }, { ...was, own_range: true }, '2026-12-30');
+  assert.deepEqual(none, { own_range: false });
+  assert.deepEqual(changesOf({ ...saved, own_range: true }, none), { base: null, min: null, max: null });
+  assert.equal(changesOf({ ...saved, own_range: false }, none), null, 'already the starting range');
+  assert.deepEqual(addPatch(none, { base: 80, min: 70, max: 90 }), { base: 80, min: 70, max: 90 }, 'a price set by hand is a range of its own again');
+  assert.deepEqual(addPatch(none, { min_stay: 2 }), { own_range: false, min_stay: 2 });
 });

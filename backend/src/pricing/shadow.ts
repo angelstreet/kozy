@@ -81,13 +81,13 @@ export async function sendingState(propertyId: number, today: string): Promise<{
   })).rows[0] as any;
   const mode = row.mode ?? 'off';
   const settings = settingsOf(row);
-  const approved = mode === 'live' && row.approved ? approvedOf(String(row.approved)) : null;
+  const approved = mode === 'live' && row.approved ? parseSettings(String(row.approved)) : null;
   const ahead = (s: SavedSettings) => versionOf({ ...s, dates: s.dates.filter((d) => d.to >= today) });
   return { mode, settings, approved: approved && ahead(approved) !== ahead(settings) ? approved : null };
 }
 
-/** Approved settings as stored. A part added to Kozy since then takes its usual value, as it does in the settings saved. */
-function approvedOf(stored: string): SavedSettings {
+/** Settings as stored whole (approved, or in the log of changes). A part added to Kozy since then takes its usual value, as it does in the settings saved. */
+export function parseSettings(stored: string): SavedSettings {
   const { rails, cleaningFee, minStay, seasons, rules, dates, stays } = JSON.parse(stored) as SavedSettings;
   return { rails, cleaningFee, minStay, seasons, rules: readRules(JSON.stringify(rules)), dates: dates ?? [], stays: readStays(JSON.stringify(stays)) };
 }
@@ -366,6 +366,6 @@ export async function forgetShadow(propertyIds: number[], day: string, everythin
 
 /** A property that goes away takes its prices with it. */
 export async function dropPricing(propertyId: number) {
-  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails', 'pricing_booking_history', 'pricing_push', 'pricing_send_run', 'pricing_send_log'].map((t) => (
+  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails', 'pricing_booking_history', 'pricing_push', 'pricing_send_run', 'pricing_send_log', 'pricing_change'].map((t) => (
     { sql: `DELETE FROM ${t} WHERE property_id = ?`, args: [propertyId] })), 'write');
 }

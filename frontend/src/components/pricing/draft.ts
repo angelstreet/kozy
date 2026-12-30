@@ -1,3 +1,4 @@
+import type { Past } from '@/components/pricing/describe';
 import type { Rails, Season } from '@/components/pricingView';
 
 // The settings of one home as the Prices page edits them, and what a change does to its nights. Pure, so it can be tested.
@@ -6,8 +7,8 @@ export interface Rules { room: number; month: number; pace: number; busy: number
 export interface DateRule { from: string; to: string; price: number | null; percent: number | null }
 export interface Stays { weekend: number | null; gaps: number; late: boolean }
 export interface Settings extends Rails { own_range: boolean; cleaning_fee: number; min_stay: number | null; seasons: Season[]; rules: Rules; dates: DateRule[]; stays: Stays }
-/** What was edited and not saved. */
-export type Patch = Partial<Omit<Settings, 'rules' | 'stays' | 'own_range'>> & { rules?: Partial<Rules>; stays?: Partial<Stays> };
+/** What was edited and not saved. `own_range` false = back to the range Kozy works out by itself. */
+export type Patch = Partial<Omit<Settings, 'rules' | 'stays' | 'own_range'>> & { own_range?: false; rules?: Partial<Rules>; stays?: Partial<Stays> };
 
 export type StepKey = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling'
   | 'own_price' | 'own_percent' | 'weekend_extra' | 'room';
@@ -24,8 +25,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export const withPatch = (s: Settings, p: Patch): Settings => ({ ...s, ...p, rules: { ...s.rules, ...p.rules }, stays: { ...s.stays, ...p.stays } });
 
 /** One more edit on top of the others. */
-export const addPatch = (p: Patch, more: Patch): Patch => ({
-  ...p, ...more, ...(more.rules && { rules: { ...p.rules, ...more.rules } }), ...(more.stays && { stays: { ...p.stays, ...more.stays } }),
+export const addPatch = ({ own_range, ...p }: Patch, more: Patch): Patch => ({
+  ...p, ...(own_range === false && more.base === undefined && { own_range }), ...more, ...(more.rules && { rules: { ...p.rules, ...more.rules } }), ...(more.stays && { stays: { ...p.stays, ...more.stays } }),
 });
 
 const differing = <T extends object>(saved: T, wanted: T): Partial<T> | null => {
@@ -38,7 +39,8 @@ export function changesOf(saved: Settings, patch: Patch): Record<string, unknown
   const wanted = withPatch(saved, patch);
   const rules = differing(saved.rules, wanted.rules), stays = differing(saved.stays, wanted.stays);
   const out = {
-    ...((['base', 'min', 'max'] as const).some((k) => saved[k] !== wanted[k]) ? { base: wanted.base, min: wanted.min, max: wanted.max } : {}),
+    ...(patch.own_range === false ? saved.own_range && { base: null, min: null, max: null }
+      : (['base', 'min', 'max'] as const).some((k) => saved[k] !== wanted[k]) ? { base: wanted.base, min: wanted.min, max: wanted.max } : {}),
     ...differing({ cleaning_fee: saved.cleaning_fee, min_stay: saved.min_stay, seasons: saved.seasons, dates: saved.dates },
       { cleaning_fee: wanted.cleaning_fee, min_stay: wanted.min_stay, seasons: wanted.seasons, dates: wanted.dates }),
     ...(rules && { rules }), ...(stays && { stays }),
@@ -47,6 +49,19 @@ export function changesOf(saved: Settings, patch: Patch): Record<string, unknown
 }
 
 const between = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+
+/** The draft that takes back one change: only what it moved, and no date gone by. */
+export function undoOf(before: Past, after: Past, today: string): Patch {
+  const rules = differing(after.rules, before.rules), stays = differing(after.stays, before.stays);
+  const { base, min, max } = before, moved = before.own_range !== after.own_range || (['base', 'min', 'max'] as const).some((k) => before[k] !== after[k]);
+  const ahead = (d: DateRule[]) => d.filter((x) => x.to >= today);
+  return {
+    ...(moved && (before.own_range && base !== null && min !== null && max !== null ? { base, min, max } : { own_range: false as const })),
+    ...differing({ cleaning_fee: after.cleaning_fee, min_stay: after.min_stay, seasons: after.seasons, dates: ahead(after.dates) },
+      { cleaning_fee: before.cleaning_fee, min_stay: before.min_stay, seasons: before.seasons, dates: ahead(before.dates) }),
+    ...(rules && { rules }), ...(stays && { stays }),
+  };
+}
 
 /** The next round value up or down. */
 export const stepped = (value: number, by: number, step: number, low: number, high: number) =>
