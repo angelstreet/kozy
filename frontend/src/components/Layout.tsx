@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { UserButton } from '@clerk/clerk-react';
 import { ArrowLeftRight, LogOut, Moon, Sun } from 'lucide-react';
@@ -26,16 +27,21 @@ export default function Layout() {
     ? (otherRole === 'cleaner' ? 'Passer en vue ménage' : 'Passer en vue propriétaire')
     : (otherRole === 'cleaner' ? 'Switch to cleaner view' : 'Switch to owner view');
 
+  // On desktop the top buttons sit on the page's first line: this is the width that line leaves free for them.
+  const buttons = 2 + (!clerkEnabled && !isDemo() ? 1 : 0) + (!isDemo() ? 1 : 0);
+  const tools = `${buttons * 2.75 + 2 + (isDemo() ? 4 : 0)}rem`;
+
   return (
     <div className="min-h-screen bg-page text-ink">
       <Sidebar />
-      <div className="lg:ml-16 xl:ml-60 overflow-x-clip">
-        <header className="sticky top-0 z-30 h-14 lg:h-16 flex items-center justify-between px-2 lg:px-6 bg-page/90 backdrop-blur border-b border-line lg:border-transparent">
+      <div className="relative lg:ml-16 xl:ml-60 overflow-x-clip" style={{ '--tools': tools } as CSSProperties}>
+        {/* Desktop: the bar takes no room (negative margin) and only its buttons catch clicks. */}
+        <header className="sticky top-0 z-30 h-14 flex items-center justify-between px-2 bg-page/90 backdrop-blur border-b border-line lg:h-[4.75rem] lg:-mb-[4.75rem] lg:justify-end lg:px-6 lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:pointer-events-none">
           <span className="flex items-center gap-2">
             <span className="lg:hidden pl-2"><Logo /></span>
             {isDemo() && <span className="rounded-full bg-accent text-accent-ink px-2 py-0.5 text-xs font-semibold">{fr ? 'Démo' : 'Demo'}</span>}
           </span>
-          <div className="flex items-center">
+          <div className="flex items-center lg:pointer-events-auto lg:rounded-xl lg:bg-page/90 lg:backdrop-blur">
             <button className="icon-btn" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
               <span className="text-xs leading-none font-semibold">{lang.toUpperCase()}</span>
             </button>

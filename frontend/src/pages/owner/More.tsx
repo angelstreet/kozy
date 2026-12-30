@@ -125,7 +125,7 @@ export default function More() {
   const chevron = <ChevronRight className="text-muted flex-none" size={20} aria-hidden />;
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5 max-w-2xl">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-5 max-w-2xl">
       <h1 className="page-title">{t('more', lang)}</h1>
 
       <nav aria-label={t('more', lang)} className="card divide-y divide-line overflow-hidden">

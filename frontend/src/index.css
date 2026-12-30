@@ -84,3 +84,16 @@
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Desktop: the top buttons float over the right end of the page's first line (--tools, set in Layout).
+   `top-row` goes on a line (or its last item) inside the centred 1120px column, `top-row-wide` on full-width pages.
+   With the WhatsApp banner on top, the buttons sit in the banner and the pages keep their full width. */
+@media (min-width: 1024px) {
+  main:not(.topbar-banner ~ main) .top-row { --side: 4rem; margin-right: max(0px, var(--tools, 0px) - 1rem - max(0px, (100vw - var(--side) - 1120px) / 2)); }
+  main:not(.topbar-banner ~ main) .top-row-wide { margin-right: calc(var(--tools, 1rem) - 1rem); }
+  .topbar-banner { min-height: 4.75rem; padding-right: var(--tools); }
+  .topbar-banner ~ .topbar-banner { min-height: 48px; padding-right: 1.5rem; }
+}
+@media (min-width: 1280px) {
+  main:not(.topbar-banner ~ main) .top-row { --side: 15rem; }
+}

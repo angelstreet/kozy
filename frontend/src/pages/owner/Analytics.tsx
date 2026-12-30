@@ -473,7 +473,7 @@ export default function Analytics() {
 
   return (
     <div className="p-4 space-y-4 pb-20">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+      <div className="top-row-wide flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="page-title flex items-center gap-2">
             <TrendingUp size={20} className="text-accent" />

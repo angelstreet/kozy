@@ -97,8 +97,8 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
   const problem = note?.bad ? note.text : prices.stale ? messageOf('dates_changed', fr) : '';
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-4 max-w-6xl">
-      <header className="flex items-center gap-3 flex-wrap">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-4 max-w-6xl">
+      <header className="top-row flex items-center gap-3 flex-wrap">
         <h1 className="page-title">{tr('Prices', 'Prix')}</h1>
         {state && StateIcon && <span className="pill bg-info-tint text-info"><StateIcon size={14} aria-hidden />{state[1]}</span>}
         <button type="button" className="icon-btn ml-auto" disabled={prices.loading} onClick={() => { prices.load(true).then(() => prices.loadPush()); }}
