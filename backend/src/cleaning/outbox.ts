@@ -6,7 +6,8 @@ export interface OutboxMessage { id: number; userId: string; phone: string | nul
 /**
  * Drops queued messages that would now be wrong, so a link that comes back after days does not send them all:
  * - a reminder says "tomorrow": only right until the day before the cleaning (last part of its dedupe_key) ends;
- * - a planning (full or daily change) is replaced by a newer full planning for the same cleaner.
+ * - a planning (full or daily change) is replaced by a newer full planning for the same cleaner. A change past the
+ *   end of that planning (21 days) is in one of the next weekly plannings, long before its day.
  */
 export async function expireQueued(now = new Date()): Promise<number> {
   const { date: today } = parisClock(now);
@@ -22,14 +23,15 @@ export async function expireQueued(now = new Date()): Promise<number> {
   return Number(reminders.rowsAffected) + Number(plannings.rowsAffected);
 }
 
-/** Messages to send now for these owners. One redirected to the owner's test number is headed with the cleaner's name. */
+/** The next few messages to send for these owners: small batches, so a QR code on screen never waits long.
+ * One redirected to the owner's test number is headed with the cleaner's name. */
 export async function queuedFor(userIds: string[], now = new Date()): Promise<OutboxMessage[]> {
   if (!userIds.length) return [];
   await expireQueued(now);
   const rows = (await db.execute({
     sql: `SELECT m.id, m.user_id, m.phone, m.body, cl.name, cl.phone AS cleaner_phone FROM cleaner_message m
           LEFT JOIN cleaner cl ON cl.id = m.cleaner_id
-          WHERE m.status = 'queued' AND m.user_id IN (${userIds.map(() => '?').join(',')}) ORDER BY m.id LIMIT 20`,
+          WHERE m.status = 'queued' AND m.user_id IN (${userIds.map(() => '?').join(',')}) ORDER BY m.id LIMIT 4`,
     args: userIds,
   })).rows as any[];
   return rows.map((r) => ({

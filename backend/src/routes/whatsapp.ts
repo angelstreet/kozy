@@ -42,6 +42,13 @@ router.post('/api/whatsapp/cron/sync', async (c) => {
     });
     if (s.state === 'connected' && Number(res.rowsAffected)) connected.push(String(s.userId));
   }
+  // A link the sender does not know (its answer or its keys were lost) does not work, whatever the row says.
+  const known = [SENDER, ...sessions.map((s) => String(s?.userId))];
+  await db.execute({
+    sql: `UPDATE whatsapp_link SET state = CASE state WHEN 'linking' THEN 'off' ELSE 'logged_out' END, qr = NULL, error = 'The WhatsApp service lost this link'
+          WHERE command IS NULL AND state IN ('linking', 'connected', 'down') AND user_id NOT IN (${known.map(() => '?').join(',')})`,
+    args: known,
+  });
   const asked = (await db.execute('SELECT user_id, command FROM whatsapp_link WHERE command IS NOT NULL')).rows as any[];
   for (const a of asked) {
     await db.execute({ sql: 'UPDATE whatsapp_link SET command = NULL WHERE user_id = ? AND command = ?', args: [a.user_id, a.command] });

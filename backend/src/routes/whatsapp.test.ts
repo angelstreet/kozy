@@ -103,3 +103,15 @@ test('expired: past reminders and replaced plannings only', async () => {
   assert.deepEqual(await queued(), ['live:planning:2:1500', 'live:planning:1:2000', 'live:daily:1:2026-12-30', 'live:j1:1:2026-12-31', 'owner:report:1']);
   assert.equal(await expireQueued(new Date('2026-12-30T11:00:00+01:00')), 0);
 });
+
+test('a link the sender no longer knows stops showing as working', async () => {
+  await sync([]);
+  await as('u3', 'POST');
+  assert.deepEqual((await sync([])).body.commands, [{ userId: 'u3', command: 'link' }]); // say this answer never arrives
+  await sync([]);
+  assert.equal((await as('u3')).body.state, 'off');
+  await as('u3', 'POST'); await sync([]);
+  await sync([{ userId: 'u3', state: 'connected' }]);
+  await sync([]);
+  assert.equal((await as('u3')).body.state, 'logged_out');
+});

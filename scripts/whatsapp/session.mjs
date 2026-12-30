@@ -21,6 +21,7 @@ export function digits(phone) {
 }
 
 const LINK_ENDED = 408; // nobody scanned the QR codes
+const STABLE = 5 * 60_000; // open for this long: the next cut starts from a short wait again
 
 export class Session {
   /** @param deps openSocket(userId, handlers), clearKeys(userId), save(userId, meta), now(), log(text), later(fn, ms) */
@@ -30,6 +31,7 @@ export class Session {
     this.alertedAt = meta.alertedAt ?? null;
     this.qr = null;
     this.tries = 0;
+    this.openedAt = null;
     this.run = 0; // a socket from an older run is ignored
   }
 
@@ -37,7 +39,8 @@ export class Session {
     if (state !== this.state) this.deps.log(`${this.userId.slice(0, 9)}: ${this.state} -> ${state}${extra.error ? ` (${extra.error})` : ''}`);
     if (state === 'connected' || state === 'off' || state === 'linking') this.downSince = null;
     else this.downSince ??= this.deps.now();
-    if (state === 'off' || state === 'linking') this.alertedAt = null;
+    // A lost link needs the owner, even when "cut off" was already announced.
+    if (state === 'off' || state === 'linking' || (state === 'logged_out' && this.state !== state)) this.alertedAt = null;
     Object.assign(this, { state, qr: null, error: null }, extra);
     this.persist();
   }
@@ -65,7 +68,8 @@ export class Session {
     const socket = this.socket;
     this.run++;
     this.socket = null;
-    await socket?.logout().catch(() => {});
+    await socket?.logout().catch(() => {}); // fails while reconnecting: close it anyway
+    await socket?.end();
     await this.deps.clearKeys(this.userId);
     this.phone = null;
     this.set('off');
@@ -84,7 +88,7 @@ export class Session {
     try {
       const socket = await this.deps.openSocket(this.userId, {
         qr: current((qr) => { if (this.state === 'linking') this.qr = qr; }),
-        open: current((phone) => { this.tries = 0; this.set('connected', { phone }); }),
+        open: current((phone) => { this.openedAt = this.deps.now(); this.set('connected', { phone }); }),
         close: current((code, linked) => this.closed(code, linked)),
       });
       if (run !== this.run) return void socket.end();
@@ -97,20 +101,24 @@ export class Session {
 
   async closed(code, linked) {
     this.socket = null;
+    if (this.openedAt && this.deps.now() - this.openedAt >= STABLE) this.tries = 0;
+    this.openedAt = null;
+    this.tries++;
     const next = onClose(code);
     if (next.state) {
       this.run++;
       await this.deps.clearKeys(this.userId);
       return this.set(this.state === 'linking' ? 'off' : next.state, { error: next.error });
     }
-    if (this.state === 'linking' && !linked && (code === LINK_ENDED || ++this.tries > 5)) {
+    const unscanned = code === LINK_ENDED && !linked;
+    if (this.state === 'linking' && (unscanned || this.tries > 5)) {
       this.run++;
       await this.deps.clearKeys(this.userId);
-      return this.set('off', { error: code === LINK_ENDED ? 'The QR code was not scanned in time' : 'WhatsApp could not be reached' });
+      return this.set('off', { error: unscanned ? 'The QR code was not scanned in time' : 'WhatsApp could not be reached' });
     }
     if (this.state !== 'linking') this.set('down', { error: `Connection lost (${code || 'network'})` });
     const run = this.run;
-    const wait = next.retry === 'now' ? 0 : next.retry === 'slow' ? 5 * 60_000 : backoff(this.tries++);
+    const wait = next.retry === 'now' && this.tries === 1 ? 0 : next.retry === 'slow' ? 5 * 60_000 : backoff(this.tries - 1);
     this.deps.later(() => { if (run === this.run) return this.open(); }, wait);
   }
 }

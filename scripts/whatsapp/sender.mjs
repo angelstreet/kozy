@@ -38,7 +38,14 @@ async function kozy(route, body) {
   return r.json();
 }
 
-const acks = new Map(); // message id -> called when WhatsApp's server has it
+const acks = new Map(); // message id -> called with WhatsApp's server answer: an error code, or nothing when it has it
+
+/** Nothing was sent: the message stays in Kozy's queue. */
+class NotSent extends Error {}
+const within = (ms, promise, what) => {
+  let timer;
+  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error(what)), ms); })]).finally(() => clearTimeout(timer));
+};
 
 async function openSocket(userId, on) {
   fs.mkdirSync(keysOf(userId), { recursive: true, mode: 0o700 });
@@ -50,28 +57,28 @@ async function openSocket(userId, on) {
     markOnlineOnConnect: false, // or the owner's phone stops ringing
     syncFullHistory: false, shouldSyncHistoryMessage: () => false, // Kozy never reads their chats
   });
-  sock.ev.on('creds.update', saveCreds);
-  sock.ev.on('messages.update', (list) => {
-    for (const { key, update } of list) if (key.id && update.status >= 2) acks.get(key.id)?.();
-  });
+  let ended = false;
+  sock.ev.on('creds.update', () => { if (!ended) saveCreds().catch((e) => log(`could not save the keys: ${e.message}`)); });
+  // The server's own answer. `messages.update` only comes once a phone has received the message.
+  sock.ws.on('CB:ack,class:message', ({ attrs }) => acks.get(attrs.id)?.(attrs.error));
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) on.qr(await QRCode.toDataURL(u.qr, { margin: 2, width: 320 }));
     if (u.connection === 'open') on.open(`+${jidNormalizedUser(sock.user.id).split('@')[0]}`);
     if (u.connection === 'close') on.close(u.lastDisconnect?.error?.output?.statusCode ?? 0, Boolean(state.creds.me));
   });
   return {
-    logout: () => sock.logout(),
-    end: () => sock.end(undefined),
+    logout: () => within(10_000, sock.logout(), 'WhatsApp did not answer'),
+    end: () => { ended = true; return sock.end(undefined); },
     /** Resolves once WhatsApp's server has the message; throws when it does not go. */
     async send(phone, text) {
       const to = digits(phone);
       if (!to) throw new Error('Not a valid phone number');
-      const [found] = (await sock.onWhatsApp(to)) ?? [];
+      const [found] = (await within(20_000, sock.onWhatsApp(to), 'WhatsApp did not answer').catch((e) => { throw new NotSent(e.message); })) ?? [];
       if (!found?.exists) throw new Error('This number is not on WhatsApp');
       const id = `3EB0${crypto.randomUUID().replaceAll('-', '').slice(0, 18).toUpperCase()}`;
-      const got = new Promise((ok, no) => { acks.set(id, ok); setTimeout(no, 30_000, new Error('WhatsApp did not confirm the message')); });
+      const got = new Promise((ok, no) => acks.set(id, (error) => (error ? no(new Error(`WhatsApp refused the message (${error})`)) : ok())));
       try {
-        await Promise.all([got, sock.sendMessage(found.jid, { text }, { messageId: id })]);
+        await within(30_000, Promise.all([got, sock.sendMessage(found.jid, { text }, { messageId: id })]), 'WhatsApp did not confirm the message');
       } finally {
         acks.delete(id);
       }
@@ -116,32 +123,42 @@ async function reportResults() {
   }
 }
 
+const notSent = new Map(); // message id -> times it could not even be tried
+/** False when WhatsApp did not answer: the rest of the batch waits for the next round. */
 async function deliver(m) {
-  const socket = sessions.get(m.userId)?.socket;
-  if (!socket || unreported[m.id]) return;
+  const s = sessions.get(m.userId);
+  if (s?.state !== 'connected' || !s.socket || unreported[m.id]) return true;
   let result = { status: 'sent' };
   // Written before sending: after a crash in between, Kozy shows "failed" instead of the cleaner getting it twice.
   unreported[m.id] = { status: 'failed', error: 'The service stopped while sending' };
   writeJson(REPORTS, unreported);
   try {
-    await socket.send(m.phone, m.body);
+    await s.socket.send(m.phone, m.body);
   } catch (e) {
+    const times = (notSent.get(m.id) ?? 0) + 1;
+    if (e instanceof NotSent && times < 5) {
+      notSent.set(m.id, times);
+      delete unreported[m.id];
+      writeJson(REPORTS, unreported);
+      log(`message ${m.id}: waits (${e.message})`);
+      return false;
+    }
     result = { status: 'failed', error: e.message };
   }
+  notSent.delete(m.id);
   log(`message ${m.id}: ${result.status}${result.error ? ` (${result.error})` : ''}`);
   unreported[m.id] = result;
   writeJson(REPORTS, unreported);
   await sleep(2_000 + Math.random() * 3_000);
+  return true;
 }
 
 async function command({ userId, command: what }) {
   if (!safe(userId)) return;
   let s = sessions.get(userId);
-  if (!s) {
-    const inUse = [...sessions.values()].filter((x) => x.state !== 'off').length;
-    sessions.set(userId, s = new Session(userId, deps));
-    if (what === 'link' && inUse >= MAX) return s.set('off', { error: 'No free place on the WhatsApp service' });
-  }
+  if (!s) sessions.set(userId, s = new Session(userId, deps));
+  const others = [...sessions.values()].filter((x) => x !== s && x.state !== 'off').length;
+  if (what === 'link' && others >= MAX) return s.set('off', { error: 'No free place on the WhatsApp service' });
   await (what === 'link' ? s.link() : s.unlink());
 }
 
@@ -149,7 +166,7 @@ async function tick() {
   await reportResults();
   const { commands, messages } = await kozy('/api/whatsapp/cron/sync', { sessions: [...sessions.values()].map((s) => s.report()) });
   for (const c of commands) await command(c);
-  for (const m of messages) await deliver(m);
+  for (const m of messages) if (!(await deliver(m))) break;
   await reportResults();
 }
 
@@ -160,6 +177,9 @@ for (const userId of fs.readdirSync(path.join(DATA, 'users')).filter(safe)) {
   if (s.state === 'linking') s.set('off');
   if (s.state === 'connected' || s.state === 'down') { s.set('down'); s.open(); }
 }
+
+// One owner's broken link must not stop the others.
+process.on('unhandledRejection', (e) => log(`unexpected: ${e?.message ?? e}`));
 
 let stopping = false;
 for (const signal of ['SIGTERM', 'SIGINT']) {
