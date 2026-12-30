@@ -19,8 +19,10 @@ export function useText() {
     const date = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00`).toLocaleDateString(locale, o);
     return {
       fr, locale, tr, date,
-      euro: (v: number) => `${Math.round(v).toLocaleString(locale)} €`,
-      signed: (v: number, unit = '€') => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v))} ${unit}`,
+      /** French puts a space before the colon. */
+      colon: fr ? '\u00a0: ' : ': ',
+      euro: (v: number) => `${Math.round(v).toLocaleString(locale)}\u00a0€`,
+      signed: (v: number, unit = '€') => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v))}\u00a0${unit}`,
       nights: (n: number) => (fr ? `${n} nuit${n > 1 ? 's' : ''}` : `${n} night${n === 1 ? '' : 's'}`),
       night: (d: string) => date(d, { weekday: 'short', day: 'numeric', month: 'short' }),
       period: (from: string, to: string) => (from === to ? date(from, { weekday: 'short', day: 'numeric', month: 'short' })

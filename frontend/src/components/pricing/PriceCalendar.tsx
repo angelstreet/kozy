@@ -9,7 +9,7 @@ export default function PriceCalendar({ nights, settings, month, onMonth, pick, 
   nights: Night[]; settings: Settings; month: string; onMonth: (m: string) => void; pick: string; onPick: (d: string) => void; busy: boolean;
 }) {
   const { tr, date, euro, nights: count, night } = useText();
-  const months = monthsOf(nights as any), i = months.indexOf(month), days = nights.filter((n) => n.date.startsWith(month));
+  const months = monthsOf(nights), i = months.indexOf(month), days = nights.filter((n) => n.date.startsWith(month));
   const arrow = (by: 1 | -1, label: string) => {
     const Icon = by < 0 ? ChevronLeft : ChevronRight;
     return <button type="button" className="icon-btn disabled:opacity-40" disabled={!months[i + by]} onClick={() => onMonth(months[i + by])} title={label} aria-label={label}><Icon size={20} aria-hidden /></button>;
@@ -35,11 +35,10 @@ export default function PriceCalendar({ nights, settings, month, onMonth, pick, 
               aria-label={`${night(n.date)}, ${n.free ? `${euro(p.price)}${stay ? `, ${tr('minimum', 'minimum')} ${count(stay)}` : ''}` : state}${moved ? `, ${tr('changed', 'modifié')}` : ''}`}
               className={`relative min-w-0 min-h-[60px] lg:min-h-[68px] rounded-lg p-1 grid grid-rows-[auto_1fr] tabular-nums border hover:border-accent ${tint}
                 ${moved ? 'border-info ring-1 ring-inset ring-info' : 'border-line'} ${pick === n.date ? 'outline outline-2 -outline-offset-1 outline-accent' : ''}`}>
-              <span className="flex justify-between text-[11px] leading-tight text-muted">
-                <span>{Number(n.date.slice(8))}</span>
-                {n.free && stay !== null && <span className="inline-flex items-center gap-px">{stay}<Moon size={9} aria-hidden /></span>}
-              </span>
-              <span className={`self-center text-center ${n.free ? 'font-semibold text-[14px] sm:text-[15px]' : 'text-xs'}`}>{n.free ? p.price : state}</span>
+              <span className="text-left text-[11px] leading-tight text-muted">{Number(n.date.slice(8))}</span>
+              {/* Beside the day where there is room, under the price on a phone. */}
+              {n.free && stay !== null && <span className="absolute inset-x-0 bottom-1 sm:inset-x-auto sm:bottom-auto sm:right-1 sm:top-1 inline-flex items-center justify-center gap-px text-[11px] leading-tight text-muted">{stay}<Moon size={9} aria-hidden /></span>}
+              <span className={`self-center text-center ${n.free ? 'font-semibold text-[14px] sm:text-[15px] pb-2.5 sm:pb-0' : 'text-[11px] sm:text-xs'}`}>{n.free ? p.price : state}</span>
               {n.free && dateRuleOf(n.date, settings.dates) && <Pencil size={11} className="absolute right-1 bottom-1 text-accent" aria-hidden />}
             </button>
           );

@@ -78,6 +78,12 @@ export const soldShare = (nights: Night[], days: number) => {
   return first.length ? Math.round(first.filter((n) => n.sold).length / first.length * 100) : 0;
 };
 
+/** What a rule does to the free nights: how many it moves, and by how much on average. */
+export function effectOf(nights: Night[], keys: StepKey[]) {
+  const moved = nights.filter((n) => n.free).map((n) => (n.next ?? n.now).steps.filter(([k]) => keys.includes(k)).reduce((t, [, by]) => t + by, 0)).filter((by) => by !== 0);
+  return { nights: moved.length, average: moved.length ? Math.round(moved.reduce((t, by) => t + by, 0) / moved.length) : 0 };
+}
+
 /** The season of a night; from and to are MM-DD and may go over New Year. */
 export const seasonOf = (date: string, seasons: Season[]) => {
   const day = date.slice(5);
