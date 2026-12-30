@@ -72,8 +72,9 @@ export async function savedSettings(propertyId: number): Promise<SavedSettings> 
 /**
  * The switch, the settings saved and those the owner approved, all read at the same instant: read one after the other, a
  * change saved in between would pass for approved. `approved` is null unless the home is live and its settings changed since.
+ * Dates gone by change nothing: saving the others drops them, and that alone is nothing to approve.
  */
-export async function sendingState(propertyId: number): Promise<{ mode: 'off' | 'dry_run' | 'live'; settings: SavedSettings; approved: SavedSettings | null }> {
+export async function sendingState(propertyId: number, today: string): Promise<{ mode: 'off' | 'dry_run' | 'live'; settings: SavedSettings; approved: SavedSettings | null }> {
   const row = (await db.execute({
     sql: `SELECT p.mode, p.approved, ${SETTINGS} FROM (SELECT ? AS id) h
           LEFT JOIN pricing_push p ON p.property_id = h.id LEFT JOIN pricing_settings s ON s.property_id = h.id`, args: [propertyId],
@@ -81,7 +82,8 @@ export async function sendingState(propertyId: number): Promise<{ mode: 'off' | 
   const mode = row.mode ?? 'off';
   const settings = settingsOf(row);
   const approved = mode === 'live' && row.approved ? approvedOf(String(row.approved)) : null;
-  return { mode, settings, approved: approved && versionOf(approved) !== versionOf(settings) ? approved : null };
+  const ahead = (s: SavedSettings) => versionOf({ ...s, dates: s.dates.filter((d) => d.to >= today) });
+  return { mode, settings, approved: approved && ahead(approved) !== ahead(settings) ? approved : null };
 }
 
 /** Approved settings as stored. A part added to Kozy since then takes its usual value, as it does in the settings saved. */

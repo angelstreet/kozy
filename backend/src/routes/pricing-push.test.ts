@@ -566,3 +566,20 @@ test('live home: an own price or a shorter gap waits, goes out once approved, an
   assert.equal((await daily()).status, 'ok');
   assert.deepEqual([shown.get(plus(101))!.min_length_of_stay, shown.get(plus(102))!.min_length_of_stay], [3, 3]);
 });
+
+test('live home: dates gone by, dropped at the next save, leave nothing to approve', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  const ahead = { from: plus(200), to: plus(200), price: 119 };
+  await put({ dates: [ahead] });
+  assert.equal((await send(await planNow())).status, 200);
+  // As if one more date had been approved with it, now in the past.
+  const old = { from: plus(-9), to: plus(-8), price: 90, percent: null };
+  const { approved } = (await db.execute('SELECT approved FROM pricing_push')).rows[0] as any;
+  const settings = JSON.parse(approved);
+  await db.execute({ sql: 'UPDATE pricing_push SET approved = ?', args: [JSON.stringify({ ...settings, dates: [old, ...settings.dates] })] });
+  await put({ dates: [ahead] });
+  assert.deepEqual([(await planNow()).new_rules, (await planNow()).changes.length], [false, 0]);
+  await put({ dates: [{ ...ahead, price: 118 }] });
+  assert.equal((await planNow()).new_rules, true);
+});

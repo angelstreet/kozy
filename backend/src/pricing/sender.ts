@@ -113,7 +113,7 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   const creds = await credentials(userId);
   const shadow = await loadShadow(id, today) ?? await buildShadow(userId, home, today);
   const [calendar, { mode, settings, approved }, push, logged] = await Promise.all([
-    readCalendar(creds, apartment, today), sendingState(id), priceLabsPush(userId, apartment),
+    readCalendar(creds, apartment, today), sendingState(id, today), priceLabsPush(userId, apartment),
     db.execute({
       sql: `SELECT id, stay_date, old_price, old_min_stay, new_price, new_min_stay, result FROM pricing_send_log WHERE id IN (
               SELECT MAX(id) FROM pricing_send_log WHERE property_id = ? AND apartment = ? AND stay_date >= ?

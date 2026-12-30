@@ -37,6 +37,10 @@ test('a gap shorter than the minimum stay is sold whole, from the length the own
 test('one night less over the next seven days, never under one; a season keeps its own', () => {
   assert.deepEqual(list('.........', home({ late: true })), [2, 2, 2, 2, 2, 2, 2, 3, 3]);
   assert.deepEqual(list('..', home({ late: true }, 1)), [1, 1]);
+  // Two free nights between bookings, minimum three: the last minute alone does not open them.
+  assert.deepEqual(list('x..x.....', home({ late: true })).slice(1, 3), [3, 3]);
+  assert.deepEqual(list('x..x.....', home({ late: true, gaps: 1 })).slice(1, 3), [2, 2]);
+  assert.deepEqual(list('x...x....', home({ late: true })).slice(1, 4), [2, 2, 2]);
   const july = [{ from: '03-01', to: '03-02', min_price: null, max_price: null, min_stay: 10 }];
   assert.deepEqual(list('..x', home({ late: true, gaps: 1 }, 3, july)), [10, 10, 2]);
 });
