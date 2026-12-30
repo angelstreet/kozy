@@ -289,3 +289,41 @@ test('a refused first send does not make the home live; another apartment switch
   await req('PUT', '/api/properties/1', { name: 'Studio', address: '', checkout_time: '10:00', checkin_time: '16:00', cleaning_mins: 60, rate: 50, sunday_rate: 60, color: '#3B82F6', smoobu_apartment_id: 79 });
   assert.equal((await req('GET', `${HOME}/push`)).body.mode, 'off');
 });
+
+test('a send that never arrived is tried again, but not over a price set by hand since', async () => {
+  await saveRange();
+  await goLive();
+  const [lost, hand] = [plus(50), plus(51)];
+  const kozy = shown.get(lost)!.price!;
+  const kozyHand = shown.get(hand)!.price!;
+  await db.execute({ sql: 'DELETE FROM pricing_send_log WHERE stay_date IN (?, ?)', args: [lost, hand] });
+  shown.get(lost)!.price = kozy + 4;
+  shown.get(hand)!.price = kozyHand + 4;
+  onWrite = 'down';
+  assert.equal((await daily()).error, 'smoobu_unreachable');
+  onWrite = 'ok';
+  shown.get(hand)!.price = kozyHand + 7;
+  const run = await daily();
+  assert.deepEqual([run.sent, run.held, shown.get(lost)!.price, shown.get(hand)!.price], [1, 1, kozy, kozyHand + 7]);
+});
+
+test('the nights are written down before they leave', async () => {
+  await saveRange();
+  let during: any[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init: any = {}) => {
+    if (String(input).includes('/api/rates') && init.method === 'POST') during = await log();
+    return real(input, init);
+  }) as typeof fetch;
+  try { await goLive(); } finally { globalThis.fetch = real; }
+  assert.ok(during.length > 0 && during.every((r) => r.result === 'unconfirmed' || r.result === 'right'));
+});
+
+test('off, then live again: prices set in between by another tool are not taken for changes by hand', async () => {
+  await saveRange();
+  await goLive();
+  await req('PUT', `${HOME}/push`, { mode: 'off' });
+  shown.get(plus(50))!.price! += 4;
+  const { plan } = (await req('GET', `${HOME}/push`)).body;
+  assert.deepEqual(plan.changes.map((c: any) => [c.date, c.held]), [[plus(50), null]]);
+});

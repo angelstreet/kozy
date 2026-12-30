@@ -60,7 +60,7 @@ export default function Pricing() {
   // Only the latest request may touch the screen: a slow answer for the home shown before is dropped.
   const request = useRef(0);
   const shown = useRef<number | null>(null);
-  const load = useCallback(async (id: number, refresh = false) => {
+  const load = useCallback(async (id: number, refresh = false, keepForm = false) => {
     const mine = ++request.current;
     setLoading(true);
     setError('');
@@ -70,8 +70,10 @@ export default function Pricing() {
       if (mine !== request.current) return;
       if (!res.ok || !body?.nights) { setData(null); setError(res.ok ? 'failed' : body?.error || 'failed'); return; }
       setData(body);
-      setRails({ base: String(body.rails.base), min: String(body.rails.min), max: String(body.rails.max) });
-      setFee(String(body.cleaning_fee ?? 0));
+      if (!keepForm) {
+        setRails({ base: String(body.rails.base), min: String(body.rails.min), max: String(body.rails.max) });
+        setFee(String(body.cleaning_fee ?? 0));
+      }
       // Open on the first month that still has a night to sell.
       const firstFree = body.nights.find((n: PricingData['nights'][number]) => n.available)?.date.slice(0, 7);
       setMonth((m) => (monthsOf(body.nights).includes(m) ? m : firstFree || monthsOf(body.nights)[0] || ''));
@@ -114,13 +116,13 @@ export default function Pricing() {
     if (shown.current === propertyId) setRailsState(recalculated ? 'saved' : 'later');
   };
 
-  /** Saves settings of the home shown, then reads its prices again. */
+  /** Saves settings of the home shown, then reads its prices again. What is typed in the range form stays. */
   const saveSettings = async (body: unknown): Promise<boolean> => {
     if (propertyId === null) return false;
     const res = await apiFetch(`/properties/${propertyId}/pricing/settings`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).catch(() => null);
-    if (res?.ok && shown.current === propertyId) await load(propertyId);
+    if (res?.ok && shown.current === propertyId) await load(propertyId, false, true);
     return Boolean(res?.ok);
   };
 
@@ -278,7 +280,7 @@ export default function Pricing() {
 
           <PricingSeasons key={`seasons-${propertyId}`} minStay={data.min_stay} seasons={data.seasons} save={saveSettings} />
           <PricingPush key={`push-${propertyId}`} propertyId={propertyId!} version={data} rails={data.rails} onMode={setMode}
-            onRange={async () => { await saveSettings(data.rails); }} />
+            onRange={() => saveSettings(data.rails)} />
 
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-3">

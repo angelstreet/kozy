@@ -13,7 +13,7 @@ const LOG_PAGE = 200;
 
 /** `version` changes when the prices were read again; `onRange` keeps the range shown as the owner's own. */
 export default function PricingPush({ propertyId, version, rails, onRange, onMode }: {
-  propertyId: number; version: unknown; rails: Rails; onRange: () => Promise<void>; onMode: (mode: PushState['mode'] | null) => void;
+  propertyId: number; version: unknown; rails: Rails; onRange: () => Promise<boolean>; onMode: (mode: PushState['mode'] | null) => void;
 }) {
   const { lang } = useApp();
   const fr = lang === 'fr';
@@ -50,6 +50,8 @@ export default function PricingPush({ propertyId, version, rails, onRange, onMod
     smoobu_refused: tr('Smoobu refused the prices.', 'Smoobu a refusé les prix.'),
     smoobu_unreachable: tr('Smoobu did not answer.', 'Smoobu ne répond pas.'),
     unconfirmed: tr('Sent, but Smoobu does not show every price yet. Check again in a few minutes.', 'Envoyé, mais Smoobu n’affiche pas encore tous les prix. Vérifiez dans quelques minutes.'),
+    interrupted: tr('It was cut short: some prices may have been sent. Kozy checks at the next run.', 'Il a été interrompu : certains prix sont peut-être partis. Kozy vérifie au prochain passage.'),
+    too_slow: tr('Smoobu was too slow, so nothing was sent. Try again in a minute.', 'Smoobu était trop lent, rien n’a été envoyé. Réessayez dans une minute.'),
     no_smoobu_key: tr('Add your Smoobu key first, in More.', 'Ajoutez d’abord votre clé Smoobu, dans Plus.'),
     no_prices: tr('Smoobu shows no price for this home yet.', 'Smoobu n’affiche pas encore de prix pour ce logement.'),
     pricelabs_refused: tr('PriceLabs refused the change.', 'PriceLabs a refusé le changement.'),
@@ -72,7 +74,7 @@ export default function PricingPush({ propertyId, version, rails, onRange, onMod
 
   const setMode = async (mode: 'off' | 'dry_run') => { await act(mode, '/pricing/push', 'PUT', { mode }); await load(); };
   const setPriceLabs = async (on: boolean) => { await act('pricelabs', '/pricing/pricelabs-push', 'PUT', { on }); await load(); };
-  const keepRange = async () => { setBusy('range'); await onRange(); setBusy(''); };
+  const keepRange = async () => { setBusy('range'); setNote(await onRange() ? '' : say()); setBusy(''); };
   const review = (plan: PushPlan) => {
     // A price someone set by hand stays, unless the owner ticks it.
     setSkipped(new Set(plan.changes.filter((c) => c.held === 'changed_elsewhere').map((c) => c.date)));

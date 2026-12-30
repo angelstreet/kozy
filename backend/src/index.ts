@@ -343,6 +343,14 @@ app.delete('/api/cleaners/:id', async (c) => {
 });
 
 // Property update & delete
+/** The home gets another Smoobu apartment: the old one's prices go, and Kozy sends none to the new one before the owner says so. */
+async function forgetApartment(id: number) {
+  const { forgetShadow } = await import('./pricing/shadow.js');
+  const { parisClock } = await import('./cleaning/engine.js');
+  await db.execute({ sql: 'DELETE FROM pricing_push WHERE property_id = ?', args: [id] });
+  await forgetShadow([id], parisClock(new Date()).date, true);
+}
+
 app.put('/api/properties/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.json();
@@ -350,11 +358,7 @@ app.put('/api/properties/:id', async (c) => {
   // Another Smoobu apartment: the prices stored for the old one no longer describe this property.
   const before = (await db.execute({ sql: 'SELECT smoobu_apartment_id FROM property WHERE id = ?', args: [id] })).rows[0] as any;
   if (before && String(before.smoobu_apartment_id ?? '') !== String(smoobu_apartment_id ?? '')) {
-    const { forgetShadow } = await import('./pricing/shadow.js');
-    const { parisClock } = await import('./cleaning/engine.js');
-    await forgetShadow([id], parisClock(new Date()).date, true);
-    // Nor may its prices go to the new one without the owner saying so again.
-    await db.execute({ sql: 'DELETE FROM pricing_push WHERE property_id = ?', args: [id] });
+    await forgetApartment(id);
   }
   await db.execute({
     sql: `UPDATE property SET name=?, address=?, checkout_time=?, checkin_time=?, cleaning_mins=?, rate=?, sunday_rate=?, color=?, ical_airbnb=?, ical_booking=?, purchase_price=?, travaux=?, monthly_charges=?, monthly_revenue=?, credit_mensuel=?, smoobu_apartment_id=? WHERE id=?`,
@@ -737,6 +741,7 @@ app.post('/api/smoobu/sync-all', async (c) => {
         
         // Auto-update smoobu_apartment_id if found
         if (property) {
+          await forgetApartment(Number(property.id));
           await db.execute({
             sql: 'UPDATE property SET smoobu_apartment_id = ? WHERE id = ?',
             args: [apartment.id, property.id]

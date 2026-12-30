@@ -32,7 +32,10 @@ export interface SendResult { status: 'ok' | 'failed'; error: string | null; sen
 
 /** Beyond this share of the price shown, up or down, the owner looks first. */
 export const BIG_CHANGE = 0.25;
-const TIMEOUT_MS = 20_000;
+/** The whole call lives 60 s (api/index.ts). Nothing is sent after START_BY_MS, and the answer is written before END_BY_MS. */
+const START_BY_MS = 32_000;
+const END_BY_MS = 50_000;
+const POST_TIMEOUT_MS = 12_000;
 const DAY = 86_400_000;
 
 export async function pushMode(propertyId: number): Promise<PushMode> {
@@ -84,12 +87,13 @@ const shows = (n: Night, price: number, minStay: number | null) => n.price === p
 export async function makePlan(userId: string, home: Home, today: string): Promise<FullPlan> {
   const id = Number(home.id);
   const apartment = Number(home.smoobu_apartment_id);
+  const live = await pushMode(id) === 'live';
   const creds = await credentials(userId);
   const shadow = await loadShadow(id, today) ?? await buildShadow(userId, home, today);
   const [calendar, settings, push, logged] = await Promise.all([
     readCalendar(creds, apartment, today), savedSettings(id), priceLabsPush(userId, apartment),
     db.execute({
-      sql: `SELECT id, stay_date, new_price, new_min_stay, result FROM pricing_send_log WHERE id IN (
+      sql: `SELECT id, stay_date, old_price, old_min_stay, new_price, new_min_stay, result FROM pricing_send_log WHERE id IN (
               SELECT MAX(id) FROM pricing_send_log WHERE property_id = ? AND apartment = ? AND stay_date >= ?
                 AND result IN ('sent', 'unconfirmed', 'right') GROUP BY stay_date)`,
       args: [id, apartment, today],
@@ -105,7 +109,8 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   let free = 0;
   for (const n of calendar) {
     const kozy = priced.get(n.date);
-    const before = last.get(n.date);
+    // Only a live home has prices of its own to protect: before that, another tool set them, and the owner sees the whole list.
+    const before = live ? last.get(n.date) : undefined;
     const kept = before && shows(n, Number(before.new_price), before.new_min_stay === null ? null : Number(before.new_min_stay));
     if (kept && before.result === 'unconfirmed') arrived.push(Number(before.id));
     if (!n.available || !kozy) continue;
@@ -119,7 +124,10 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
       if (!before) right.push({ ...change, held: null });
       continue;
     }
-    const held: Held | null = before && before.result !== 'unconfirmed' && !kept ? 'changed_elsewhere'
+    // An unconfirmed price may never have arrived: then Smoobu still shows the one before it, and nobody touched it.
+    const untouched = before?.result === 'unconfirmed' && n.price === before.old_price
+      && (before.new_min_stay === null || n.min_stay === before.old_min_stay);
+    const held: Held | null = before && !kept && !untouched ? 'changed_elsewhere'
       : n.price && Math.abs(price - n.price) / n.price > BIG_CHANGE ? 'big_change' : null;
     changes.push({ ...change, held });
   }
@@ -141,7 +149,7 @@ type Outcome = 'sent' | 'unconfirmed' | 'refused' | 'held' | 'dry_run' | 'right'
 type StartedBy = 'daily' | 'owner';
 
 async function record(home: Home, day: string, mode: PushMode, startedBy: StartedBy, status: 'ok' | 'failed', error: string | null, detail: string | null,
-  rows: Array<{ change: Change; result: Outcome }>): Promise<SendResult> {
+  rows: Array<{ change: Change; result: Outcome }>): Promise<SendResult & { run: number }> {
   const id = Number(home.id);
   const sent = rows.filter((r) => r.result === 'sent').length;
   const held = rows.filter((r) => r.change.held && (r.result === 'held' || r.result === 'dry_run')).length;
@@ -164,11 +172,13 @@ async function record(home: Home, day: string, mode: PushMode, startedBy: Starte
     });
   }
   await db.batch(statements, 'write');
-  return { status, error, sent, held };
+  return { status, error, sent, held, run: Number(run.id) };
 }
 
+type Sent = { error: string | null; detail: string | null; rows: Array<{ change: Change; result: Outcome }> };
+
 /** One call for all the nights, then Smoobu's calendar is read again: only what it shows counts as sent. */
-async function post(creds: SmoobuCredentials, apartment: number, today: string, changes: Change[]) {
+async function post(creds: SmoobuCredentials, apartment: number, today: string, changes: Change[], started: number, onAccepted: () => Promise<unknown>): Promise<Sent> {
   const same = new Map<string, Change[]>();
   for (const c of changes) {
     const k = `${c.new_price}|${c.new_min_stay ?? ''}`;
@@ -177,7 +187,7 @@ async function post(creds: SmoobuCredentials, apartment: number, today: string, 
   const all = (result: Outcome) => changes.map((change) => ({ change, result }));
   try {
     const answer = await smoobuFetch(creds, '/api/rates', {
-      method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
+      method: 'POST', signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       body: {
         apartments: [apartment],
         // Night by night, never as a range: no doubt about whether the last day is part of it.
@@ -193,33 +203,63 @@ async function post(creds: SmoobuCredentials, apartment: number, today: string, 
     console.error('Smoobu price send failed:', e);
     return { error: 'smoobu_unreachable', detail: null, rows: all('unconfirmed') };
   }
+  await onAccepted();
   let shown = new Map<string, Night>();
   const arrived = (c: Change) => { const n = shown.get(c.date); return Boolean(n && shows(n, c.new_price, c.new_min_stay)); };
   for (const wait of [0, 3000]) {
     if (wait) await new Promise((done) => setTimeout(done, wait));
+    const left = started + END_BY_MS - Date.now();
+    if (left <= 0) break;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      shown = new Map((await readCalendar(creds, apartment, today)).map((n) => [n.date, n]));
-    } catch { /* told by the result: unconfirmed */ }
+      const nights = await Promise.race([readCalendar(creds, apartment, today),
+        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('no time left')), left); })]);
+      shown = new Map(nights.map((n) => [n.date, n]));
+    } catch { /* told by the result: unconfirmed */ } finally { clearTimeout(timer); }
     if (changes.every(arrived)) break;
   }
   const rows = changes.map((change) => ({ change, result: (arrived(change) ? 'sent' : 'unconfirmed') as Outcome }));
   return { error: rows.some((r) => r.result === 'unconfirmed') ? 'unconfirmed' : null, detail: null, rows };
 }
 
+/** Written down first, as not confirmed: should the call be cut short, the log still says what may have left. Then sent, then corrected. */
+async function sendLogged(home: Home, today: string, startedBy: StartedBy, creds: SmoobuCredentials, go: Change[],
+  rest: Sent['rows'], started: number, onAccepted: () => Promise<unknown> = async () => {}): Promise<SendResult> {
+  if (Date.now() - started > START_BY_MS) return record(home, today, 'live', startedBy, 'failed', 'too_slow', null, []);
+  const { run, held } = await record(home, today, 'live', startedBy, 'failed', 'interrupted', null,
+    [...go.map((change) => ({ change, result: 'unconfirmed' as Outcome })), ...rest]);
+  const { error, detail, rows } = await post(creds, Number(home.smoobu_apartment_id), today, go, started, onAccepted);
+  const status = error ? 'failed' : 'ok';
+  const sent = rows.filter((r) => r.result === 'sent').length;
+  const known = rows.filter((r) => r.result !== 'unconfirmed');
+  await db.batch([
+    { sql: 'UPDATE pricing_send_run SET status = ?, error = ?, detail = ?, sent = ? WHERE id = ?', args: [status, error, detail, sent, run] },
+    // Smoobu refuses or accepts the call as a whole: all the known results are the same one.
+    ...(known.length ? [{
+      sql: `UPDATE pricing_send_log SET result = ? WHERE run_id = ? AND result = 'unconfirmed' AND stay_date IN (${known.map(() => '?').join(', ')})`,
+      args: [known[0].result, run, ...known.map((k) => k.change.date)],
+    }] : []),
+  ], 'write');
+  return { status, error, sent, held };
+}
+
 const rightRows = (plan: FullPlan) => plan.right.map((change) => ({ change, result: 'right' as Outcome }));
 
 /** The daily run of one home, in the mode its owner chose. Every attempt leaves a row, a failed one too. */
 export async function dailyPush(userId: string, home: Home, today: string): Promise<SendResult & { mode: PushMode }> {
+  const started = Date.now();
   const mode = await pushMode(Number(home.id));
   if (mode === 'off') return { mode, status: 'ok', error: null, sent: 0, held: 0 };
-  const done = async (...args: [status: 'ok' | 'failed', error: string | null, detail: string | null, rows: Array<{ change: Change; result: Outcome }>]) =>
-    ({ mode, ...await record(home, today, mode, 'daily', ...args) });
+  const done = async (...args: [status: 'ok' | 'failed', error: string | null, detail: string | null, rows: Array<{ change: Change; result: Outcome }>]) => {
+    const { run: _run, ...result } = await record(home, today, mode, 'daily', ...args);
+    return { mode, ...result };
+  };
   let plan: FullPlan;
   try {
     plan = await makePlan(userId, home, today);
   } catch (e) {
-    if (!(e instanceof ShadowError)) throw e;
-    return done('failed', e.code, null, []);
+    if (!(e instanceof ShadowError)) console.error('Price list not made:', e);
+    return done('failed', e instanceof ShadowError ? e.code : 'failed', null, []);
   }
   if (mode === 'dry_run') return done('ok', null, null, plan.changes.map((change) => ({ change, result: 'dry_run' })));
   if (plan.blockers.length) return done('failed', plan.blockers[0], null, []);
@@ -229,8 +269,7 @@ export async function dailyPush(userId: string, home: Home, today: string): Prom
   if (!go.length) return done('ok', null, null, held);
   // The owner may have switched it off since the run began.
   if (await pushMode(Number(home.id)) !== 'live') return { mode: 'off', status: 'ok', error: null, sent: 0, held: 0 };
-  const { error, detail, rows } = await post(await credentials(userId), Number(home.smoobu_apartment_id), today, go);
-  return done(error ? 'failed' : 'ok', error, detail, [...rows, ...held]);
+  return { mode, ...await sendLogged(home, today, 'daily', await credentials(userId), go, held, started) };
 }
 
 export type Approval = SendResult | { refused: 'plan_changed' | 'blocked' | 'nothing'; plan: FullPlan };
@@ -241,16 +280,17 @@ export type Approval = SendResult | { refused: 'plan_changed' | 'blocked' | 'not
  * The home is live from the first send that Smoobu accepted.
  */
 export async function approvedPush(userId: string, home: Home, today: string, planId: string, only?: string[]): Promise<Approval> {
+  const started = Date.now();
   const plan = await makePlan(userId, home, today);
   if (plan.plan_id !== planId) return { refused: 'plan_changed', plan };
   if (plan.blockers.length) return { refused: 'blocked', plan };
   const go = only ? plan.changes.filter((c) => only.includes(c.date)) : plan.changes;
   // A home whose prices are already right goes live without a send.
   if (!go.length && (only || plan.changes.length)) return { refused: 'nothing', plan };
-  const { error, detail, rows } = go.length ? await post(await credentials(userId), Number(home.smoobu_apartment_id), today, go)
-    : { error: null, detail: null, rows: [] };
-  const accepted = !error || error === 'unconfirmed';
-  if (accepted) await setMode(Number(home.id), 'live');
-  const left = plan.changes.filter((c) => c.held && !go.includes(c)).map((change) => ({ change, result: 'held' as Outcome }));
-  return record(home, today, 'live', 'owner', error ? 'failed' : 'ok', error, detail, [...rows, ...left, ...(accepted ? rightRows(plan) : [])]);
+  const live = () => setMode(Number(home.id), 'live');
+  const rest = [...plan.changes.filter((c) => c.held && !go.includes(c)).map((change) => ({ change, result: 'held' as Outcome })), ...rightRows(plan)];
+  if (go.length) return sendLogged(home, today, 'owner', await credentials(userId), go, rest, started, live);
+  await live();
+  const { run: _run, ...result } = await record(home, today, 'live', 'owner', 'ok', null, null, rest);
+  return result;
 }
