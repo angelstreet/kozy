@@ -422,8 +422,9 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     if (night.available) {
       // One or two free nights caught between two stays are hard to sell.
       let from = night.date, to = night.date;
-      while (free.get(shift(from, -1))) from = shift(from, -1);
-      while (free.get(shift(to, 1))) to = shift(to, 1);
+      // Two steps each way are enough to know it is longer than two nights.
+      for (let i = 0; i < 2 && free.get(shift(from, -1)); i++) from = shift(from, -1);
+      for (let i = 0; i < 2 && free.get(shift(to, 1)); i++) to = shift(to, 1);
       const enclosed = free.get(shift(from, -1)) === false && free.get(shift(to, 1)) === false;
       if (enclosed && between(from, to) + 1 <= 2) { if (rules.gap) { factor *= 1 - rules.gap / 100; reasons.push('gap'); } }
       else {
