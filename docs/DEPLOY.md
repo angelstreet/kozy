@@ -25,6 +25,9 @@ To only try the app, a local install is enough: see [AGENTS.md](../AGENTS.md).
 Smoobu and PriceLabs keys are entered in the app by each owner, not here. Scheduled jobs (guest messages, cleaner
 WhatsApp messages, prices) need a machine that calls the API; `scripts/openclaw/` shows how the author does it. WhatsApp has its own sender: [scripts/whatsapp](../scripts/whatsapp/README.md).
 
+A lost WhatsApp link is told to the owner by notification (no setup: each owner turns it on in the app) and by email if you set
+`RESEND_API_KEY` and `EMAIL_FROM` (see `backend/.env.example`).
+
 Bookings sync from Smoobu by themselves, about once an hour, as long as that machine calls
 `POST /api/cleaning/cron/run` (every 10 minutes) with `MESSAGING_CRON_SECRET`. The sync looks 90 days back
 (`SMOOBU_SYNC_LOOKBACK_DAYS`).
