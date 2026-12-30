@@ -28,6 +28,14 @@ servers, even with `--host`. To use the app from another machine, set up Clerk o
 The browser sends the Clerk token as `Authorization: Bearer ...` and `backend/src/clerk-middleware.ts` checks it.
 `GET /api/me` gives the role: `cleaner` for an account linked from a cleaner invite, `owner` for any other.
 
+## One person with two logins
+
+Clerk joins sign-ins that share a verified email. With different emails (say GitHub on one address, Google on another)
+they are two accounts, and the second one sees none of the homes. Set `CLERK_ACCOUNT_ALIASES=<second id>:<main id>`
+on the API (comma separated for several; the ids are on each user's page in the Clerk dashboard) and deploy again.
+The second login then has all the rights of the main one, so list only logins of the same person. Remove the line to
+separate them.
+
 ## Routes without a Clerk token
 
 - `/api/external/*`: an owner's API token (`GET /api/settings/api-token`), which opens that owner's homes only.
