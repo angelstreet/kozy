@@ -56,7 +56,8 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
               <dt className="text-muted">{tr('Same night last year', 'Même nuit l’an dernier')}</dt><dd className="text-right">{night.last_year === null ? tr('Not sold', 'Non vendue') : euro(night.last_year)}</dd>
               {night.base === null ? <><dt className="text-muted">{tr('Base', 'Base')}</dt>
                 <dd className="text-right">{tr('Month’s usual price: too little sold around it', 'Prix habituel du mois : trop peu de ventes autour')}</dd></> : <>
-                <dt className="text-muted">{tr('Base: nights around it last year', 'Base : nuits autour, l’an dernier')}</dt><dd className="text-right">{euro(night.base)}</dd>
+                <dt className="text-muted">{night.last_year !== null && Math.round(night.base) === Math.round(night.last_year)
+                  ? tr('Base: that same price', 'Base : ce même prix') : tr('Base: nights around it last year', 'Base : nuits autour, l’an dernier')}</dt><dd className="text-right">{euro(night.base)}</dd>
                 <dt className="text-muted">{tr('Room, 20 % each way', 'Marge, 20 % de chaque côté')}</dt>
                 <dd className="text-right">{euro(night.base * (1 - ROOM))} – {euro(night.base * (1 + ROOM))}</dd>
               </>}
@@ -77,8 +78,8 @@ export default function PricingCalendar({ nights, month, onMonth, reasons }: Pro
               <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold text-left">{tr('Month', 'Mois')}</th>
               <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Sold last year', 'Vendues an dernier')}</th>
               <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Paid', 'Payé')}</th>
-              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">Kozy</th>
-              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Same nights', 'Mêmes nuits')}</th>
+              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Kozy, same nights', 'Kozy, mêmes nuits')}</th>
+              <th scope="col" className="px-2 sm:px-3 py-2.5 font-semibold">{tr('Change', 'Écart')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">

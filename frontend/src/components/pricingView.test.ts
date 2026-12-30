@@ -74,7 +74,7 @@ test('the calendar: weeks from Monday, changes in per cent, and each month again
   assert.deepEqual([percent(120, 100), percent(80, 100), percent(100, null), percent(null, 100)], [20, -20, null, null]);
   assert.deepEqual([signed(12), signed(-8), signed(0)], ['+12 %', '−8 %', '0 %']);
   assert.deepEqual(yearRows([night('2027-01-30', { kozy: 90, last_year: 100 }), night('2027-01-31', { kozy: 110, available: false }), night('2027-02-01', { kozy: 50 })]), [
-    { month: '2027-01', nights: 2, sold: 1, lastYear: 100, kozy: 100, change: -10 },
+    { month: '2027-01', nights: 2, sold: 1, lastYear: 100, kozy: 90, change: -10 },
     { month: '2027-02', nights: 1, sold: 0, lastYear: null, kozy: 50, change: null },
   ]);
 });

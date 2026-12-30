@@ -2,9 +2,9 @@
 // Nothing here sends a price anywhere: see sender.ts.
 //
 // The chain, one small bounded step after the other:
-//   1. base      what guests paid for the same nights last year: the week before and after the same weekday 364 days
-//                earlier, cleaning fee out, weekends from weekends and weekdays from weekdays. Where last year sold
-//                too little: what that month sold for over two years
+//   1. base      exactly what a guest paid for the same night last year (same weekday, 364 days earlier), cleaning fee out.
+//                Not sold then, or for under half of the nights around it: what the nights around it sold for, weekends from weekends and weekdays from weekdays.
+//                Hardly anything sold around it: what that month sold for over two years
 //   2. filling   last year the month was nearly full: dearer; half empty: cheaper
 //   3. pace      more nights sold than at the same distance last year: dearer; fewer: cheaper
 //   4. the night holiday, distance, short gap, busy fortnight
@@ -232,6 +232,16 @@ export function lastYearRate(date: string, model: Pick<Model, 'rates' | 'paidWee
   return all.length < MIN_AROUND ? null : { rate: trimmedMean(all.map((p) => p.rate)) * (weekend ? model.paidWeekend : 1), distance: distance(all) };
 }
 
+/** The same night last year at the very price paid; null when it was not sold, or for a token price. */
+function sameNight(date: string, model: Pick<Model, 'rates' | 'uses'>): { rate: number; distance: number; holiday: number } | null {
+  const same = shift(date, -YEAR), paid = model.rates.get(same), use = model.uses.get(same);
+  return paid && use?.kind === 'sold' ? { rate: use.rate, distance: paid.distance, holiday: holidayFactor(same) } : null;
+}
+
+const ODD = 0.5;
+/** Below this many days ahead a slow pace cuts the price; earlier, there is time left to sell at last year's price. */
+const CUT_FROM = 90;
+
 /** Learns the home from its stays, future ones included (they are only used for the pace). */
 export function learn(input: { today: string; stays: Stay[]; cleaningFee?: number; cancelled?: CancelledStay[] }): Model {
   const { today } = input;
@@ -377,30 +387,35 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
   return calendar.map((night) => {
     const reasons: Reason[] = [];
     const weekend = isWeekend(night.date);
-    const before = lastYearRate(night.date, model);
+    const around = lastYearRate(night.date, model), sold = sameNight(night.date, model);
+    // One stay let go at under half of what the nights around it made is not a price to start from.
+    const same = sold && around && sold.rate < around.rate * ODD ? null : sold, before = same ?? around;
     const start = before?.rate ?? glide(night.date, base) * (weekend ? model.weekend : 1);
     // Dearer than the Wednesday before, last year; without last year, by the weekend lift.
-    const midweek = weekend && before ? lastYearRate(shift(night.date, -((new Date(at(night.date)).getUTCDay() + 4) % 7)), model) : null;
+    const midweek = weekend && around ? lastYearRate(shift(night.date, -((new Date(at(night.date)).getUTCDay() + 4) % 7)), model) : null;
     const lift = before && midweek ? before.rate / midweek.rate : model.weekend;
     if (weekend && lift >= 1.01) reasons.push('weekend');
 
-    let factor = glide(night.date, filling);
+    // A quiet month is no reason to go under a price that did sell.
+    let factor = Math.max(glide(night.date, filling), same ? 1 : 0);
     if (factor >= 1.01) reasons.push('full_month');
     if (factor <= 0.99) reasons.push('quiet_month');
 
-    if (holidayFactor(night.date) > 1) { factor *= HOLIDAY; reasons.push('holiday'); }
+    if (holidayFactor(night.date) > (same?.holiday ?? 1)) { factor *= HOLIDAY; reasons.push('holiday'); }
 
     const days = between(today, night.date);
     const distance = distanceFactor(days, model.distance);
     // Last year's price already holds the last-minute cuts and early prices of its own nights: only the difference counts.
-    factor *= distance / (before?.distance ?? 1);
+    // A night booked early then is no reason to go lower now.
+    const step = distance / (before?.distance ?? 1), early = distance >= 1 ? Math.max(1, step) : step;
+    factor *= early;
     if (before && distance >= 1 && 1 / before.distance >= 1.01) reasons.push('in_time');
     if (distance < 1) reasons.push('last_minute');
-    if (distance >= 1.01) reasons.push('far_out');
+    if (distance >= 1.01 && early >= 1.005) reasons.push('far_out');
 
     // In the last two weeks the last-minute cut already answers a slow sale: a slow pace would cut twice.
     let pace = paceFactor(night.date, today, model, first, free);
-    if (pace < 1 && days <= 14) pace = 1;
+    if (pace < 1 && (days <= 14 || days > CUT_FROM)) pace = 1;
 
     let busy = 1;
     if (night.available) {
@@ -431,8 +446,8 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     const price = clamp(raw, limits.min, limits.max);
     if (price > raw) reasons.push('floor');
     if (price < raw) reasons.push('ceiling');
-    const same = model.uses.get(shift(night.date, -YEAR));
-    return { date: night.date, price, raw, reasons, base: own, last_year: same?.kind === 'sold' ? round(same.rate) : null, from_last_year: before !== null };
+    const use = model.uses.get(shift(night.date, -YEAR));
+    return { date: night.date, price, raw, reasons, base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null };
   });
 }
 

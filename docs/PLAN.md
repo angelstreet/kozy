@@ -116,9 +116,10 @@ PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
       property (the owner's, else PriceLabs', else from the prices in Smoobu).
 - [ ] Inputs still missing: school holidays (zones A/C), events
       (Disneyland, Marseille / Aix).
-- [x] Last year first (owner, 2026-12-30): each night starts from what guests paid around the same weekday 364 days earlier
-      (a week each side, wider when little was sold, weekends from weekends, token prices left out) and all the steps together move it by 20 % at
-      most. The monthly two-year price only serves where last year sold nothing. Without a range of the owner's own, the
+- [x] Last year first (owner, 2026-12-30): each night starts from exactly what a guest paid for the same weekday 364 days
+      earlier. A night not sold then, or sold for under half of its neighbours, starts from the nights around it (a week each side, wider when little was sold,
+      weekends from weekends, token prices left out). All the steps together move it by 20 % at most. A quiet month never
+      lowers a night that did sell, and slow bookings lower a price only in the last 90 days. The monthly two-year price only serves where last year sold nothing. Without a range of the owner's own, the
       range comes from last year too, not from PriceLabs. The Prices page opens on a calendar: Kozy's price, last year's
       under it, and the year month by month.
 - [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
