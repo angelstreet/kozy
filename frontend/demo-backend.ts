@@ -7,7 +7,7 @@ const stand = (name: string) => path.resolve(import.meta.dirname, 'src/demo/node
 
 const STAND_INS: Record<string, string> = {
   crypto: stand('crypto'),
-  fs: stand('system'), path: stand('system'), '@clerk/backend': stand('system'), '@hono/node-server': stand('system'),
+  fs: stand('system'), path: stand('system'), '@clerk/backend': stand('system'), '@hono/node-server': stand('system'), 'web-push': stand('system'),
   'node-ical': stand('ical'),
   '@libsql/client': stand('libsql'),
 };

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { bearer, hasCronSecret } from '../cron-auth.js';
 import { queuedFor } from '../cleaning/outbox.js';
+import { alertLink, isLinkAlert } from '../alerts/whatsapp.js';
 
 type Variables = {
   userId: string;
@@ -57,6 +58,14 @@ router.post('/api/whatsapp/cron/sync', async (c) => {
     commands: asked.map((a) => ({ userId: String(a.user_id), command: String(a.command) })),
     messages: await queuedFor(connected),
   });
+});
+
+/** The sender decides when an owner must be told; Kozy knows how to reach them. Both false: the sender uses its own way. */
+router.post('/api/whatsapp/cron/alert', async (c) => {
+  if (!hasCronSecret(bearer(c.req.header('Authorization')))) return c.json({ error: 'Unauthorized' }, 401);
+  const { userId, kind } = await c.req.json().catch(() => ({}));
+  if (typeof userId !== 'string' || !isLinkAlert(kind)) return c.json({ error: 'userId and kind are required' }, 400);
+  return c.json(await alertLink(userId, kind, process.env.KOZY_APP_URL?.replace(/\/$/, '') || new URL(c.req.url).origin));
 });
 
 // --- The owner: their own link only ---

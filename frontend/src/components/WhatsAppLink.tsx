@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api';
+import DeviceAlerts from '@/components/DeviceAlerts';
 import { useApp } from '@/contexts/AppContext';
 import { useVisiblePolling } from '@/hooks/useVisiblePolling';
 import { AlertTriangle, CheckCircle2, Link2Off, Loader2, type LucideIcon } from 'lucide-react';
@@ -87,6 +88,7 @@ export default function WhatsAppLink() {
           {state === 'linking' ? (fr ? 'Annuler' : 'Cancel') : (fr ? 'Délier' : 'Unlink')}
         </button>
       )}
+      <DeviceAlerts />
     </div>
   );
 }

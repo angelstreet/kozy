@@ -38,6 +38,7 @@ export default defineConfig({
         ]
       },
       workbox: {
+        importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         globIgnores: ['**/demo-*'], // the demo is only downloaded by those who open it
         runtimeCaching: [
