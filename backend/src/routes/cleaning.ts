@@ -246,20 +246,25 @@ router.delete('/api/checklist/:propertyId/stock', async (c) => {
 router.get('/api/cleaning/activity', async (c) => {
   const userId = c.get('userId');
   const today = parisClock(new Date()).date;
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
+  const recentArgs: any[] = [userId, today, today];
+  const reportArgs: any[] = [userId];
+  if (cleanerId) { recentArgs.push(cleanerId); reportArgs.push(cleanerId); }
   const recent = (await db.execute({
     sql: `SELECT ct.id, ct.date, ct.status, ct.started_at AS startedAt, ct.finished_at AS finishedAt, COALESCE(p.cleaning_label, p.name) AS label,
             p.name AS property, cl.name AS cleaner,
             (SELECT COUNT(*) FROM cleaning_report r WHERE r.task_id = ct.id) AS reports
           FROM cleaning_task ct JOIN property p ON p.id = ct.property_id LEFT JOIN cleaner cl ON cl.id = ct.assigned_to
           WHERE p.user_id = ? AND ct.date <= ? AND (ct.started_at IS NOT NULL OR ct.date >= date(?, '-14 day'))
+          ${cleanerId ? 'AND ct.assigned_to = ?' : ''}
           ORDER BY ct.date DESC LIMIT 12`,
-    args: [userId, today, today],
+    args: recentArgs,
   })).rows;
   const reports = (await db.execute({
     sql: `SELECT r.id, r.type, r.what, r.note, r.photo_id AS photoId, r.task_id AS taskId, r.created_at AS createdAt, p.name AS property, cl.name AS cleaner
           FROM cleaning_report r JOIN property p ON p.id = r.property_id LEFT JOIN cleaner cl ON cl.id = r.cleaner_id
-          WHERE p.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`,
-    args: [userId],
+          WHERE p.user_id = ? AND r.status = 'open' ${cleanerId ? 'AND r.cleaner_id = ?' : ''} ORDER BY r.id DESC`,
+    args: reportArgs,
   })).rows;
   const shopping = (await db.execute({
     sql: `SELECT p.name AS property, s.item, s.level FROM stock_level s JOIN property p ON p.id = s.property_id
@@ -339,14 +344,18 @@ router.post('/api/cleaning/run', async (c) => {
 });
 
 // Planned messages: the next ones to send and when (preview from the current tasks).
-router.get('/api/cleaning/upcoming', async (c) => c.json({ upcoming: await upcomingMessages(c.get('userId')) }));
+router.get('/api/cleaning/upcoming', async (c) => {
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
+  return c.json({ upcoming: await upcomingMessages(c.get('userId'), new Date(), cleanerId) });
+});
 
 router.get('/api/cleaning/messages', async (c) => {
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
   const rows = (await db.execute({
     sql: `SELECT m.id, m.kind, m.status, m.body, m.error, m.created_at, m.sent_at, cl.name AS cleaner_name
           FROM cleaner_message m LEFT JOIN cleaner cl ON cl.id = m.cleaner_id
-          WHERE m.user_id = ? ORDER BY m.id DESC LIMIT 50`,
-    args: [c.get('userId')],
+          WHERE m.user_id = ? ${cleanerId ? 'AND m.cleaner_id = ?' : ''} ORDER BY m.id DESC LIMIT 50`,
+    args: cleanerId ? [c.get('userId'), cleanerId] : [c.get('userId')],
   })).rows;
   return c.json({ messages: rows });
 });

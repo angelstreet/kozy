@@ -96,6 +96,34 @@ test('finished demo cleanings have their required photos', async () => {
   }
 });
 
+test('the cleaners screen can filter cleanings, reports and messages per cleaner', async () => {
+  as('owner');
+  const cleaners = await get('/cleaners');
+  const maria = cleaners.find((c: any) => c.name === 'Maria');
+  const karim = cleaners.find((c: any) => c.name === 'Karim');
+  const julie = cleaners.find((c: any) => c.name === 'Julie');
+  const all = await get('/cleaning/activity');
+  const mariaOnly = await get(`/cleaning/activity?cleanerId=${maria.id}`);
+  assert.ok(mariaOnly.recent.length > 0 && mariaOnly.recent.every((t: any) => t.cleaner === 'Maria'));
+  assert.ok(all.recent.some((t: any) => t.cleaner === 'Karim'), 'other cleaners have cleanings');
+  assert.ok(mariaOnly.reports.length > 0 && mariaOnly.reports.every((r: any) => r.cleaner === 'Maria'));
+  assert.ok(mariaOnly.shopping.length === all.shopping.length, 'the shopping list is per property');
+  const karimOnly = await get(`/cleaning/activity?cleanerId=${karim.id}`);
+  assert.ok(karimOnly.recent.every((t: any) => t.cleaner === 'Karim') && karimOnly.reports.every((r: any) => r.cleaner === 'Karim'));
+  assert.equal((await get(`/cleaning/activity?cleanerId=${julie.id}`)).reports.length, 0);
+  const msgs = (await get('/cleaning/messages')).messages;
+  const mariaMsgs = (await get(`/cleaning/messages?cleanerId=${maria.id}`)).messages;
+  assert.ok(msgs.some((m: any) => m.cleaner_name === 'Karim'));
+  assert.ok(mariaMsgs.length > 0 && mariaMsgs.every((m: any) => m.cleaner_name === 'Maria'));
+  const upcoming = (await get('/cleaning/upcoming')).upcoming;
+  const mariaUpcoming = (await get(`/cleaning/upcoming?cleanerId=${maria.id}`)).upcoming;
+  const karimUpcoming = (await get(`/cleaning/upcoming?cleanerId=${karim.id}`)).upcoming;
+  assert.ok(upcoming.some((u: any) => u.cleanerName === 'Karim'), 'Karim has an upcoming message');
+  assert.ok(mariaUpcoming.length > 0 && mariaUpcoming.every((u: any) => u.cleanerName === 'Maria'));
+  assert.ok(karimUpcoming.length > 0 && karimUpcoming.every((u: any) => u.cleanerName === 'Karim'));
+  assert.equal((await get(`/cleaning/upcoming?cleanerId=${julie.id}`)).upcoming.length, 0);
+});
+
 test('the cleaner has a cleaning today and can do it, and the host sees it', async () => {
   as('cleaner');
   const planning = await get('/cleaner/planning');
