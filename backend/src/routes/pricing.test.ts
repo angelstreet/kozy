@@ -641,3 +641,22 @@ test('rules are saved one by one, within their range; a save made from an older 
   const stored = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
   assert.deepEqual(stored.nights.map((n: any) => n.kozy), now.nights.map((n: any) => n.now.price), 'the day is priced again with the rule');
 });
+
+test('own dates and minimum stays: saved, previewed the same, refused when wrong', async () => {
+  const S = '/api/properties/1/pricing/settings';
+  const view = async (body = {}) => (await req('owner', 'POST', '/api/properties/1/pricing/preview', body)).body;
+  const plain = await view();
+  assert.deepEqual([plain.settings.dates, plain.settings.stays], [[], { weekend: null, gaps: 0, late: false }]);
+  const free = plain.nights.find((n: any, i: number) => n.free && i > 40);
+  const price = Math.round((plain.settings.min + plain.settings.max) / 2);
+  const changes = { dates: [{ from: free.date, to: free.date, price }], stays: { weekend: 2 }, min_stay: 3 };
+  const draft = await view(changes);
+  assert.equal(draft.nights.find((n: any) => n.date === free.date).next.price, price);
+  assert.equal((await req('owner', 'PUT', S, changes)).status, 200);
+  assert.equal((await req('owner', 'PUT', S, { stays: { late: true } })).status, 200);
+  const saved = await view();
+  assert.deepEqual([saved.settings.dates, saved.settings.stays], [[{ from: free.date, to: free.date, price, percent: null }], { weekend: 2, gaps: 0, late: true }]);
+  assert.equal(saved.nights.find((n: any) => n.date === free.date).now.price, price);
+  assert.equal((await req('owner', 'PUT', S, { stays: { gaps: 'yes' } })).status, 400);
+  assert.equal((await req('owner', 'PUT', S, { dates: [{ from: free.date, to: free.date }] })).status, 400);
+});
