@@ -6,7 +6,7 @@ import {
 } from '../cleaning/engine.js';
 import { syncSmoobuForAll } from '../smoobu-auto-sync.js';
 import {
-  REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, isTaskPhoto, loadPhoto, missingPhotos, propertyAccess, savePhoto, setStep, setStock, stockFor,
+  REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, isTaskPhoto, loadPhoto, missingPhotos, propertyAccess, savePhoto, setStep, setStock, startTask, stockFor,
   stockItems,
   taskAccess, taskDetail,
 } from '../cleaning/visit.js';
@@ -84,6 +84,13 @@ router.put('/api/visit/tasks/:id/steps/:stepId', async (c) => {
   const { done, photoId } = await c.req.json();
   if (photoId != null && !(await isTaskPhoto(Number(photoId), id))) return c.json({ error: 'Unknown photo for this cleaning' }, 400);
   await setStep(id, Number(c.req.param('stepId')), Boolean(done), photoId == null ? null : Number(photoId));
+  return c.json(await taskDetail(id));
+});
+
+router.post('/api/visit/tasks/:id/start', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await taskAccess(c.get('userId'), id))) return deny(c);
+  await startTask(id);
   return c.json(await taskDetail(id));
 });
 

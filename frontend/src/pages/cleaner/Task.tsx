@@ -1,8 +1,9 @@
 import { apiFetch } from '@/api';
+import CleaningStatusBadge from '@/components/CleaningStatusBadge';
 import { AuthImage, PhotoButton, fmtClock, fmtDate, fmtTime, reportLabel, type Step, type VisitDetail } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
 import { defaultText } from '@/i18n/checklistDefaults';
-import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, Loader2 } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, Loader2, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
@@ -17,6 +18,7 @@ export default function Task() {
   const [note, setNote] = useState('');
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     apiFetch(`/visit/tasks/${id}`).then(r => (r.ok ? r.json() : Promise.reject())).then(setD).catch(() => setError('load'));
@@ -28,6 +30,17 @@ export default function Task() {
     });
     if (!res.ok) throw new Error(fr ? 'Non enregistré. Réessayez.' : 'Not saved. Try again.');
     setD(await res.json());
+  };
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      const res = await apiFetch(`/visit/tasks/${id}/start`, { method: 'POST' });
+      if (res.ok) setD(await res.json());
+    } catch {
+      // No network: the badge stays as it was, the cleaner can try again.
+    }
+    setStarting(false);
   };
 
   const finish = async () => {
@@ -74,7 +87,10 @@ export default function Task() {
         <div className="px-2 h-14 flex items-center gap-1">
           <Link to="/c/schedule" className="icon-btn" aria-label={fr ? 'Retour au planning' : 'Back to planning'}><ChevronLeft size={20} /></Link>
           <div className="flex-1 min-w-0">
-            <p className="font-semibold truncate">{t.label}{done ? (fr ? ' · fait' : ' · done') : ''}</p>
+            <div className="flex items-center gap-2">
+              <p className="font-semibold truncate">{t.label}</p>
+              <CleaningStatusBadge status={t.status} lang={lang} className="shrink-0" />
+            </div>
             <p className="text-xs text-muted truncate first-letter:uppercase">
               {fmtDate(t.date, fr)} · {t.nextArrival
                 ? `${fr ? 'avant' : 'before'} ${sameDay ? '' : `${fmtDate(t.nextArrival, fr)} `}${fmtTime(t.nextCheckIn || '16:00', fr)}`
@@ -98,6 +114,11 @@ export default function Task() {
       </div>
 
       <div className="p-4 space-y-3">
+        {!done && t.status !== 'in_progress' && (
+          <button onClick={start} disabled={starting} className="btn-primary w-full min-h-[48px]">
+            {starting ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} />}{fr ? 'Commencer le ménage' : 'Start cleaning'}
+          </button>
+        )}
         {d.rooms.map(room => (
           <section key={room.room} className="card overflow-hidden">
             <div className="px-4 py-3 flex items-center justify-between border-b border-line">

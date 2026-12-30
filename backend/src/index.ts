@@ -438,7 +438,16 @@ app.patch('/api/tasks/:id', async (c) => {
   if (status === 'done' && (await missingPhotos(id)).length) {
     return c.json({ error: 'Required photos are missing. Finish the cleaning with /api/visit/tasks/:id/finish.' }, 400);
   }
-  await db.execute({ sql: 'UPDATE cleaning_task SET status = ? WHERE id = ?', args: [status, id] });
+  const now = new Date().toISOString();
+  if (status === 'in_progress') {
+    await db.execute({ sql: 'UPDATE cleaning_task SET status = ?, started_at = COALESCE(started_at, ?) WHERE id = ?', args: [status, now, id] });
+  } else if (status === 'done') {
+    await db.execute({ sql: 'UPDATE cleaning_task SET status = ?, started_at = COALESCE(started_at, ?), finished_at = COALESCE(finished_at, ?) WHERE id = ?', args: [status, now, now, id] });
+  } else if (status === 'pending') {
+    await db.execute({ sql: "UPDATE cleaning_task SET status = ?, started_at = NULL, finished_at = NULL WHERE id = ?", args: [status, id] });
+  } else {
+    await db.execute({ sql: 'UPDATE cleaning_task SET status = ? WHERE id = ?', args: [status, id] });
+  }
   const task = await db.execute({ sql: 'SELECT * FROM cleaning_task WHERE id = ?', args: [id] });
   return c.json(task.rows[0]);
 });

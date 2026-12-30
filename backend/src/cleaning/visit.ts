@@ -121,6 +121,16 @@ export async function setStep(taskId: number, stepId: number, done: boolean, pho
     args: [new Date().toISOString(), taskId] });
 }
 
+/** Mark the cleaning as started. Idempotent; a finished cleaning is left as it is. */
+export async function startTask(taskId: number) {
+  await db.execute({
+    sql: `UPDATE cleaning_task SET started_at = COALESCE(started_at, ?),
+            status = CASE WHEN status IN ('pending', 'confirmed') THEN 'in_progress' ELSE status END
+          WHERE id = ?`,
+    args: [new Date().toISOString(), taskId],
+  });
+}
+
 /** WhatsApp note to the owner: their own number setting, else the test number (which is theirs while testing). */
 async function notifyOwner(ownerId: string, cleanerId: number | null, kind: string, body: string) {
   const own = (await db.execute({ sql: "SELECT value FROM user_settings WHERE user_id = ? AND key = 'owner_phone'", args: [ownerId] })).rows[0] as any;
