@@ -3,11 +3,11 @@ import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
-import { HISTORY_DAYS, learn, priceNights, railsFromPrices, type Rails, type Reason } from './engine.js';
+import { HISTORY_DAYS, learn, priceNights, railsFromPrices, type Rails, type Reason, type Season } from './engine.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
 // Shadow mode: Kozy's price for each of the next 365 nights, next to the price shown in Smoobu, PriceLabs'
-// price and the market. Computed once a day per property and kept. Nothing is ever sent to Smoobu from here.
+// price and the market. Computed once a day per property and kept. Nothing is ever sent to Smoobu from here: sender.ts does that.
 
 export const HORIZON_NIGHTS = 365;
 const DAY = 86_400_000;
@@ -39,6 +39,9 @@ export interface Shadow {
   /** False when Smoobu did not give the booking days, now or earlier the same day: priced without the pace, and tried again by the daily run. */
   booking_days: boolean;
   cleaning_fee: number;
+  /** The owner's minimum stay (null = not set, Smoobu's is left alone) and the parts of the year with their own limits. */
+  min_stay: number | null;
+  seasons: Season[];
   nights: ShadowNight[];
 }
 
@@ -49,12 +52,18 @@ export async function loadPriceLabsKey(userId: string): Promise<string | null> {
   return row?.pricelabs_api_key_encrypted ? decryptApiKey(row.pricelabs_api_key_encrypted) : null;
 }
 
-/** What the owner saved: a price range (null when none, stored as 0) and the cleaning fee included in each stay's total. */
-export async function savedSettings(propertyId: number): Promise<{ rails: Rails | null; cleaningFee: number }> {
-  const row = (await db.execute({ sql: 'SELECT base_price, min_price, max_price, cleaning_fee FROM pricing_settings WHERE property_id = ?', args: [propertyId] })).rows[0] as any;
+export interface SavedSettings { rails: Rails | null; cleaningFee: number; minStay: number | null; seasons: Season[] }
+
+/** What the owner saved: a price range (null when none, stored as 0), the cleaning fee included in each stay's total, minimum stay and seasons. */
+export async function savedSettings(propertyId: number): Promise<SavedSettings> {
+  const row = (await db.execute({
+    sql: 'SELECT base_price, min_price, max_price, cleaning_fee, min_stay, seasons FROM pricing_settings WHERE property_id = ?', args: [propertyId],
+  })).rows[0] as any;
   return {
     rails: row && Number(row.base_price) > 0 ? { base: Number(row.base_price), min: Number(row.min_price), max: Number(row.max_price) } : null,
     cleaningFee: Number(row?.cleaning_fee ?? 0),
+    minStay: row?.min_stay ? Number(row.min_stay) : null,
+    seasons: row?.seasons ? JSON.parse(String(row.seasons)) : [],
   };
 }
 
@@ -123,7 +132,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   // from Smoobu here. When that fails, what was read earlier the same day is used again: it is the reservations that are
   // kept, not the prices, so that a new range or fee still counts. With neither, the prices still come out from the
   // table, only without the pace and this home's own distance effect.
-  const [read, priceLabs, { rails: saved, cleaningFee }] = await Promise.all([
+  const [read, priceLabs, { rails: saved, cleaningFee, minStay, seasons }] = await Promise.all([
     fetchBookingHistory(creds, apartment, addDays(from, -30), until, historyMs).catch((e): BookingHistory | null => {
       console.error('Smoobu booking days call failed:', e);
       return null;
@@ -166,7 +175,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (!rails) throw new ShadowError('no_prices', 409);
   const railsSource: RailsSource = saved ? 'saved' : theirRails ? 'pricelabs' : 'smoobu';
 
-  const priced = priceNights({ today, calendar, model, rails });
+  const priced = priceNights({ today, calendar, model, rails, seasons });
   const nights: ShadowNight[] = calendar.map((n, i) => {
     const pl = theirs.get(n.date);
     const mk = market.get(n.date);
@@ -179,7 +188,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   });
 
   const shadow: Shadow = { snapshot_date: today, rails, rails_source: railsSource, pricelabs: state, history_nights: model.nights,
-    booking_days: history !== null, cleaning_fee: cleaningFee, nights };
+    booking_days: history !== null, cleaning_fee: cleaningFee, min_stay: minStay, seasons, nights };
   await store(propertyId, shadow, theirRails, read);
   return shadow;
 }
@@ -261,11 +270,13 @@ export async function loadShadow(propertyId: number, day: string): Promise<Shado
   const rows = (await db.execute({
     sql: 'SELECT * FROM pricing_snapshot WHERE property_id = ? AND snapshot_date = ? ORDER BY stay_date', args: [propertyId, day],
   })).rows as any[];
+  const settings = await savedSettings(propertyId);
   return {
     snapshot_date: day,
     rails: { base: Number(run.base_price), min: Number(run.min_price), max: Number(run.max_price) },
     rails_source: run.rails_source, pricelabs: run.pricelabs, history_nights: Number(run.history_nights),
-    booking_days: Number(run.booking_days) > 0, cleaning_fee: (await savedSettings(propertyId)).cleaningFee,
+    booking_days: Number(run.booking_days) > 0, cleaning_fee: settings.cleaningFee,
+    min_stay: settings.minStay, seasons: settings.seasons,
     nights: rows.map((r) => ({
       date: String(r.stay_date), available: Number(r.available) > 0,
       now: numberOrNull(r.smoobu_price), now_min_stay: numberOrNull(r.smoobu_min_stay),
@@ -297,6 +308,6 @@ export async function forgetShadow(propertyIds: number[], day: string, everythin
 
 /** A property that goes away takes its prices with it. */
 export async function dropPricing(propertyId: number) {
-  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails', 'pricing_booking_history'].map((t) => (
+  await db.batch(['pricing_snapshot', 'pricing_run', 'pricing_settings', 'pricelabs_rails', 'pricing_booking_history', 'pricing_push', 'pricing_send_run', 'pricing_send_log'].map((t) => (
     { sql: `DELETE FROM ${t} WHERE property_id = ?`, args: [propertyId] })), 'write');
 }

@@ -1,7 +1,7 @@
 import db from '../db.js';
 
 /**
- * Kozy's own prices, in shadow mode (computed and shown, never sent).
+ * Kozy's own prices: computed and shown every day, and sent to Smoobu for the homes whose owner turned that on.
  * - pricing_settings: the owner's usual, lowest and highest price for a property (all 0 = none set, only the
  *   cleaning fee is), and the cleaning fee included in the total of each stay.
  * - pricing_snapshot: one row per property × day it was computed × night. Keeps, side by side, the price shown
@@ -58,6 +58,24 @@ export async function migratePricing() {
   // used again when a later read fails the same day.
   await db.execute(`CREATE TABLE IF NOT EXISTS pricing_booking_history (
     property_id INTEGER PRIMARY KEY, read_on TEXT NOT NULL, history TEXT NOT NULL)`);
+  // Sending to Smoobu. pricing_push: off (no row) / dry_run / live per home. pricing_send_run: one row per attempt.
+  // pricing_send_log: one row per night, what it was and what it became; rows of a real send are never deleted.
+  await db.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS pricing_push (
+      property_id INTEGER PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'off', updated_at TEXT DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS pricing_send_run (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, property_id INTEGER NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, started_by TEXT NOT NULL,
+      status TEXT NOT NULL, error TEXT, detail TEXT, sent INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')));
+    CREATE INDEX IF NOT EXISTS idx_pricing_send_run ON pricing_send_run (property_id, day);
+    CREATE TABLE IF NOT EXISTS pricing_send_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, property_id INTEGER NOT NULL, apartment INTEGER NOT NULL,
+      stay_date TEXT NOT NULL, old_price REAL, new_price INTEGER NOT NULL, old_min_stay INTEGER, new_min_stay INTEGER,
+      reasons TEXT NOT NULL DEFAULT '', result TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
+    CREATE INDEX IF NOT EXISTS idx_pricing_send_log ON pricing_send_log (property_id, stay_date);
+  `);
+  await addColumn('pricing_settings', 'min_stay', 'INTEGER');
+  await addColumn('pricing_settings', 'seasons', 'TEXT');
   await addColumn('user', 'pricelabs_api_key_encrypted', 'TEXT');
   await addColumn('pricing_settings', 'cleaning_fee', 'INTEGER NOT NULL DEFAULT 0');
   // 0 = Smoobu did not give the booking days that time: the prices were computed without the pace, to be done again.

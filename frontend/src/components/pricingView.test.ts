@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feeWrong, gap, monthsOf, railsErrors, settingsToSave, showsPriceLabs, summarise, type PricingNight } from './pricingView';
+import { feeWrong, gap, monthsOf, planSummary, railsErrors, readSeasons, seasonForm, settingsToSave, showsPriceLabs, summarise, type PricingNight } from './pricingView';
 
 const night = (date: string, over: Partial<PricingNight> = {}): PricingNight => ({
   date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [],
@@ -52,4 +52,18 @@ test('only what changed is saved, and a range outside the limits holds the fee b
 
 test('the cleaning fee is whole euros, none allowed', () => {
   assert.deepEqual(['0', '25', ' 1000 ', '', '-5', '12.5', '1001', 'x'].map(feeWrong), [false, false, false, true, true, true, true, true]);
+});
+
+test('seasons as typed: empty is null, wrong is refused', () => {
+  const row = { from: '07-01', to: '08-31', min_price: '300', max_price: '', min_stay: '5' };
+  assert.deepEqual(readSeasons('3', [row]), { min_stay: 3, seasons: [{ from: '07-01', to: '08-31', min_price: 300, max_price: null, min_stay: 5 }] });
+  assert.deepEqual(readSeasons('', []), { min_stay: null, seasons: [] });
+  assert.deepEqual(seasonForm(readSeasons('', [row])!.seasons[0]), row);
+  for (const bad of [readSeasons('0', []), readSeasons('2.5', []), readSeasons('', [{ ...row, max_price: '200' }]), readSeasons('', [{ ...row, min_price: '9' }])]) assert.equal(bad, null);
+});
+
+test('the list to send: averages over the nights that have a price', () => {
+  const c = (old_price: number | null, new_price: number, held: any = null) => ({ date: '2027-01-01', old_price, new_price, old_min_stay: 2, new_min_stay: null, held });
+  assert.deepEqual(planSummary([c(100, 90), c(80, 100, 'big_change'), c(null, 500)]), { nights: 3, held: 1, before: 90, after: 95 });
+  assert.deepEqual(planSummary([]), { nights: 0, held: 0, before: null, after: null });
 });

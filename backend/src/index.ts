@@ -17,6 +17,7 @@ import { missingPhotos } from './cleaning/visit.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
 import pricingRoutes from './routes/pricing.js';
+import pricingPushRoutes from './routes/pricing-push.js';
 import assistantRoutes from './routes/assistant.js';
 import { PROPERTY_FIELDS } from './assistant/tools.js';
 
@@ -38,7 +39,7 @@ app.use('/api/*', async (c, next) => {
   if (path.startsWith('/api/external/') || path.startsWith('/api/invite/') ||
       path.startsWith('/api/dev/') ||
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
-      path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' ||
+      path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' || path === '/api/pricing/push' ||
       path.startsWith('/api/cleaning/cron/') || path.startsWith('/api/s/')) {
     return next();
   }
@@ -63,6 +64,7 @@ app.route('', cleaningRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
 app.route('', pricingRoutes);
+app.route('', pricingPushRoutes);
 app.route('', assistantRoutes);
 
 // Properties (filtered by userId)
@@ -351,6 +353,8 @@ app.put('/api/properties/:id', async (c) => {
     const { forgetShadow } = await import('./pricing/shadow.js');
     const { parisClock } = await import('./cleaning/engine.js');
     await forgetShadow([id], parisClock(new Date()).date, true);
+    // Nor may its prices go to the new one without the owner saying so again.
+    await db.execute({ sql: 'DELETE FROM pricing_push WHERE property_id = ?', args: [id] });
   }
   await db.execute({
     sql: `UPDATE property SET name=?, address=?, checkout_time=?, checkin_time=?, cleaning_mins=?, rate=?, sunday_rate=?, color=?, ical_airbnb=?, ical_booking=?, purchase_price=?, travaux=?, monthly_charges=?, monthly_revenue=?, credit_mensuel=?, smoobu_apartment_id=? WHERE id=?`,
