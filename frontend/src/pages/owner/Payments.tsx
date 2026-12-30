@@ -1,9 +1,10 @@
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
+import { useData } from '@/hooks/useData';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CheckCircle2, Clock } from 'lucide-react';
 
 interface Payment {
@@ -23,14 +24,9 @@ export default function Payments() {
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { loading, isEmpty } = useProperties();
-  const [payments, setPayments] = useState<Payment[]>([]);
+  const { data, update } = useData<Payment[]>('/payments');
+  const payments = Array.isArray(data) ? data : [];
   const [filter, setFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
-
-  useEffect(() => {
-    if (!isEmpty) {
-      apiFetch('/payments').then(r => r.json()).then(d => setPayments(Array.isArray(d) ? d : [])).catch(() => {});
-    }
-  }, [isEmpty]);
 
   const togglePaid = async (p: Payment) => {
     const res = await apiFetch(`/payments/${p.id}`, {
@@ -40,7 +36,7 @@ export default function Payments() {
     });
     if (res.ok) {
       const updated = await res.json();
-      setPayments(prev => prev.map(x => x.id === p.id ? { ...x, ...updated } : x));
+      update(prev => prev.map(x => x.id === p.id ? { ...x, ...updated } : x));
     }
   };
 

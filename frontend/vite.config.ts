@@ -41,13 +41,7 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         globIgnores: ['**/demo-*'], // the demo is only downloaded by those who open it
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\//,
-            handler: 'NetworkFirst',
-            options: { cacheName: 'api-cache', expiration: { maxEntries: 50, maxAgeSeconds: 300 } }
-          }
-        ]
+        // No API answers here: this cache does not know who is signed in. See src/lib/dataCache.ts.
       }
     })
   ],

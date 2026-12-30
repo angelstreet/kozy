@@ -78,6 +78,9 @@ export async function migratePricing() {
   await addColumn('pricing_settings', 'seasons', 'TEXT');
   // How far each pricing step may go, as JSON (pricing/rules.ts). Empty = the usual rules.
   await addColumn('pricing_settings', 'rules', 'TEXT');
+  // The owner's own dates (pricing/dates.ts) and the minimum stays by kind of night (pricing/stays.ts), as JSON. Empty = none.
+  await addColumn('pricing_settings', 'dates', 'TEXT');
+  await addColumn('pricing_settings', 'stays', 'TEXT');
   // The settings the owner last approved a list under, as JSON: a live home's prices follow these. Empty = the ones saved.
   await addColumn('pricing_push', 'approved', 'TEXT');
   // Which settings the day's prices were worked out with (versionOf in pricing/settings.ts).

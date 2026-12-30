@@ -1,13 +1,16 @@
 import crypto from 'crypto';
 import type { SavedSettings } from './shadow.js';
 import type { Rails, Season } from './engine.js';
+import { parisClock } from '../cleaning/engine.js';
+import { readDates, type DateRule } from './dates.js';
 import { DEFAULT_RULES, isRule, type Rules } from './rules.js';
+import { readGivenStays, type Stays } from './stays.js';
 
 // One reading of what the owner (or the chat, for the owner) asks to change, for the preview and the save alike:
 // what is shown before and what is stored after can never follow two different sets of checks.
 
 /** What to change; a missing part stays as it is. `null` as minimum stay = none. */
-export interface Changes { rails?: Rails; cleaningFee?: number; minStay?: number | null; seasons?: Season[]; rules?: Partial<Rules> }
+export interface Changes { rails?: Rails; cleaningFee?: number; minStay?: number | null; seasons?: Season[]; rules?: Partial<Rules>; dates?: DateRule[]; stays?: Partial<Stays> }
 
 const isPrice = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 10 && (v as number) <= 10_000;
 const isFee = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1000;
@@ -38,7 +41,7 @@ function readGivenRules(v: unknown): Partial<Rules> | null {
 
 /** The changes asked for, or the names of the fields that are wrong. The range goes as a whole: base, min and max. */
 export function readChanges(body: unknown): Changes | { fields: string[] } {
-  const { base, min, max, cleaning_fee: fee, min_stay: minStay, seasons: givenSeasons, rules: givenRules } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const { base, min, max, cleaning_fee: fee, min_stay: minStay, seasons: givenSeasons, rules: givenRules, dates: givenDates, stays: givenStays } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const changes: Changes = {};
   const fields: string[] = [];
   if ([base, min, max].some((v) => v !== undefined)) {
@@ -51,12 +54,15 @@ export function readChanges(body: unknown): Changes | { fields: string[] } {
   if (minStay !== undefined) { if (minStay === null || isStay(minStay)) changes.minStay = minStay; else fields.push('min_stay'); }
   if (givenSeasons !== undefined) { const s = readSeasons(givenSeasons); if (s) changes.seasons = s; else fields.push('seasons'); }
   if (givenRules !== undefined) { const r = readGivenRules(givenRules); if (r) changes.rules = r; else fields.push('rules'); }
+  if (givenDates !== undefined) { const d = readDates(givenDates, parisClock(new Date()).date); if (d) changes.dates = d; else fields.push('dates'); }
+  if (givenStays !== undefined) { const s = readGivenStays(givenStays); if (s) changes.stays = s; else fields.push('stays'); }
   return fields.length ? { fields } : changes;
 }
 
 export const withChanges = (s: SavedSettings, c: Changes): SavedSettings => ({
   rails: c.rails ?? s.rails, cleaningFee: c.cleaningFee ?? s.cleaningFee, minStay: c.minStay === undefined ? s.minStay : c.minStay,
   seasons: c.seasons ?? s.seasons, rules: { ...s.rules, ...c.rules },
+  dates: c.dates ?? s.dates, stays: { ...s.stays, ...c.stays },
 });
 
 /** Stands for the exact settings: tells whether they moved since someone looked. */

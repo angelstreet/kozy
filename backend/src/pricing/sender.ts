@@ -4,9 +4,10 @@ import { loadCredentials } from '../messaging/access.js';
 import { refusal } from '../routes/bookings.js';
 import { readNights, type Night } from '../routes/calendar.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
-import { limitsOf, seasonOf } from './engine.js';
+import { limitsOf } from './engine.js';
 import { priceWith } from './preview.js';
 import { versionOf } from './settings.js';
+import { minStays } from './stays.js';
 import { findListing, listings } from './pricelabs.js';
 import { buildShadow, HORIZON_NIGHTS, loadPriceLabsKey, loadShadow, sendingState, ShadowError, storedInputs, type SavedSettings } from './shadow.js';
 
@@ -112,7 +113,7 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   const creds = await credentials(userId);
   const shadow = await loadShadow(id, today) ?? await buildShadow(userId, home, today);
   const [calendar, { mode, settings, approved }, push, logged] = await Promise.all([
-    readCalendar(creds, apartment, today), sendingState(id), priceLabsPush(userId, apartment),
+    readCalendar(creds, apartment, today), sendingState(id, today), priceLabsPush(userId, apartment),
     db.execute({
       sql: `SELECT id, stay_date, old_price, old_min_stay, new_price, new_min_stay, result FROM pricing_send_log WHERE id IN (
               SELECT MAX(id) FROM pricing_send_log WHERE property_id = ? AND apartment = ? AND stay_date >= ?
@@ -129,6 +130,8 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   const inputs = approved || stale ? await storedInputs(id, shadow) : null;
   const priced = new Map(inputs ? priceWith(inputs, settings, shadow).nights.map((n) => [n.date, n])
     : shadow.nights.map((n) => [n.date, { price: n.kozy, reasons: n.reasons }]));
+  // Minimum stays follow the bookings of this minute: a gap may have opened or closed since the morning.
+  const stay = minStays(calendar, today, settings), agreedStay = approved && minStays(calendar, today, approved);
   // Night by night, what the approved settings would give today.
   const agreed = inputs && approved && new Map(priceWith(inputs, approved, shadow).nights.map((n) => [n.date, n]));
 
@@ -147,7 +150,7 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
     // The day's prices may be older than the limits, when Smoobu was silent as they were saved: the limits win.
     const { min, max } = limitsOf(n.date, rails, settings.seasons);
     const price = Math.min(max, Math.max(min, kozy.price));
-    const minStay = seasonOf(n.date, settings.seasons)?.min_stay ?? settings.minStay;
+    const minStay = stay.get(n.date)!;
     const change = { date: n.date, old_price: n.price, new_price: price, old_min_stay: n.min_stay, new_min_stay: minStay, reasons: kozy.reasons };
     if (shows(n, price, minStay)) {
       if (!before) right.push({ ...change, held: null });
@@ -160,7 +163,7 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
     const held: Held | null = before && !kept && !untouched ? 'changed_elsewhere'
       // Approved without a range of its own: what it gave then is not known any more, so every night waits.
       : approved && !approved.rails ? 'new_rules'
-      : asAgreed && (asAgreed.price !== price || asAgreed.min_stay !== minStay) ? 'new_rules'
+      : asAgreed && (asAgreed.price !== price || agreedStay!.get(n.date) !== minStay) ? 'new_rules'
       : n.price && Math.abs(price - n.price) / n.price > BIG_CHANGE ? 'big_change' : null;
     changes.push({ ...change, held });
   }

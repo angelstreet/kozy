@@ -10,6 +10,7 @@
 //   4. the night holiday, distance, short gap, busy fortnight
 //   5. limits    steps 2 to 4 together stay within 20 % of the base (`room`), then the owner's lowest and highest price
 
+import { dateRuleOf, type DateRule } from './dates.js';
 import { DEFAULT_RULES, type Rules } from './rules.js';
 
 /** One line of the booking table. A price of 0 or none is an owner block. `bookedOn` = the day it was booked, when known. */
@@ -25,7 +26,7 @@ export interface Rails { base: number; min: number; max: number }
  * What is null follows the home. When two seasons cover a night, the first one counts.
  */
 export interface Season { from: string; to: string; min_price: number | null; max_price: number | null; min_stay: number | null }
-export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling';
+export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling' | 'own_price' | 'own_percent';
 /** What moved a price, for the breakdown: the reasons, the owner's weekend extra, and the room that holds them all together. */
 export type StepKey = Reason | 'weekend_extra' | 'room';
 export interface PricedNight { date: string; price: number; raw: number; reasons: Reason[];
@@ -128,7 +129,7 @@ function lostNights(cancelled: CancelledStay[]): Map<string, CancelledStay[]> {
   return lost;
 }
 
-const isWeekend = (date: string) => { const d = new Date(at(date)).getUTCDay(); return d === 5 || d === 6; };
+export const isWeekend = (date: string) => { const d = new Date(at(date)).getUTCDay(); return d === 5 || d === 6; };
 
 /** Easter Sunday (Gregorian, Meeus). */
 function easter(year: number): number {
@@ -386,7 +387,7 @@ function stepsOf(own: number, parts: Array<[StepKey, number]>, raw: number, pric
  * A price for each night of `calendar`. A date missing from it is unknown: neither free nor taken.
  * `raw` is what the rules give; `price` is the same, held between the property's lowest and highest price.
  */
-export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails; seasons?: Season[]; rules?: Rules }): PricedNight[] {
+export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails; seasons?: Season[]; rules?: Rules; dates?: DateRule[] }): PricedNight[] {
   const { today, calendar, model, rails, rules = DEFAULT_RULES } = input;
   const distances: Distance = { late: rules.late === null ? model.distance.late : rules.late / 100, early: rules.early === null ? model.distance.early : rules.early / 100 };
   const free = new Map(calendar.map((n) => [n.date, n.available]));
@@ -459,15 +460,21 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
 
     if (weekend && rules.weekend) { factor *= 1 + rules.weekend / 100; parts.push(['weekend_extra', 1 + rules.weekend / 100]); }
 
+    const mine = input.dates && dateRuleOf(night.date, input.dates);
+    if (mine?.percent) { factor *= 1 + mine.percent / 100; reasons.push('own_percent'); parts.push(['own_percent', 1 + mine.percent / 100]); }
+
     const own = round(start);
     // Whole euros inside the room, never rounded past it.
-    const raw = clamp(round(own * factor), Math.ceil(own * (1 - rules.room / 100) - 1e-9), Math.floor(own * (1 + rules.room / 100) + 1e-9));
+    const worked = clamp(round(own * factor), Math.ceil(own * (1 - rules.room / 100) - 1e-9), Math.floor(own * (1 + rules.room / 100) + 1e-9));
+    // The owner's own price stands for everything above; only the lowest and highest price still hold.
+    const raw = mine?.price ?? worked;
+    if (mine?.price) { reasons.splice(0, Infinity, 'own_price'); parts.length = 0; }
     const limits = limitsOf(night.date, rails, input.seasons ?? []);
     const price = clamp(raw, limits.min, limits.max);
     if (price > raw) reasons.push('floor');
     if (price < raw) reasons.push('ceiling');
     const use = model.uses.get(shift(night.date, -YEAR));
-    return { date: night.date, price, raw, reasons, steps: stepsOf(own, parts, raw, price), base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null };
+    return { date: night.date, price, raw, reasons, steps: mine?.price ? stepsOf(own, parts, raw, price).map(([k, e]): [StepKey, number] => [k === 'room' ? 'own_price' : k, e]) : stepsOf(own, parts, raw, price), base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null };
   });
 }
 
