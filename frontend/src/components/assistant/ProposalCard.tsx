@@ -7,8 +7,7 @@ export default function ProposalCard({ proposal: p, fr, onConfirm, onCancel }: {
   const heading = {
     booking: fr ? 'Modifier la réservation' : 'Change the booking',
     property: fr ? 'Modifier le logement' : 'Change the property',
-    price_limits: fr ? 'Modifier les limites des prix Kozy' : 'Change Kozy’s price limits',
-  }[p.kind];
+  }[p.kind as 'booking' | 'property'];
   const open = p.state === 'waiting' || p.state === 'saving' || p.state === 'failed';
   return (
     <section className="card p-4 space-y-3" aria-label={heading}>
@@ -28,7 +27,6 @@ export default function ProposalCard({ proposal: p, fr, onConfirm, onCancel }: {
           </div>
         ))}
       </dl>
-      {p.live && <p className="text-sm">{fr ? 'Ce logement est en direct : Kozy enverra les nouveaux prix sur tous les canaux au prochain passage.' : 'This home is live: Kozy sends the new prices to every channel at its next run.'}</p>}
       <div aria-live="polite">
         {p.state === 'done' && <span className="pill bg-tint text-accent"><Check size={14} aria-hidden />{fr ? 'Enregistré' : 'Saved'}</span>}
         {p.state === 'cancelled' && <span className="pill bg-soft text-muted"><X size={14} aria-hidden />{fr ? 'Annulé' : 'Cancelled'}</span>}

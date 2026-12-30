@@ -160,7 +160,7 @@ test('every tool stays inside the owner’s own properties', async () => {
   for (const [name, input] of Object.entries({
     get_booking: { booking_id: 20 }, read_guest_messages: { booking_id: 20 }, get_prices: { ...range, property_id: 2 },
     propose_booking_change: { booking_id: 20, adults: 3 }, propose_property_change: { property_id: 2, cleaning_mins: 60 },
-    propose_price_limits: { property_id: 2, base: 100, min: 50, max: 200 },
+    get_price_details: { property_id: 2 }, propose_price_rules: { property_id: 2, min: 50 }, propose_price_dates: { property_id: 2, periods: [{ from: '2027-05-14', to: '2027-05-16', price: 90 }] },
   })) {
     const r = await tool('owner', name, input);
     assert.equal(r.isError, true, name);
@@ -185,11 +185,9 @@ test('changes are only proposed: nothing is written and Smoobu is not called', a
   assert.ok(!booking.content.includes('+336'));
   const property = await tool('owner', 'propose_property_change', { property_id: 1, checkin_time: '15:00' });
   assert.deepEqual(property.proposal!.changes, [{ field: 'checkin_time', before: '16:00', after: '15:00' }]);
-  assert.equal((await tool('owner', 'propose_price_limits', { property_id: 1, base: 100, min: 60, max: 200 })).proposal!.changes.length, 3);
   for (const bad of [{ booking_id: 10, price: 1 }, { booking_id: 10, checkin_time: '25:00' }, { booking_id: 10, adults: 2 }]) {
     assert.equal((await tool('owner', 'propose_booking_change', bad)).isError, true);
   }
-  assert.equal((await tool('owner', 'propose_price_limits', { property_id: 1, base: 50, min: 60, max: 200 })).isError, true);
   assert.equal((await db.execute('SELECT checkin_time FROM property WHERE id = 1')).rows[0].checkin_time, '16:00');
   assert.equal((await db.execute('SELECT * FROM pricing_settings')).rows.length, 0);
   assert.equal(calls.length, 0);

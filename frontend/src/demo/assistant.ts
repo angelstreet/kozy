@@ -32,12 +32,56 @@ export function freeNights(stays: Stay[], home: string, from: string, to: string
   return free;
 }
 
+const MONTHS = ['january|janvier', 'february|février', 'march|mars', 'april|avril', 'may|mai', 'june|juin', 'july|juillet', 'august|août', 'september|septembre', 'october|octobre', 'november|novembre', 'december|décembre'];
+
+/** The nights a question on prices is about: a day, some days or a month, the next to come. */
+function nightsIn(q: string, now: string): { from: string; to: string } | null {
+  const month = MONTHS.findIndex((m) => new RegExp(`(^|[^a-zéû])(${m})($|[^a-zéû])`).test(q)) + 1;
+  if (!month) return null;
+  const days = q.match(new RegExp(`(\\d{1,2})(?:\\D{1,8}?(\\d{1,2}))?\\s+(?:${MONTHS[month - 1]})`));
+  const at = (year: number, day: number) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const last = (year: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const span = (year: number) => ({ from: at(year, days ? Number(days[1]) : 1), to: at(year, days ? Number(days[2] ?? days[1]) : last(year)) });
+  const year = Number(now.slice(0, 4));
+  return span(year).to >= now ? span(year) : span(year + 1);
+}
+
+/** Questions on prices, on the Prices page. */
+function pricePlan(q: string, home: number, fr: boolean): Plan | null {
+  const when = nightsIn(q, today());
+  const price = q.replace(/\s/g, ' ').match(/(\d+) ?€|€ ?(\d+)/);
+  const ready: Answer = (d) => [
+    d.stopped && (fr ? 'Vos limites ne le permettent pas. Voici le plus proche.' : 'Your limits do not allow that. Here is the nearest.'),
+    fr ? `${d.free_nights_with_a_new_price} prix changent. Rien n’est enregistré : regardez d’abord.` : `${d.free_nights_with_a_new_price} prices change. Nothing is saved: have a look first.`,
+  ].filter(Boolean).join(' ');
+  const rules = (input: Record<string, unknown>): Plan => ({ tool: 'propose_price_rules', input: { property_id: home, ...input }, answer: ready });
+  const dates = (period: Record<string, unknown>): Plan => ({ tool: 'propose_price_dates', input: { property_id: home, periods: [{ ...when, ...period }] }, answer: ready });
+  if (/why|pourquoi/.test(q) && when) {
+    return { tool: 'get_price_details', input: { property_id: home, from: when.from, to: addDays(when.from, 1) }, answer: (d) => {
+      const n = d.nights[0];
+      if (n.state !== 'free') return fr ? 'Cette nuit n’est pas libre : son prix ne change plus.' : 'That night is not free: its price no longer changes.';
+      const up = Object.values(n.steps as Record<string, number>).reduce((t, by) => t + by, 0);
+      const start = n.start_is.startsWith('last year') ? (fr ? 'le prix de l’an dernier' : 'last year’s price') : (fr ? 'le prix habituel' : 'the usual price');
+      return fr ? `**${n.price} €** : ${start}, ${n.starts_from} €, puis ${up < 0 ? '−' : '+'}${Math.abs(up)} € de règles. Le détail est sur le calendrier.`
+        : `**${n.price} €**: ${start}, ${n.starts_from} €, then ${up < 0 ? '−' : '+'}${Math.abs(up)} € from the rules. The calendar shows each step.`;
+    } };
+  }
+  if (/last minute|dernière minute/.test(q)) return rules({ late: 3 });
+  if (/gap|creux/.test(q)) return rules({ short_gaps_from: 2 });
+  if (when && /double/.test(q)) return dates({ percent: 100 });
+  if (when && price) return dates({ price: Number(price[1] ?? price[2]) });
+  return null;
+}
+
 /** What to look up for a question, and how to say it. Null: not one the demo knows. */
-function plan(question: string, homes: Home[], fr: boolean): Plan | null {
+function plan(question: string, homes: Home[], fr: boolean, onScreen?: number): Plan | null {
   const q = question.toLowerCase();
   const has = (words: RegExp) => words.test(q);
   const now = today();
   const home = homes.find((h) => h.name.toLowerCase().split(' ').some((word) => word.length > 3 && q.includes(word)));
+  const priced = home?.id ?? onScreen ?? homes[0]?.id;
+  const onPrices = priced ? pricePlan(q, priced, fr) : null;
+  if (onPrices) return onPrices;
   const only = home ? { property_id: home.id } : {};
   const say = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(fr ? 'fr-FR' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' });
   const euros = (n: number) => `${Math.round(n).toLocaleString(fr ? 'fr-FR' : 'en-GB')} €`;
@@ -105,7 +149,7 @@ export function startSession(_config: unknown, system: string, _tools: unknown, 
       if (result.isError) return end(fr ? 'Rien à changer : c’est déjà le cas.' : 'Nothing to change: it is already so.');
       const data = JSON.parse(result.content);
       if (turn === 2) {
-        chosen = plan(question, data, fr);
+        chosen = plan(question, data, fr, Number(system.match(/prices of property (\d+)/)?.[1]) || undefined);
         if (chosen) return use(chosen.tool, chosen.input);
         return end(fr
           ? 'Dans la démo, je réponds sans IA à quelques questions : arrivées, revenus, nuits libres, ménages, paiements, messages en attente. Je peux aussi préparer un changement, par exemple « arrivée à 17:00 au Studio ». Avec votre clé IA, l’assistant répond à tout.'

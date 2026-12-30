@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEvent, compare, readEvents, saveRequest, toHistory, type ChatEvent, type Item, type Proposal } from './chat.ts';
+import { applyEvent, compare, draftOf, readEvents, settingsAfter, saveRequest, toHistory, type ChatEvent, type Item, type PriceProposal, type Proposal } from './chat.ts';
 
 const stream = (...chunks: Uint8Array[]) => new ReadableStream<Uint8Array>({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } });
 const read = async (...chunks: Uint8Array[]) => { const seen: ChatEvent[] = []; await readEvents(stream(...chunks), (e) => seen.push(e)); return seen; };
@@ -35,6 +35,20 @@ test('an old card does not write over a newer edit', () => {
 
 test('a confirmed proposal uses the normal edit route', () => {
   assert.deepEqual(saveRequest(proposal), { path: '/bookings/7', method: 'PATCH', body: { adults: 3, phone: '+33611111111' } });
-  const limits = saveRequest({ ...proposal, kind: 'price_limits', changes: [{ field: 'min', before: 70, after: 80 }] });
-  assert.deepEqual(limits, { path: '/properties/7/pricing/settings', method: 'PUT', body: { min: 80, source: 'chat' } });
+});
+
+test('a change of prices is a draft for the Prices page, and the model reads what became of it', () => {
+  const before = { base: 100, min: 80, max: 200, own_range: false, rules: { late: null, gap: 10 }, stays: { gaps: 0 }, dates: [], seasons: [] } as any;
+  const prices: PriceProposal = { patch: { base: 100, min: 80, max: 200, rules: { late: 3 } }, before, version: 'v', stopped: [], prices: 4, average: 2, stays: 0 };
+  // The limits were Kozy's own: named by the owner, they are kept, even when equal.
+  assert.equal(draftOf(prices).own_range, true);
+  assert.equal(draftOf({ ...prices, before: { ...before, own_range: true } }).own_range, undefined);
+  assert.equal(draftOf({ ...prices, patch: { rules: { late: 3 } } }).own_range, undefined);
+  assert.deepEqual(settingsAfter(prices).rules, { late: 3, gap: 10 });
+  let items: Item[] = [{ role: 'user', text: 'Cut less' }, { role: 'assistant', text: '', proposals: [] }];
+  items = applyEvent(items, { type: 'proposal', proposal: { kind: 'prices', id: 9, title: 'Flat', changes: [], prices } });
+  items = applyEvent(items, { type: 'night', night: { id: 9, date: '2027-05-14' } });
+  assert.deepEqual((items[1] as any).night, { id: 9, date: '2027-05-14' });
+  (items[1] as any).proposals[0].state = 'outdated';
+  assert.match(toHistory(items)[1].text, /prices of property 9: .*"late":3.* out of date, not saved/);
 });
