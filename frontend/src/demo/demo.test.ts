@@ -77,6 +77,8 @@ test('Kozy prices go live in the demo: a range, PriceLabs stopped, the list appr
   assert.equal((await send('PUT', '/properties/3/pricing/pricelabs-push', { on: false })).status, 200);
   const { plan } = await push();
   assert.ok(plan.changes.length > 0 && !plan.blockers.length);
+  const draft = (await send('POST', '/properties/3/pricing/preview', { rules: { late: 0, month: 0 } })).body;
+  assert.ok(draft.nights.some((n: any) => n.next), 'the preview shows a changed rule');
   assert.equal((await send('POST', '/properties/3/pricing/push/send', { plan_id: plan.plan_id })).status, 200);
   const after = await push();
   assert.deepEqual([after.mode, after.plan.changes.length], ['live', 0]);

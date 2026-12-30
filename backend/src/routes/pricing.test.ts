@@ -593,7 +593,7 @@ test('preview: other settings, night by night, without storing, sending or askin
   const same = (await req('owner', 'POST', PREVIEW, {})).body;
   assert.deepEqual(same.nights.map((n: any) => [n.date, n.now.price]), stored.nights.map((n: any) => [n.date, n.kozy]), 'the saved settings give the day’s prices');
   assert.ok(same.nights.every((n: any) => !n.next && n.now.min_stay === 3 && n.shown_min_stay === 2));
-  assert.ok(same.nights.every((n: any) => n.base + n.now.steps.reduce((s: number, [, e]: any) => s + e, 0) === n.now.price), 'the steps add up');
+  assert.ok(same.nights.every((n: any) => n.now.base + n.now.steps.reduce((s: number, [, e]: any) => s + e, 0) === n.now.price), 'the steps add up');
   assert.deepEqual([same.settings.min, same.settings.own_range, same.settings.rules.room, same.learnt], [50, true, 20, { late: 15, early: 5 }]);
 
   const cut = (await req('owner', 'POST', PREVIEW, { rules: { late: 0 }, base: 100, min: 50, max: 104 })).body;
@@ -609,4 +609,20 @@ test('preview: other settings, night by night, without storing, sending or askin
   assert.equal((await req('owner', 'POST', '/api/properties/2/pricing/preview', {})).status, 404, 'another owner’s home');
   assert.equal(calls.length, 0);
   assert.deepEqual((await db.execute('SELECT * FROM pricing_settings')).rows, before.rows);
+});
+
+test('preview of a home without a range: the range follows the cleaning fee, as it will once saved', async () => {
+  // Two years sold: enough for a range from last year.
+  for (let i = 0; i < 100; i++) {
+    await db.execute({ sql: "INSERT INTO booking (property_id, reference_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, ?, ?)",
+      args: [`p${i}`, plus(-7 * (i + 1)), plus(-7 * (i + 1) + 5), 500 + (i % 9) * 40] });
+  }
+  const added = (n: any) => n.base + n.steps.reduce((s: number, [, e]: any) => s + e, 0) === n.price;
+  assert.equal((await req('owner', 'GET', '/api/properties/1/pricing')).body.rails_source, 'last_year');
+  const draft = (await req('owner', 'POST', '/api/properties/1/pricing/preview', { cleaning_fee: 100 })).body;
+  assert.ok(draft.nights.every((n: any) => added(n.now) && (!n.next || added(n.next))));
+  assert.ok(draft.nights.filter((n: any) => n.next).length > 200);
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { cleaning_fee: 100 });
+  const saved = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  assert.deepEqual(draft.nights.map((n: any) => (n.next ?? n.now).price), saved.nights.map((n: any) => n.kozy));
 });
