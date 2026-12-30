@@ -33,7 +33,7 @@ export default function Messages() {
   const close = useCallback(() => setParams({}), [setParams]);
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6">
       {/* On a phone an open conversation takes the whole screen. */}
       <div className={booking ? 'hidden lg:block' : ''}>
         <h1 className="page-title">Messages</h1>

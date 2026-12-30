@@ -99,7 +99,7 @@ export default function Cleaners() {
 
   return (
     <div className="p-4">
-      <div className="flex items-center justify-between mb-6">
+      <div className="top-row flex items-center justify-between mb-6">
         <h1 className="page-title">{t('cleaners', lang)}</h1>
         <button onClick={() => setView('add')} aria-label={lang === 'fr' ? 'Ajouter' : 'Add'} className="bg-accent text-accent-ink w-11 h-11 flex items-center justify-center rounded-xl shadow-sm hover:bg-accent-hover transition-colors">
           <Plus size={20} />
@@ -204,7 +204,7 @@ function CleanerDetail({
         <button onClick={onEdit} className="text-accent hover:text-accent p-1">
           <Pencil size={18} />
         </button>
-        <button onClick={handleDelete} disabled={deleting} className="text-danger hover:text-red-400 p-1">
+        <button onClick={handleDelete} disabled={deleting} className="top-row text-danger hover:text-red-400 p-1">
           {deleting ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}
         </button>
       </header>

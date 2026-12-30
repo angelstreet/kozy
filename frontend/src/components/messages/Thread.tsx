@@ -75,7 +75,7 @@ export default function Thread({ bookingRef, fr, replies, onBack, onOpened, onSe
 
   return (
     <section aria-label={booking ? (fr ? `Conversation avec ${booking.guestName}` : `Conversation with ${booking.guestName}`) : 'Conversation'}
-      className="card flex flex-col overflow-hidden h-[calc(100dvh-10.5rem)] lg:h-[calc(100dvh-13rem)] min-h-[440px]">
+      className="card flex flex-col overflow-hidden h-[calc(100dvh-10.5rem)] lg:h-[calc(100dvh-9rem)] min-h-[440px]">
       <header className="flex items-center gap-1 border-b border-line px-1.5 py-1.5">
         <button type="button" className="icon-btn flex-none" onClick={onBack} aria-label={fr ? 'Retour aux conversations' : 'Back to conversations'} title={fr ? 'Retour' : 'Back'}>
           <ArrowLeft size={20} strokeWidth={1.75} aria-hidden />

@@ -70,8 +70,8 @@ export default function Task() {
 
   return (
     <div className="max-w-[640px] mx-auto pb-8">
-      <div className="sticky top-14 lg:top-16 z-20 bg-page border-b border-line">
-        <div className="px-2 h-14 flex items-center gap-1">
+      <div className="sticky top-14 lg:top-0 z-20 bg-page border-b border-line">
+        <div className="top-row px-2 h-14 flex items-center gap-1">
           <Link to="/c/schedule" className="icon-btn" aria-label={fr ? 'Retour au planning' : 'Back to planning'}><ChevronLeft size={20} /></Link>
           <div className="flex-1 min-w-0">
             <p className="font-semibold truncate">{t.label}{done ? (fr ? ' · fait' : ' · done') : ''}</p>
