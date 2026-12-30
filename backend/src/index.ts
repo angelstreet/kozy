@@ -20,6 +20,7 @@ import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
 import pricingRoutes from './routes/pricing.js';
 import pricingPushRoutes from './routes/pricing-push.js';
+import pricingDailyRoutes from './routes/pricing-daily.js';
 import assistantRoutes from './routes/assistant.js';
 import { PROPERTY_FIELDS } from './assistant/tools.js';
 
@@ -42,6 +43,7 @@ app.use('/api/*', async (c, next) => {
       path.startsWith('/api/dev/') ||
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
       path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' || path === '/api/pricing/push' ||
+      path === '/api/pricing/daily' || path === '/api/pricing/status' ||
       path.startsWith('/api/cleaning/cron/') || path === '/api/whatsapp/cron/sync' || path === '/api/whatsapp/cron/alert' || path.startsWith('/api/s/')) {
     return next();
   }
@@ -69,6 +71,7 @@ app.route('', bookingRoutes);
 app.route('', calendarRoutes);
 app.route('', pricingRoutes);
 app.route('', pricingPushRoutes);
+app.route('', pricingDailyRoutes);
 app.route('', assistantRoutes);
 
 // Properties (filtered by userId)

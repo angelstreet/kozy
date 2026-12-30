@@ -32,7 +32,7 @@ export interface SendResult { status: 'ok' | 'failed'; error: string | null; sen
 
 /** Beyond this share of the price shown, up or down, the owner looks first. */
 export const BIG_CHANGE = 0.25;
-/** The whole call lives 60 s (api/index.ts). Nothing is sent after START_BY_MS, and the answer is written before END_BY_MS. */
+/** One home gets 60 s, also in the daily run of all homes (routes/pricing-daily.ts). Nothing is sent after START_BY_MS, and the answer is written before END_BY_MS. */
 const START_BY_MS = 32_000;
 const END_BY_MS = 50_000;
 const POST_TIMEOUT_MS = 12_000;

@@ -123,12 +123,13 @@ PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
       range comes from last year too, not from PriceLabs. The Prices page opens on a calendar: Kozy's price, last year's
       under it, and the year month by month.
 - [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
-      openclaw (`scripts/openclaw/kozy-pricing-run.sh` → `POST /api/pricing/run`), so the PriceLabs and
+      Kozy's own timer, so the PriceLabs and
       market figures stay after PriceLabs is cancelled. PriceLabs key: per owner, encrypted, read only.
 - [x] Sending to Smoobu (2026-12-30, `pricing/sender.ts`, `routes/pricing-push.ts`): off / test / live per home, on the
       Prices page. Live only by approving the exact list of prices; refused while PriceLabs still sends for the home
-      (Kozy can switch that off and on through PriceLabs' API) or without a range of the owner's own. Daily run by the
-      same openclaw script; it holds back changes above 25 % and prices changed by hand. Every price sent is kept in
+      (Kozy can switch that off and on through PriceLabs' API) or without a range of the owner's own. Daily run by
+      Kozy's own timer (`crons` in `vercel.json` → `GET /api/pricing/daily`, 04:20 UTC, again at 10:20 and 16:20 for homes that
+      failed); openclaw only watches it and sends the Telegram alerts (`scripts/openclaw/kozy-pricing-check.py`). It holds back changes above 25 % and prices changed by hand. Every price sent is kept in
       `pricing_send_log`. Minimum stay and seasons (own lowest / highest price, minimum stay) per home.
 - [ ] Compare 4–6 weeks: Kozy vs PriceLabs recommendations vs what actually books (a report on the snapshots).
 - [ ] Cancel PriceLabs once Kozy prices have matched or beaten it for a full month.
