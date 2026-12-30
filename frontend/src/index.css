@@ -26,6 +26,7 @@
   --danger-tint: 252 232 230;
   --air: 184 67 15;
   --air-tint: 251 230 220;
+  --top-actions: 13rem;
 }
 .dark {
   color-scheme: dark;
@@ -68,6 +69,15 @@
   .chip { @apply inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full border border-line bg-surface text-[13px] font-semibold text-ink whitespace-nowrap; }
   .chip-on { @apply border-accent bg-tint text-accent; }
   .page-title { @apply text-[26px] leading-tight font-semibold; }
+  /* The first line of a page shares its height with the buttons at the top right (Layout). Keeps clear of them,
+     by no more than they reach into the centred 1120px column. */
+  @screen lg {
+    .beside-actions { padding-right: max(1rem, calc(var(--top-actions) - max(0px, (100vw - 4rem - 1120px) / 2))) !important; }
+    .beside-actions-full { padding-right: var(--top-actions) !important; }
+  }
+  @screen xl {
+    .beside-actions { padding-right: max(1rem, calc(var(--top-actions) - max(0px, (100vw - 15rem - 1120px) / 2))) !important; }
+  }
   .section-title { @apply text-[15px] font-semibold; }
 }
 

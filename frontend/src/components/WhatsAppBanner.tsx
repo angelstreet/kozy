@@ -50,7 +50,7 @@ export default function WhatsAppBanner() {
   const close = () => { localStorage.setItem(store, problem); setClosed(problem); };
 
   return (
-    <div role="status" className={`flex items-center gap-2 pl-4 pr-2 lg:px-6 min-h-[48px] py-0.5 text-sm ${problem === 'link' ? 'bg-tint text-accent' : 'bg-warn-tint text-warn'}`}>
+    <div role="status" className={`flex items-center gap-2 pl-4 pr-2 lg:px-6 beside-actions-full min-h-[48px] lg:min-h-[64px] py-0.5 text-sm ${problem === 'link' ? 'bg-tint text-accent' : 'bg-warn-tint text-warn'}`}>
       <Icon size={20} strokeWidth={1.75} className="flex-none" aria-hidden />
       <p className="flex-1 min-w-0">{title}</p>
       <Link to="/more#whatsapp" className="min-h-[44px] px-2 flex items-center font-semibold underline underline-offset-4">{action}</Link>

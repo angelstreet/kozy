@@ -90,7 +90,7 @@ export default function Cleaners() {
 
   return (
     <div className="p-4">
-      <div className="flex items-center justify-between mb-6">
+      <div className="beside-actions flex items-center justify-between mb-6">
         <h1 className="page-title">{t('cleaners', lang)}</h1>
         <button onClick={() => setView('add')} aria-label={lang === 'fr' ? 'Ajouter' : 'Add'} className="bg-accent text-accent-ink w-11 h-11 flex items-center justify-center rounded-xl shadow-sm hover:bg-accent-hover transition-colors">
           <Plus size={20} />
@@ -189,7 +189,7 @@ function CleanerDetail({
 
   return (
     <div className="min-h-screen bg-page text-ink">
-      <header className="flex items-center gap-3 px-4 py-3 bg-surface border-b">
+      <header className="beside-actions flex items-center gap-3 px-4 py-3 bg-surface border-b">
         <button onClick={onBack}><ArrowLeft size={20} /></button>
         <h1 className="font-semibold text-lg flex-1 truncate">{cleaner.name}</h1>
         <button onClick={onEdit} className="text-accent hover:text-accent p-1">
@@ -341,7 +341,7 @@ function CleanerForm({ cleaner, properties, onClose }: {
 
   return (
     <div className="min-h-screen bg-page text-ink">
-      <header className="flex items-center gap-3 px-4 py-3 bg-surface border-b">
+      <header className="beside-actions flex items-center gap-3 px-4 py-3 bg-surface border-b">
         <button onClick={onClose}><ArrowLeft size={20} /></button>
         <h1 className="font-semibold text-lg">{isEdit ? 'Edit Cleaner' : 'Add Cleaner'}</h1>
       </header>
