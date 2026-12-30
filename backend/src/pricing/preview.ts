@@ -1,5 +1,6 @@
-import { learn, priceNights, railsFromLastYear, seasonOf, type PricedNight, type Rails } from './engine.js';
+import { learn, priceNights, railsFromLastYear, type PricedNight, type Rails } from './engine.js';
 import { versionOf, withChanges, type Changes } from './settings.js';
+import { minStays } from './stays.js';
 import { buildShadow, loadShadow, savedSettings, storedInputs, type SavedSettings, type Shadow } from './shadow.js';
 
 // The prices under other settings, next to those under the saved ones. From what is kept of the day: no call to Smoobu.
@@ -28,7 +29,7 @@ export interface Preview {
 
 /** The settings as the page and the save route write them. The range is the one in use, also when the owner saved none. */
 export const publicSettings = (s: SavedSettings, rails: Rails) => ({
-  ...rails, own_range: s.rails !== null, cleaning_fee: s.cleaningFee, min_stay: s.minStay, seasons: s.seasons, rules: s.rules,
+  ...rails, own_range: s.rails !== null, cleaning_fee: s.cleaningFee, min_stay: s.minStay, seasons: s.seasons, rules: s.rules, dates: s.dates, stays: s.stays,
 });
 
 type Inputs = Awaited<ReturnType<typeof storedInputs>>;
@@ -38,8 +39,9 @@ export function priceWith(inputs: Inputs, settings: SavedSettings, shadow: Pick<
   const model = learn({ today, cleaningFee: settings.cleaningFee, ...stays });
   // Without a range of the owner's own it follows last year's prices, so the cleaning fee too: as when the day's prices are made.
   const rails = settings.rails ?? railsFromLastYear(calendar, model) ?? shadow.rails;
-  const nights = priceNights({ today, calendar, model, rails, seasons: settings.seasons, rules: settings.rules });
-  return { model, rails, nights: nights.map((n) => ({ ...n, min_stay: seasonOf(n.date, settings.seasons)?.min_stay ?? settings.minStay })) };
+  const nights = priceNights({ today, calendar, model, rails, seasons: settings.seasons, rules: settings.rules, dates: settings.dates });
+  const stay = minStays(calendar, today, settings);
+  return { model, rails, nights: nights.map((n) => ({ ...n, min_stay: stay.get(n.date)! })) };
 }
 
 export async function previewPrices(userId: string, home: { id: number; smoobu_apartment_id: number }, today: string, changes: Changes): Promise<Preview> {

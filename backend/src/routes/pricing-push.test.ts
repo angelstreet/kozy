@@ -545,3 +545,41 @@ test('other nights sent while the moved ones are booked do not approve the new s
   await nextRun();
   assert.deepEqual([(await daily()).sent, writes.length, (await planNow()).new_rules], [0, 0, true]);
 });
+
+test('live home: an own price or a shorter gap waits, goes out once approved, and the gap follows the bookings', async () => {
+  await saveRange(60, 120);
+  await put({ min_stay: 3 });
+  await goLive();
+  // Two free nights between two bookings: nothing is lowered until the owner allows it.
+  for (const i of [100, 103]) shown.get(plus(i))!.available = 0;
+  assert.equal((await planNow()).changes.length, 0);
+  await put({ dates: [{ from: plus(200), to: plus(200), price: 119 }], stays: { gaps: 1 } });
+  const plan = await planNow();
+  assert.deepEqual(plan.changes.map((c: any) => [c.date, c.new_min_stay, c.held]), [[plus(101), 2, 'new_rules'], [plus(102), 2, 'new_rules'], [plus(200), 3, 'new_rules']]);
+  assert.deepEqual([(await daily()).sent, writes.length], [0, 0]);
+  assert.equal((await send(plan)).status, 200);
+  assert.equal(shown.get(plus(200))!.price, 119);
+  // One booking is cancelled: the nights are no gap any more, and get the usual minimum stay back.
+  shown.get(plus(103))!.available = 1;
+  writes = [];
+  await nextRun();
+  assert.equal((await daily()).status, 'ok');
+  assert.deepEqual([shown.get(plus(101))!.min_length_of_stay, shown.get(plus(102))!.min_length_of_stay], [3, 3]);
+});
+
+test('live home: dates gone by, dropped at the next save, leave nothing to approve', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  const ahead = { from: plus(200), to: plus(200), price: 119 };
+  await put({ dates: [ahead] });
+  assert.equal((await send(await planNow())).status, 200);
+  // As if one more date had been approved with it, now in the past.
+  const old = { from: plus(-9), to: plus(-8), price: 90, percent: null };
+  const { approved } = (await db.execute('SELECT approved FROM pricing_push')).rows[0] as any;
+  const settings = JSON.parse(approved);
+  await db.execute({ sql: 'UPDATE pricing_push SET approved = ?', args: [JSON.stringify({ ...settings, dates: [old, ...settings.dates] })] });
+  await put({ dates: [ahead] });
+  assert.deepEqual([(await planNow()).new_rules, (await planNow()).changes.length], [false, 0]);
+  await put({ dates: [{ ...ahead, price: 118 }] });
+  assert.equal((await planNow()).new_rules, true);
+});

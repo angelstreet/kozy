@@ -62,7 +62,7 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
   const expected = body?.version;
   if (expected !== undefined && typeof expected !== 'string') return c.json({ error: 'invalid', fields: ['version'] }, 400);
   if (!Object.keys(changes).length) return c.json({ error: 'invalid', fields: ['base', 'min', 'max'] }, 400);
-  const { rails, cleaningFee: fee, minStay, seasons, rules } = changes;
+  const { rails, cleaningFee: fee, minStay, seasons, rules, dates, stays } = changes;
   const id = Number(property.id);
   const saved = await savedSettings(id);
   // The page sends the settings its preview was made from: changed since, what the owner saw is not what they would get.
@@ -78,6 +78,8 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
     ...(minStay !== undefined ? [{ sql: "UPDATE pricing_settings SET min_stay = ?, updated_at = datetime('now') WHERE property_id = ?", args: [minStay, id] }] : []),
     ...(seasons ? [{ sql: "UPDATE pricing_settings SET seasons = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify(seasons), id] }] : []),
     ...(rules ? [{ sql: "UPDATE pricing_settings SET rules = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify({ ...saved.rules, ...rules }), id] }] : []),
+    ...(dates ? [{ sql: "UPDATE pricing_settings SET dates = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify(dates), id] }] : []),
+    ...(stays ? [{ sql: "UPDATE pricing_settings SET stays = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify({ ...saved.stays, ...stays }), id] }] : []),
   ], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
