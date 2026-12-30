@@ -61,13 +61,13 @@ export const signed = (p: number) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.
 export const blanksBefore = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
 
 export interface MonthRow { month: string; nights: number; sold: number; lastYear: number | null; kozy: number | null; change: number | null }
-/** Month by month: nights sold and average paid last year, Kozy's average for all nights, and the change on the nights sold. */
+/** Month by month: nights sold and average paid last year, Kozy's average for those same nights (all nights when none was sold), and the change. */
 export function yearRows(nights: PricingNight[]): MonthRow[] {
   return monthsOf(nights).map((month) => {
     const own = nights.filter((n) => n.date.startsWith(month));
     const sold = own.filter((n) => n.last_year !== null);
-    const lastYear = average(sold.map((n) => n.last_year)), kozy = average(own.map((n) => n.kozy));
-    return { month, nights: own.length, sold: sold.length, lastYear, kozy, change: percent(average(sold.map((n) => n.kozy)), lastYear) };
+    const lastYear = average(sold.map((n) => n.last_year)), kozy = average((sold.length ? sold : own).map((n) => n.kozy));
+    return { month, nights: own.length, sold: sold.length, lastYear, kozy, change: percent(kozy, lastYear) };
   });
 }
 
