@@ -60,6 +60,8 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/routes/`: the newer routes, one file per subject. Put new ones here and register them in `index.ts`.
 - `backend/src/{assistant,cleaning,messaging,pricing}/`: the logic behind those routes. The assistant only proposes
   changes: the owner confirms, and the app calls the normal edit route.
+- `backend/src/law/` and `backend/data/law/`: French housing and labour law for the assistant, copied from the official texts by a
+  weekly job. Do not edit them here: the next copy replaces them.
 - `backend/src/db.ts` and `migrations/`: schema. Migrations run at startup, so each must be safe to run again.
 - `backend/src/clerk-middleware.ts`: with `CLERK_SECRET_KEY`, Clerk; without it, the `X-Local-User-Id` header, or `dev-user`.
 - `frontend/src/App.tsx`: pages and routes. `pages/owner/` and `pages/cleaner/` are the two roles.

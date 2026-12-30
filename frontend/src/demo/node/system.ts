@@ -6,6 +6,9 @@ export default {
   join: (...parts: string[]) => parts.join('/'),
 };
 
+export const existsSync = () => false;
+export const readFileSync = () => '';
+
 export const verifyToken = async () => { throw new Error('No sign-in in the demo'); };
 export const createClerkClient = () => { throw new Error('No sign-in in the demo'); };
 export const serve = () => {};
