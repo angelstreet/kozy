@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api';
+import CleaningStatusBadge from '@/components/CleaningStatusBadge';
 import { AuthImage, fmtDate, reportLabel } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
 import { defaultText } from '@/i18n/checklistDefaults';
@@ -83,8 +84,10 @@ export default function CleaningActivity({ cleanerId }: { cleanerId: number | nu
               </span>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold truncate first-letter:uppercase">{t.date === a.today ? (fr ? 'Aujourd’hui' : 'Today') : fmtDate(t.date, fr)} · {t.property}</p>
-                <p className="text-xs text-muted">{t.cleaner || '—'} · {done ? (fr ? 'fait' : 'done') : t.startedAt ? (fr ? 'en cours' : 'in progress') : (fr ? 'pas commencé' : 'not started')}
-                  {t.reports > 0 ? ` · ${t.reports} ${fr ? 'signalement(s)' : 'report(s)'}` : ''}</p>
+                <p className="text-xs text-muted flex items-center gap-2 flex-wrap">
+                  <span className="truncate">{t.cleaner || '—'}{t.reports > 0 ? ` · ${t.reports} ${fr ? 'signalement(s)' : 'report(s)'}` : ''}</span>
+                  <CleaningStatusBadge status={t.status} lang={lang} />
+                </p>
               </div>
               <ChevronRight size={16} className="text-muted" aria-hidden />
             </Link>

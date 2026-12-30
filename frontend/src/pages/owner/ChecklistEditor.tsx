@@ -128,8 +128,8 @@ export default function ChecklistEditor() {
         {steps && tab === 'steps' && (
           <>
             <p className="text-sm text-muted">{fr
-              ? 'Ce que l’agent coche à chaque ménage. L’appareil photo demande une photo pour l’étape ; la photo de référence montre le résultat attendu.'
-              : 'What the cleaner ticks at each cleaning. The camera asks for a photo on that step; the reference photo shows the expected result.'}</p>
+              ? 'Ce que l’agent coche à chaque ménage. Une étape avec photo propose à l’agent d’en ajouter une, facultative ; la photo de référence montre le résultat attendu.'
+              : 'What the cleaner ticks at each cleaning. A step with photo lets the cleaner add an optional photo; the reference photo shows the expected result.'}</p>
             {rooms.map((r, ri) => (
               <section key={r.room} className="card overflow-hidden">
                 <div className="px-3 py-2 flex items-center gap-1 border-b border-line">
@@ -145,7 +145,7 @@ export default function ChecklistEditor() {
                     <div className="flex items-center gap-0.5 flex-wrap">
                       <button onClick={() => patch(s, { needsPhoto: !s.needsPhoto })} aria-pressed={s.needsPhoto}
                         className={`chip min-h-[32px] px-2.5 ${s.needsPhoto ? 'chip-on' : 'text-muted'}`}>
-                        <Camera size={14} aria-hidden />{s.needsPhoto ? (fr ? 'Photo obligatoire' : 'Photo required') : (fr ? 'Sans photo' : 'No photo')}
+                        <Camera size={14} aria-hidden />{s.needsPhoto ? (fr ? 'Avec photo' : 'With photo') : (fr ? 'Sans photo' : 'No photo')}
                       </button>
                       {s.needsPhoto && pid && (
                         <>

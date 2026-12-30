@@ -13,7 +13,7 @@ export interface VisitTask {
 export interface Report { id: number; type: string; what: string; note: string | null; photoId: number | null; status: string; createdAt: string }
 export interface VisitDetail {
   task: VisitTask; rooms: { room: string; steps: Step[] }[]; reports: Report[];
-  progress: { done: number; total: number; photos: number; photosNeeded: number };
+  progress: { done: number; total: number; photos: number; photoSteps: number };
 }
 
 export const REPORT_TYPES: { id: string; fr: [string, string]; en: [string, string]; example: { fr: string; en: string } }[] = [
