@@ -1,11 +1,12 @@
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
+import { useData } from '@/hooks/useData';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import CleanerMessages from '@/components/CleanerMessages';
 import CleaningActivity from '@/components/CleaningActivity';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, ArrowLeft, ArrowRight, Check, Loader2, X, Phone, Mail, Pencil, Trash2, ChevronRight, Users, Sparkles } from 'lucide-react';
 
@@ -27,25 +28,15 @@ interface CleanerDetail extends Cleaner {
 // ─── Main Cleaners Page ───────────────────────────────────────────────────────
 
 export default function Cleaners() {
-  const { lang, fetchCached, invalidateCache } = useApp();
-  const { properties, loading: propLoading, isEmpty } = useProperties();
-  const [cleaners, setCleaners] = useState<Cleaner[]>([]);
+  const { lang } = useApp();
   const fr = lang === 'fr';
+  const { properties, loading: propLoading, isEmpty } = useProperties();
+  const { data, loading, refresh: loadCleaners } = useData<Cleaner[]>('/cleaners');
+  const cleaners = Array.isArray(data) ? data : [];
   const [cleanerFilter, setCleanerFilter] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'add' | 'detail' | 'edit'>('list');
   const [selected, setSelected] = useState<CleanerDetail | null>(null);
-
-  const loadCleaners = async () => {
-    try {
-      const data = await fetchCached('/cleaners', true);
-      setCleaners(data);
-      setCleanerFilter(id => (id !== null && !data.some((c: Cleaner) => c.id === id) ? null : id));
-    } catch {}
-    setLoading(false);
-  };
-
-  useEffect(() => { loadCleaners(); }, []);
+  const activeFilter = cleanerFilter !== null && cleaners.some(c => c.id === cleanerFilter) ? cleanerFilter : null;
 
   if (loading || propLoading) return <div className="p-4 text-center text-muted pt-20">{lang === 'fr' ? 'Chargement…' : 'Loading…'}</div>;
 
@@ -142,18 +133,18 @@ export default function Cleaners() {
       <div className="mt-8 space-y-3">
         {cleaners.length > 1 && (
           <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label={fr ? 'Filtrer par agent de ménage' : 'Filter by cleaner'}>
-            <button type="button" onClick={() => setCleanerFilter(null)} aria-pressed={cleanerFilter === null}
-              className={`chip min-h-[44px] px-4 ${cleanerFilter === null ? 'chip-on' : ''}`}>{fr ? 'Tous' : 'All'}</button>
+            <button type="button" onClick={() => setCleanerFilter(null)} aria-pressed={activeFilter === null}
+              className={`chip min-h-[44px] px-4 ${activeFilter === null ? 'chip-on' : ''}`}>{fr ? 'Tous' : 'All'}</button>
             {cleaners.map(c => (
-              <button key={c.id} type="button" onClick={() => setCleanerFilter(c.id)} aria-pressed={cleanerFilter === c.id}
-                className={`chip min-h-[44px] px-4 ${cleanerFilter === c.id ? 'chip-on' : ''}`}>{c.name}</button>
+              <button key={c.id} type="button" onClick={() => setCleanerFilter(c.id)} aria-pressed={activeFilter === c.id}
+                className={`chip min-h-[44px] px-4 ${activeFilter === c.id ? 'chip-on' : ''}`}>{c.name}</button>
             ))}
           </div>
         )}
-        <CleaningActivity cleanerId={cleanerFilter} />
+        <CleaningActivity cleanerId={activeFilter} />
       </div>
 
-      <CleanerMessages cleanerId={cleanerFilter} />
+      <CleanerMessages cleanerId={activeFilter} />
     </div>
   );
 }
