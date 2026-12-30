@@ -123,12 +123,13 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   ]);
   const last = new Map((logged.rows as any[]).map((r) => [String(r.stay_date), r]));
   const live = mode === 'live';
-  const rails = settings.rails ?? shadow.rails;
   // The day's prices count only if they were made with these very settings: one saved while Smoobu was silent, or during a
   // reading, leaves others there. Then, and when the owner has yet to approve the settings, they are worked out here.
   const stale = shadow.settings_version !== null && shadow.settings_version !== versionOf(settings);
   const inputs = approved || stale ? await storedInputs(id, shadow) : null;
-  const priced = new Map(inputs ? priceWith(inputs, settings, shadow).nights.map((n) => [n.date, n])
+  const again = inputs && priceWith(inputs, settings, shadow);
+  const rails = again?.rails ?? settings.rails ?? shadow.rails;
+  const priced = new Map(again ? again.nights.map((n) => [n.date, n])
     : shadow.nights.map((n) => [n.date, { price: n.kozy, reasons: n.reasons }]));
   // Minimum stays follow the bookings of this minute: a gap may have opened or closed since the morning.
   const stay = minStays(calendar, today, settings), agreedStay = approved && minStays(calendar, today, approved);

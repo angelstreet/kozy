@@ -1,6 +1,7 @@
 import { BedDouble, CalendarDays, CalendarHeart, Clock, Flame, Hourglass, MoveHorizontal, Shield, Tag, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
 import { Row, Segments, Stepper, Switch } from '@/components/pricing/controls';
 import { stepped, withRail, type Night, type Patch, type Preview, type Rules, type Settings } from '@/components/pricing/draft';
+import { railName, ruleName } from '@/components/pricing/describe';
 import { useText } from '@/components/pricing/text';
 import type { Rails } from '@/components/pricingView';
 
@@ -10,7 +11,7 @@ export interface Editing { saved: Settings; settings: Settings; learnt: Preview[
 
 export function RailRow({ e, rail, detail }: { e: Editing; rail: keyof Rails; detail?: string }) {
   const { tr, euro } = useText();
-  const s = e.settings, name = { min: tr('Lowest price', 'Prix le plus bas'), base: tr('Usual price', 'Prix habituel'), max: tr('Highest price', 'Prix le plus haut') }[rail];
+  const s = e.settings, name = railName(rail, tr);
   const [low, high] = { min: [10, s.max], base: [s.min, s.max], max: [s.min, 10_000] }[rail];
   const move = (by: number) => e.edit((({ base, min, max }) => ({ base, min, max }))(withRail(s, rail, stepped(s[rail], by, 5, low, high))));
   return (
@@ -75,11 +76,7 @@ export const PERCENT: Percent = {
 export function RuleRow({ e, rule, detail }: { e: Editing; rule: keyof Rules; detail?: string }) {
   const { tr } = useText();
   const [Icon, sign, by, low, high] = PERCENT[rule];
-  const title = {
-    room: tr('Room around last year', 'Marge autour de l’an dernier'), month: tr('Full or quiet month', 'Mois rempli ou calme'), pace: tr('Selling fast or slowly', 'Ventes rapides ou lentes'),
-    busy: tr('Busy weeks', 'Semaines chargées'), holiday: tr('Public holidays', 'Jours fériés'), weekend: tr('Weekend extra', 'Supplément week-end'),
-    late: tr('Last minute', 'Dernière minute'), early: tr('Far ahead', 'Longtemps avant'), gap: tr('Short gaps', 'Petits creux'),
-  }[rule];
+  const title = ruleName(rule, tr);
   const set = e.settings.rules[rule], learnt = rule === 'late' || rule === 'early' ? Math.min(high, e.learnt[rule]) : 0, value = set ?? learnt;
   const put = (v: number) => e.edit({ rules: { [rule]: (rule === 'late' || rule === 'early') && v === learnt ? null : v } });
   return (
