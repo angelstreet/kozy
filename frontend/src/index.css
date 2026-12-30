@@ -4,7 +4,9 @@
 
 /* Design tokens (docs/mockup: Kozy glow-up). RGB triplets so Tailwind can add alpha. */
 :root {
-  color-scheme: light;
+  /* `only` opts out of browser forced dark mode: backgrounds would darken, but the logo PNGs and
+     SVG strokes would not, leaving them unreadable. Kozy's own .dark theme handles dark mode. */
+  color-scheme: only light;
   --page: 255 255 255;
   --surface: 255 255 255;
   --line: 227 229 232;

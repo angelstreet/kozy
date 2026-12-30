@@ -1,0 +1,14 @@
+{
+  "name": "kozy-whatsapp-sender",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": { "start": "node sender.mjs", "test": "node --test" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.3.1",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  },
+  "engines": { "node": ">=22" }
+}

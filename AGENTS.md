@@ -68,6 +68,7 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `frontend/src/clerk.ts`: `clerkEnabled`. Use it instead of reading the key: it is false in the demo.
 - `frontend/src/i18n/`: texts in English and French. Always change both files.
 - `api/index.ts` and `vercel.json`: production entry point. `scripts/openclaw/`: the owner's own scheduled jobs.
+- `scripts/whatsapp/`: the WhatsApp sender (QR link, runs on an always-on machine). See its README.
 
 Settings are described in `backend/.env.example` and `frontend/.env.example`.
 

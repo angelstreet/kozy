@@ -183,6 +183,9 @@ export async function migrate() {
   const { migrateCleaning } = await import('./migrations/add_cleaning.js');
   await migrateCleaning();
 
+  const { migrateWhatsappLink } = await import('./migrations/add_whatsapp_link.js');
+  await migrateWhatsappLink();
+
   const { migratePricing } = await import('./migrations/add_pricing.js');
   await migratePricing();
 
