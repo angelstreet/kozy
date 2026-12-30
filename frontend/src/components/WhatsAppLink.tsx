@@ -17,6 +17,9 @@ export interface WhatsAppState {
 export const whatsAppBroken = (w: WhatsAppState | null) =>
   Boolean(w) && (w!.state === 'logged_out' || w!.state === 'down' || (w!.state === 'connected' && !w!.senderOnline));
 
+/** Never linked, or linking was not finished: the owner can do it now. */
+export const whatsAppToLink = (w: WhatsAppState | null) => Boolean(w?.senderOnline) && (w!.state === 'off' || w!.state === 'linking');
+
 /** The owner's own WhatsApp: link it with a QR code, see whether it works, unlink it. */
 export default function WhatsAppLink() {
   const { lang } = useApp();
@@ -24,10 +27,11 @@ export default function WhatsAppLink() {
   const [link, setLink] = useState<WhatsAppState | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [unread, setUnread] = useState(false);
 
   const load = useCallback(async () => {
     const r = await apiFetch('/whatsapp/link').catch(() => null);
-    if (r?.ok) setLink(await r.json());
+    if (r?.ok) { setLink(await r.json()); setUnread(false); } else setUnread(true);
   }, []);
   useVisiblePolling(load, link?.state === 'linking' ? 3_000 : 30_000);
 
@@ -39,6 +43,12 @@ export default function WhatsAppLink() {
     setBusy(false);
   };
 
+  if (!link && unread) return (
+    <div className="card p-4" role="alert">
+      <p className="text-sm font-semibold">{fr ? 'Votre WhatsApp' : 'Your WhatsApp'}</p>
+      <p className="text-xs text-danger">{fr ? 'Kozy ne répond pas. Rechargez la page.' : 'Kozy is not answering. Reload the page.'}</p>
+    </div>
+  );
   if (!link) return <div className="card h-[76px]" aria-busy="true" />;
 
   const { state, senderOnline } = link;
