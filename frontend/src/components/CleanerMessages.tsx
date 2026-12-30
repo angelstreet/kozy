@@ -1,6 +1,7 @@
 import { apiFetch } from '@/api';
+import WhatsAppLink from '@/components/WhatsAppLink';
 import { useApp } from '@/contexts/AppContext';
-import { CheckCircle2, Clock, FlaskConical, Loader2, MessageCircle, PhoneOff, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, CalendarX, FlaskConical, Loader2, MessageCircle, PhoneOff, RefreshCw, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 type Mode = 'off' | 'dry_run' | 'live';
@@ -11,6 +12,7 @@ const STATUS: Record<string, { icon: typeof Clock; fr: string; en: string; cls: 
   queued: { icon: Clock, fr: 'En attente', en: 'Queued', cls: 'bg-soft text-muted' },
   sent: { icon: CheckCircle2, fr: 'Envoyé', en: 'Sent', cls: 'bg-tint text-accent' },
   failed: { icon: XCircle, fr: 'Échec', en: 'Failed', cls: 'bg-danger-tint text-danger' },
+  expired: { icon: CalendarX, fr: 'Périmé', en: 'Out of date', cls: 'bg-soft text-muted' },
   no_phone: { icon: PhoneOff, fr: 'Pas de numéro', en: 'No phone', cls: 'bg-warn-tint text-warn' },
 };
 const KIND: Record<string, [string, string]> = {
@@ -82,6 +84,8 @@ export default function CleanerMessages() {
           {busy === 'run' ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
         </button>
       </div>
+
+      <WhatsAppLink />
 
       <div className="card p-4 space-y-3" aria-busy={mode === null}>
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-soft border border-line" role="group" aria-label={fr ? 'Mode d’envoi' : 'Sending mode'}>

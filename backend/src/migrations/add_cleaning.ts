@@ -11,7 +11,7 @@ import db from '../db.js';
  * - cleaner.clerk_user_id: the Kozy account the cleaner created from her invite link (role 'cleaner').
  * - cleaner.credit_paid / credit_used / credit_as_of: prepaid packs ("9/12" in the planning). Used grows by 1
  *   per cleaning after credit_as_of, 2 on Sunday or a public holiday. NULL paid = paid per cleaning, no counter.
- * - cleaner_message: outbox. openclaw pulls 'queued' rows, sends them by WhatsApp and marks them
+ * - cleaner_message: outbox. the WhatsApp sender (scripts/whatsapp) gets 'queued' rows, sends them and marks them
  *   sent / failed. dry_run rows are only shown to the owner. dedupe_key stops repeats.
  */
 export async function migrateCleaning() {
