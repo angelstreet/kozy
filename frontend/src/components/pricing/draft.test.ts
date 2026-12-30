@@ -90,6 +90,10 @@ test('undoing a change takes back only what it moved, and no date gone by', () =
   assert.deepEqual(none, { own_range: false });
   assert.deepEqual(changesOf({ ...saved, own_range: true }, none), { base: null, min: null, max: null });
   assert.equal(changesOf({ ...saved, own_range: false }, none), null, 'already the starting range');
+  // The other way round, a range equal to the starting one is still a range to keep.
+  const kept = undoOf({ ...was, own_range: true }, { ...was, own_range: false, base: null, min: null, max: null }, '2026-12-30');
+  assert.deepEqual(changesOf({ ...saved, own_range: false }, kept), { base, min, max });
+  assert.equal(changesOf({ ...saved, own_range: false }, { base, min, max }), null, 'moved and put back by hand');
   assert.deepEqual(addPatch(none, { base: 80, min: 70, max: 90 }), { base: 80, min: 70, max: 90 }, 'a price set by hand is a range of its own again');
   assert.deepEqual(addPatch(none, { min_stay: 2 }), { own_range: false, min_stay: 2 });
 });

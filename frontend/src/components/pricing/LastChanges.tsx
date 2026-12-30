@@ -10,19 +10,21 @@ import { call } from '@/components/pricing/usePrices';
 
 interface Change { id: number; at: string; source: 'page' | 'chat' | 'undo'; before: Past; after: Past }
 
-export default function LastChanges({ url, data, busy, onUndo }: { url: string; data: Preview; busy: boolean; onUndo: (patch: Patch) => void }) {
+export default function LastChanges({ url, data, busy, onUndo }: { url: string; data: Preview; busy: boolean; onUndo: (patch: Patch, id: number) => void }) {
   const text = useText(), { tr, locale } = text;
-  const [list, setList] = useState<Change[] | null>(null);
+  const [read, setRead] = useState<{ changes: Change[]; asOf: Preview } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let here = true;
-    call(`${url}/changes`).then((a) => { if (here) { setFailed(!a.ok); if (a.ok) setList(a.changes); } });
+    call(`${url}/changes`).then((a) => { if (here) { setFailed(!a.ok); if (a.ok) setRead({ changes: a.changes, asOf: data }); } });
     return () => { here = false; };
-  }, [url, data.version]);
+  }, [url, data]);
 
   const by = { page: tr('Changed by you', 'Modifié par vous'), chat: tr('Asked in the chat', 'Demandé dans le chat'), undo: tr('Undone', 'Annulé') };
+  const list = read?.changes;
   const back = list?.[0] && undoOf(list[0].before, list[0].after, data.snapshot_date);
-  const undoable = Boolean(back && changesOf(data.settings, back));
+  // Not while the list is read again: another change may have come on top.
+  const undoable = Boolean(back && read!.asOf === data && changesOf(data.settings, back));
   return (
     <Panel title={tr('Last changes', 'Derniers changements')}>
       {failed ? <p className="text-[13px] text-muted">{tr('Could not read the changes.', 'Impossible de lire les changements.')}</p>
@@ -40,7 +42,7 @@ export default function LastChanges({ url, data, busy, onUndo }: { url: string; 
               </div>
               {i === 0 && undoable && <button type="button" className="btn-secondary flex-none" disabled={busy} aria-label={tr('Undo', 'Annuler')}
                 title={busy ? tr('Save or discard your draft first', 'Enregistrez ou annulez d’abord votre essai') : tr('Undo', 'Annuler')}
-                onClick={() => onUndo(back!)}><Undo2 size={16} aria-hidden /><span className="hidden sm:inline">{tr('Undo', 'Annuler')}</span></button>}
+                onClick={() => onUndo(back!, c.id)}><Undo2 size={16} aria-hidden /><span className="hidden sm:inline">{tr('Undo', 'Annuler')}</span></button>}
             </li>);
         })}</ul>}
     </Panel>

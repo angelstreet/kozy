@@ -4,11 +4,11 @@ import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { encryptApiKey } from '../encryption.js';
 import { listings, PriceLabsError } from '../pricing/pricelabs.js';
-import { isSource, logChange, recentChanges } from '../pricing/log.js';
+import { isSource, recentChanges, writeSettings } from '../pricing/log.js';
 import { previewPrices } from '../pricing/preview.js';
 import { keepApproved } from '../pricing/sender.js';
 import { readChanges, versionOf, withChanges } from '../pricing/settings.js';
-import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, savedSettings, ShadowError } from '../pricing/shadow.js';
+import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, settingsToChange, ShadowError } from '../pricing/shadow.js';
 import { ownedProperty } from './calendar.js';
 
 // Kozy's own prices: read, compare, and the owner's limits. No route here writes to Smoobu or PriceLabs (see pricing-push.ts).
@@ -64,18 +64,19 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
   if (expected !== undefined && typeof expected !== 'string') return c.json({ error: 'invalid', fields: ['version'] }, 400);
   const source: unknown = body?.source ?? 'page';
   if (!isSource(source)) return c.json({ error: 'invalid', fields: ['source'] }, 400);
+  // An undo names the change it takes back: once it is no longer the latest, it would take back the ones after it too.
+  const undoes: unknown = body?.undoes;
+  if (source === 'undo' ? !Number.isInteger(undoes) : undoes !== undefined) return c.json({ error: 'invalid', fields: ['undoes'] }, 400);
   if (!Object.keys(changes).length) return c.json({ error: 'invalid', fields: ['base', 'min', 'max'] }, 400);
   const { rails, cleaningFee: fee, minStay, seasons, rules, dates, stays } = changes;
   const id = Number(property.id);
-  const saved = await savedSettings(id);
+  const { saved, revision, lastChange } = await settingsToChange(id);
+  if (undoes !== undefined && undoes !== lastChange) return c.json({ error: 'settings_changed' }, 409);
   // The page sends the settings its preview was made from: changed since, what the owner saw is not what they would get.
   if (expected !== undefined && expected !== versionOf(saved)) return c.json({ error: 'settings_changed' }, 409);
-  await db.batch([
+  const written = await writeSettings(id, revision, source, saved, withChanges(saved, changes), [
     // On a live home the nights this changes wait for the owner's yes (pricing/sender.ts).
     ...keepApproved(id, saved),
-    ...logChange(id, source, saved, withChanges(saved, changes)),
-    // A row without a range holds zeros: the starting values apply.
-    { sql: 'INSERT OR IGNORE INTO pricing_settings (property_id, base_price, min_price, max_price) VALUES (?, 0, 0, 0)', args: [id] },
     ...(rails !== undefined ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
       args: [rails?.base ?? 0, rails?.min ?? 0, rails?.max ?? 0, id] }] : []),
     ...(fee !== undefined ? [{ sql: "UPDATE pricing_settings SET cleaning_fee = ?, updated_at = datetime('now') WHERE property_id = ?", args: [fee, id] }] : []),
@@ -84,7 +85,8 @@ app.put('/api/properties/:id/pricing/settings', async (c) => {
     ...(rules ? [{ sql: "UPDATE pricing_settings SET rules = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify({ ...saved.rules, ...rules }), id] }] : []),
     ...(dates ? [{ sql: "UPDATE pricing_settings SET dates = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify(dates), id] }] : []),
     ...(stays ? [{ sql: "UPDATE pricing_settings SET stays = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify({ ...saved.stays, ...stays }), id] }] : []),
-  ], 'write');
+  ]);
+  if (!written) return c.json({ error: 'settings_changed' }, 409);
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
 
@@ -112,9 +114,10 @@ app.delete('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
   const id = Number(property.id);
-  const saved = await savedSettings(id);
-  await db.batch([...keepApproved(id, saved), ...logChange(id, 'page', saved, { ...saved, rails: null }),
-    { sql: "UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0, updated_at = datetime('now') WHERE property_id = ?", args: [id] }], 'write');
+  const { saved, revision } = await settingsToChange(id);
+  const written = await writeSettings(id, revision, 'page', saved, { ...saved, rails: null }, [...keepApproved(id, saved),
+    { sql: "UPDATE pricing_settings SET base_price = 0, min_price = 0, max_price = 0, updated_at = datetime('now') WHERE property_id = ?", args: [id] }]);
+  if (!written) return c.json({ error: 'settings_changed' }, 409);
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });
 });
 

@@ -35,5 +35,6 @@ test('an old card does not write over a newer edit', () => {
 
 test('a confirmed proposal uses the normal edit route', () => {
   assert.deepEqual(saveRequest(proposal), { path: '/bookings/7', method: 'PATCH', body: { adults: 3, phone: '+33611111111' } });
-  assert.equal(saveRequest({ ...proposal, kind: 'price_limits' }).path, '/properties/7/pricing/settings');
+  const limits = saveRequest({ ...proposal, kind: 'price_limits', changes: [{ field: 'min', before: 70, after: 80 }] });
+  assert.deepEqual(limits, { path: '/properties/7/pricing/settings', method: 'PUT', body: { min: 80, source: 'chat' } });
 });

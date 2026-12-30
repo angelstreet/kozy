@@ -143,7 +143,7 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
           <RulesView e={editing} today={view.snapshot_date}
             seasons={<PricingSeasons seasons={editing.settings.seasons} onTry={(seasons) => editing.edit({ seasons })} />}
             sending={<Sending prices={prices} saved={data!.settings} onReview={() => plan && setSending({ plan })} />}
-            log={<LastChanges url={prices.url} data={data!} busy={Boolean(prices.changes)} onUndo={(p) => { setNote(null); setOpening(true); prices.propose(p, 'undo'); }} />} />
+            log={<LastChanges url={prices.url} data={data!} busy={Boolean(prices.changes)} onUndo={(p, id) => { setNote(null); setOpening(true); prices.propose(p, 'undo', id); }} />} />
         )}
       </div>
 
@@ -175,7 +175,7 @@ function HomePrices({ id, homes }: { id: number; homes: React.ReactNode }) {
         ) : null}
       </div>
 
-      {reading && <BeforeAfter preview={reading} live={push && live} onSave={onSave} onClose={() => setReading(null)} />}
+      {reading && <BeforeAfter ownRange={Boolean(settings?.own_range)} preview={reading} live={push && live} onSave={onSave} onClose={() => setReading(null)} />}
       {sending && <SendDialog plan={sending.plan} note={sending.note} live={live} onSend={prices.send} onClose={(n, failed) => {
         setSending(null);
         if (failed) say(messageOf(failed, fr), true); else if (n !== undefined) sent(n);

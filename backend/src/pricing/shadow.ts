@@ -69,6 +69,15 @@ export async function savedSettings(propertyId: number): Promise<SavedSettings> 
   return settingsOf((await db.execute({ sql: `SELECT ${SETTINGS} FROM pricing_settings WHERE property_id = ?`, args: [propertyId] })).rows[0]);
 }
 
+/** The settings about to be changed, with their revision and the latest change in the log, all of the same instant. */
+export async function settingsToChange(propertyId: number): Promise<{ saved: SavedSettings; revision: number; lastChange: number | null }> {
+  const row = (await db.execute({
+    sql: `SELECT ${SETTINGS}, revision, (SELECT MAX(id) FROM pricing_change WHERE property_id = h.id) AS last_change
+          FROM (SELECT ? AS id) h LEFT JOIN pricing_settings s ON s.property_id = h.id`, args: [propertyId],
+  })).rows[0] as any;
+  return { saved: settingsOf(row), revision: Number(row.revision ?? 0), lastChange: row.last_change === null ? null : Number(row.last_change) };
+}
+
 /**
  * The switch, the settings saved and those the owner approved, all read at the same instant: read one after the other, a
  * change saved in between would pass for approved. `approved` is null unless the home is live and its settings changed since.
@@ -169,7 +178,11 @@ async function staysOf(propertyId: number, today: string, history: BookingHistor
 export async function storedInputs(propertyId: number, shadow: Shadow) {
   const calendar: CalendarNight[] = shadow.nights.map((n) => ({ date: n.date, available: n.available }));
   const stays = await staysOf(propertyId, shadow.snapshot_date, await historyEarlierToday(propertyId, shadow.snapshot_date));
-  return { today: shadow.snapshot_date, calendar, stays };
+  // Kozy's own range when last year gives none, as buildShadow picks it.
+  const kept = ['connected', 'partial', 'stale', 'error'].includes(shadow.pricelabs)
+    ? (await db.execute({ sql: 'SELECT base_price, min_price, max_price FROM pricelabs_rails WHERE property_id = ?', args: [propertyId] })).rows[0] as any : null;
+  const starting = kept ? { base: Number(kept.base_price), min: Number(kept.min_price), max: Number(kept.max_price) } : railsFromPrices(shadow.nights.map((n) => n.now ?? 0));
+  return { today: shadow.snapshot_date, calendar, stays, starting };
 }
 
 /**

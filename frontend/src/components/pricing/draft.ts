@@ -7,14 +7,14 @@ export interface Rules { room: number; month: number; pace: number; busy: number
 export interface DateRule { from: string; to: string; price: number | null; percent: number | null }
 export interface Stays { weekend: number | null; gaps: number; late: boolean }
 export interface Settings extends Rails { own_range: boolean; cleaning_fee: number; min_stay: number | null; seasons: Season[]; rules: Rules; dates: DateRule[]; stays: Stays }
-/** What was edited and not saved. `own_range` false = back to the range Kozy works out by itself. */
-export type Patch = Partial<Omit<Settings, 'rules' | 'stays' | 'own_range'>> & { own_range?: false; rules?: Partial<Rules>; stays?: Partial<Stays> };
+/** What was edited and not saved. `own_range` false = back to the range Kozy works out by itself, true = this range is kept even where it equals that one. */
+export type Patch = Partial<Omit<Settings, 'rules' | 'stays' | 'own_range'>> & { own_range?: boolean; rules?: Partial<Rules>; stays?: Partial<Stays> };
 
 export type StepKey = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling'
   | 'own_price' | 'own_percent' | 'weekend_extra' | 'room';
 export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; steps: Array<[StepKey, number]> }
 export interface Night { date: string; free: boolean; sold: boolean; shown_min_stay: number | null; last_year: number | null; now: Priced; next?: Priced }
-export interface Preview { snapshot_date: string; version: string; settings: Settings; learnt: { late: number; early: number }; complete: boolean; nights: Night[] }
+export interface Preview { snapshot_date: string; version: string; settings: Settings; range: Rails; learnt: { late: number; early: number }; complete: boolean; nights: Night[] }
 
 /** Above this a new price is worth a second look, as when sending (backend/src/pricing/sender.ts). */
 export const BIG_CHANGE = 0.25;
@@ -26,7 +26,7 @@ export const withPatch = (s: Settings, p: Patch): Settings => ({ ...s, ...p, rul
 
 /** One more edit on top of the others. */
 export const addPatch = ({ own_range, ...p }: Patch, more: Patch): Patch => ({
-  ...p, ...(own_range === false && more.base === undefined && { own_range }), ...more, ...(more.rules && { rules: { ...p.rules, ...more.rules } }), ...(more.stays && { stays: { ...p.stays, ...more.stays } }),
+  ...p, ...(own_range !== undefined && (own_range || more.base === undefined) && { own_range }), ...more, ...(more.rules && { rules: { ...p.rules, ...more.rules } }), ...(more.stays && { stays: { ...p.stays, ...more.stays } }),
 });
 
 const differing = <T extends object>(saved: T, wanted: T): Partial<T> | null => {
@@ -40,7 +40,7 @@ export function changesOf(saved: Settings, patch: Patch): Record<string, unknown
   const rules = differing(saved.rules, wanted.rules), stays = differing(saved.stays, wanted.stays);
   const out = {
     ...(patch.own_range === false ? saved.own_range && { base: null, min: null, max: null }
-      : (['base', 'min', 'max'] as const).some((k) => saved[k] !== wanted[k]) ? { base: wanted.base, min: wanted.min, max: wanted.max } : {}),
+      : (patch.own_range && !saved.own_range) || (['base', 'min', 'max'] as const).some((k) => saved[k] !== wanted[k]) ? { base: wanted.base, min: wanted.min, max: wanted.max } : {}),
     ...differing({ cleaning_fee: saved.cleaning_fee, min_stay: saved.min_stay, seasons: saved.seasons, dates: saved.dates },
       { cleaning_fee: wanted.cleaning_fee, min_stay: wanted.min_stay, seasons: wanted.seasons, dates: wanted.dates }),
     ...(rules && { rules }), ...(stays && { stays }),
@@ -56,7 +56,7 @@ export function undoOf(before: Past, after: Past, today: string): Patch {
   const { base, min, max } = before, moved = before.own_range !== after.own_range || (['base', 'min', 'max'] as const).some((k) => before[k] !== after[k]);
   const ahead = (d: DateRule[]) => d.filter((x) => x.to >= today);
   return {
-    ...(moved && (before.own_range && base !== null && min !== null && max !== null ? { base, min, max } : { own_range: false as const })),
+    ...(moved && (before.own_range && base !== null && min !== null && max !== null ? { base, min, max, ...(!after.own_range && { own_range: true }) } : { own_range: false })),
     ...differing({ cleaning_fee: after.cleaning_fee, min_stay: after.min_stay, seasons: after.seasons, dates: ahead(after.dates) },
       { cleaning_fee: before.cleaning_fee, min_stay: before.min_stay, seasons: before.seasons, dates: ahead(before.dates) }),
     ...(rules && { rules }), ...(stays && { stays }),

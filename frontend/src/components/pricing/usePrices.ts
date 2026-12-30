@@ -77,18 +77,19 @@ export function usePrices(propertyId: number, saves: number) {
   }, [key, url]);
 
   // Where the draft comes from, for the list of changes: once edited by hand it is the page's.
-  const [source, setSource] = useState<Source>('page');
-  const edit = useCallback((more: Patch) => { setStale(false); setSource('page'); setPatch((p) => addPatch(p, more)); }, []);
-  /** A whole draft made elsewhere (an undo, the chat), in place of the one there was. */
-  const propose = useCallback((whole: Patch, from: Source) => { setStale(false); setSource(from); setPatch(whole); }, []);
-  const discard = useCallback(() => { setStale(false); setSource('page'); setPatch({}); }, []);
+  const [source, setSource] = useState<{ from: Source; undoes?: number }>({ from: 'page' });
+  const edit = useCallback((more: Patch) => { setStale(false); setSource({ from: 'page' }); setPatch((p) => addPatch(p, more)); }, []);
+  /** A whole draft made elsewhere (an undo, the chat), in place of the one there was. `undoes`: the change an undo takes back. */
+  const propose = useCallback((whole: Patch, from: Source, undoes?: number) => { setStale(false); setSource({ from, undoes }); setPatch(whole); }, []);
+  const discard = useCallback(() => { setStale(false); setSource({ from: 'page' }); setPatch({}); }, []);
   /** The nights shown are those of this very draft. */
   const ready = Boolean(key) && draft?.key === key;
 
   /** Saves what was previewed, on the very settings it was previewed from. */
   const save = async (seen: Preview): Promise<Answer> => {
-    const a = await call(`${url}/settings`, 'PUT', { ...changes, version: seen.version, source });
-    if (a.ok) discard();
+    const a = await call(`${url}/settings`, 'PUT', { ...changes, version: seen.version, source: source.from, undoes: source.undoes });
+    // An undo overtaken by another change has nothing left to take back.
+    if (a.ok || (source.undoes !== undefined && a.error === 'settings_changed')) discard();
     const [, state] = await Promise.all([load(), a.ok ? loadPush() : null]);
     return { ...a, plan: state?.plan ?? null };
   };
@@ -116,7 +117,7 @@ export function usePrices(propertyId: number, saves: number) {
   const view = (key && draft?.preview) || data;
   const edited = data && withPatch(data.settings, patch);
   // Back to Kozy's own range: only the server knows it.
-  const settings = edited && patch.own_range === false && view ? (({ base, min, max }) => ({ ...edited, base, min, max }))(view.settings) : edited;
+  const settings = edited && patch.own_range === false && view ? { ...edited, ...view.range } : edited;
   return {
     url, data, view, nights: (view?.nights ?? []) as Night[], settings, changes, ready, error, draftError, stale, loading, push,
     edit, propose, discard, save, saveAndSend, send, load, loadPush,

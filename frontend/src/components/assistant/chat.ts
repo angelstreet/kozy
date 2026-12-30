@@ -76,7 +76,7 @@ export function saveRequest(p: Proposal): { path: string; method: 'PATCH' | 'PUT
   const body = Object.fromEntries(p.changes.map((c) => [c.field, c.after]));
   if (p.kind === 'booking') return { path: `/bookings/${p.id}`, method: 'PATCH', body };
   if (p.kind === 'property') return { path: `/properties/${p.id}`, method: 'PATCH', body };
-  return { path: `/properties/${p.id}/pricing/settings`, method: 'PUT', body };
+  return { path: `/properties/${p.id}/pricing/settings`, method: 'PUT', body: { ...body, source: 'chat' } };
 }
 
 /** Whether the values are still those on the card. `saved`: the new ones are already there. */
