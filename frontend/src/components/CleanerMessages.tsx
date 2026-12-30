@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 type Mode = 'off' | 'dry_run' | 'live';
 interface Row { id: number; kind: string; status: string; body: string; error: string | null; created_at: string; cleaner_name: string | null }
+interface Upcoming { kind: string; cleanerName: string; sendAt: string; body: string }
 
 const STATUS: Record<string, { icon: typeof Clock; fr: string; en: string; cls: string }> = {
   dry_run: { icon: FlaskConical, fr: 'Test', en: 'Test', cls: 'bg-info-tint text-info' },
@@ -29,16 +30,22 @@ export default function CleanerMessages() {
   const [mode, setMode] = useState<Mode | null>(null);
   const [testPhone, setTestPhone] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
   const [open, setOpen] = useState<number | null>(null);
+  const [openUp, setOpenUp] = useState<number | null>(0);
   const [busy, setBusy] = useState<'mode' | 'run' | null>(null);
   const [runNote, setRunNote] = useState('');
   const [credits, setCredits] = useState<{ id: number; name: string; counter: string | null }[]>([]);
+  const [limit, setLimit] = useState(10);
 
   const load = async () => {
-    const [s, m, cr] = await Promise.all([apiFetch('/cleaning/settings'), apiFetch('/cleaning/messages'), apiFetch('/cleaning/credits')]);
+    const [s, m, cr, up] = await Promise.all([
+      apiFetch('/cleaning/settings'), apiFetch('/cleaning/messages'), apiFetch('/cleaning/credits'), apiFetch('/cleaning/upcoming'),
+    ]);
     if (s.ok) { const d = await s.json(); setMode(d.mode); setTestPhone(d.testPhone); }
     if (m.ok) setRows((await m.json()).messages);
     if (cr.ok) setCredits((await cr.json()).cleaners);
+    if (up.ok) setUpcoming((await up.json()).upcoming ?? []);
   };
   useEffect(() => { load(); }, []);
 
@@ -127,25 +134,55 @@ export default function CleanerMessages() {
         </div>
       )}
 
-      <div className="card divide-y divide-line">
-        {rows.length === 0 && <p className="p-4 text-sm text-muted">{fr ? 'Aucun message pour l’instant.' : 'No messages yet.'}</p>}
-        {rows.map(r => {
+      <div>
+        <h3 className="section-title mb-2">{fr ? 'Messages à venir' : 'Upcoming messages'}</h3>
+        <div className="card divide-y divide-line">
+          {upcoming.length === 0 && <p className="p-4 text-sm text-muted">{fr ? 'Aucun message prévu.' : 'No upcoming messages.'}</p>}
+          {upcoming.map((u, i) => {
+            const when = new Date(u.sendAt).getTime() <= Date.now() + 60000
+              ? (fr ? 'Maintenant' : 'Now')
+              : new Date(u.sendAt).toLocaleString(fr ? 'fr-FR' : 'en-GB', {
+                timeZone: 'Europe/Paris', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+              });
+            const isOpen = openUp === i;
+            return (
+              <button key={`${u.cleanerName}-${u.sendAt}-${i}`} className="w-full text-left px-4 py-3 hover:bg-soft" onClick={() => setOpenUp(isOpen ? -1 : i)} aria-expanded={isOpen}>
+                <div className="flex items-center gap-3">
+                  <p className="flex-1 min-w-0 text-sm font-semibold truncate">{u.cleanerName} · {(KIND[u.kind] || [u.kind, u.kind])[fr ? 0 : 1]}</p>
+                  <span className="text-xs text-muted whitespace-nowrap shrink-0">{when}</span>
+                </div>
+                {isOpen && <pre className="mt-2 text-sm whitespace-pre-wrap font-sans text-ink">{u.body}</pre>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <h3 className="section-title mb-2">{fr ? 'Historique' : 'History'}</h3>
+        <div className="card divide-y divide-line">
+          {rows.length === 0 && <p className="p-4 text-sm text-muted">{fr ? 'Aucun message pour l’instant.' : 'No messages yet.'}</p>}
+          {rows.slice(0, limit).map(r => {
           const s = STATUS[r.status] || STATUS.queued;
           const Icon = s.icon;
           return (
             <button key={r.id} className="w-full text-left px-4 py-3 hover:bg-soft" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
               <div className="flex items-center gap-3">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold truncate">{r.cleaner_name || '—'} · {(KIND[r.kind] || [r.kind, r.kind])[fr ? 0 : 1]}</p>
-                  <p className="text-xs text-muted">{new Date(`${r.created_at.replace(' ', 'T')}Z`).toLocaleString(fr ? 'fr-FR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-                </div>
-                <span className={`pill ${s.cls}`}><Icon size={14} aria-hidden />{fr ? s.fr : s.en}</span>
+                <p className="flex-1 min-w-0 text-sm font-semibold truncate">{r.cleaner_name || '—'} · {(KIND[r.kind] || [r.kind, r.kind])[fr ? 0 : 1]}</p>
+                <span className="text-xs text-muted whitespace-nowrap shrink-0">{new Date(`${r.created_at.replace(' ', 'T')}Z`).toLocaleString(fr ? 'fr-FR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                <span className={`pill shrink-0 ${s.cls}`}><Icon size={14} aria-hidden />{fr ? s.fr : s.en}</span>
               </div>
               {open === r.id && <pre className="mt-2 text-sm whitespace-pre-wrap font-sans text-ink">{r.body}</pre>}
               {open === r.id && r.error && <p className="mt-1 text-xs text-danger">{r.error}</p>}
             </button>
           );
         })}
+        {rows.length > limit && (
+          <button className="w-full px-4 py-3 text-sm font-semibold text-accent hover:bg-soft" onClick={() => setLimit(l => l + 10)}>
+            {fr ? `Afficher plus (${rows.length - limit})` : `Show more (${rows.length - limit})`}
+          </button>
+        )}
+        </div>
       </div>
     </section>
   );

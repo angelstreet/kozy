@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, ReactNode } fro
 import { API_BASE } from '@/apiBase';
 import { releaseDevice } from '@/devicePush';
 import { clerkEnabled } from '@/clerk';
+import { cachedData, loadData, ME, setDataOwner } from '@/lib/dataCache';
 import { demoSession, isDemo, leaveDemo, openDemo } from '@/demo/mode';
 
 type Role = 'owner' | 'cleaner' | null;
@@ -50,9 +51,11 @@ function DemoAuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+interface Me { role?: string; cleanerId?: number | null }
+
 function ClerkAuthProvider({ children }: { children: ReactNode }) {
   const clerk = clerkAuth.useAuth();
-  const [me, setMe] = useState<{ role: Role; cleanerId: number | null } | null>(null);
+  const [me, setMe] = useState<{ userId: string; role: Role; cleanerId: number | null } | null>(null);
   const wasSignedIn = useRef(false);
 
   useEffect(() => {
@@ -64,14 +67,18 @@ function ClerkAuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!clerk.isLoaded) return;
+    setDataOwner(clerk.isSignedIn ? clerk.userId : null);
     if (!clerk.isSignedIn) { setMe(null); return; }
     let cancelled = false;
-    (async () => {
-      const token = await clerk.getToken();
-      const res = await fetch(`${API_BASE}/me`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
-      const d = res?.ok ? await res.json() : { role: 'owner' };
-      if (!cancelled) setMe({ role: d.role === 'cleaner' ? 'cleaner' : 'owner', cleanerId: d.cleanerId ?? null });
-    })();
+    const show = (d: Me) => {
+      if (!cancelled) setMe({ userId: clerk.userId, role: d.role === 'cleaner' ? 'cleaner' : 'owner', cleanerId: d.cleanerId ?? null });
+    };
+    // The role of last time opens the app at once; the server's answer corrects it if it changed.
+    const known = cachedData<Me>(ME);
+    if (known) show(known);
+    loadData<Me>(ME, async () => fetch(`${API_BASE}/me`, { headers: { Authorization: `Bearer ${await clerk.getToken()}` } }))
+      .then(show)
+      .catch(() => { if (!known) show({ role: 'owner' }); });
     return () => { cancelled = true; };
   }, [clerk.isLoaded, clerk.isSignedIn, clerk.userId]);
 
@@ -82,7 +89,7 @@ function ClerkAuthProvider({ children }: { children: ReactNode }) {
     login: async () => false,
     logout: () => { clerk.signOut(); },
     setRole: () => {},
-    isLoaded: clerk.isLoaded && (!clerk.isSignedIn || me !== null),
+    isLoaded: clerk.isLoaded && (!clerk.isSignedIn || me?.userId === clerk.userId),
   };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -122,6 +129,7 @@ function LocalAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => setRole(null);
+  setDataOwner(role && (role === 'cleaner' ? 'dev-cleaner' : 'dev-user')); // before the pages below read it
 
   return (
     <AuthContext.Provider value={{ role, userId: role === 'cleaner' ? 'dev-cleaner' : 'dev-user', cleanerId: null, login, logout, setRole, isLoaded: true }}>

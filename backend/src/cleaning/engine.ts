@@ -3,7 +3,7 @@ import db from '../db.js';
 import { decryptApiKey } from '../encryption.js';
 import { parseSmoobuCredentials } from '../smoobu-client.js';
 import { fetchSmoobuBookings } from '../smoobu-sync.js';
-import { addDays, type Lang } from '../messaging/schedule.js';
+import { addDays, parisToUtc, type Lang } from '../messaging/schedule.js';
 import {
   creditLine, deltaMessage, diffTasks, mergeSnapshot, planDelta, planningMessage, planTasks, reminderMessage, snapshotOf, topUpDates,
   type ExistingTask, type PlanningRow, type PlanSnapshot, type StayForCleaning,
@@ -335,6 +335,7 @@ export async function sendPlannings(userId: string, now: Date, mode: CleanerMode
 /**
  * Daily planning (from DAILY_HOUR, once a day per cleaner): her plan over today + DAILY_HORIZON_DAYS against what she
  * was last told (cleaner_plan_sent). Same: nothing. Changed: the delta (or the full list, planMode 'full').
+ * Her last planning is still queued: the full list, which replaces it (outbox), as a delta alone would make no sense.
  * Skipped for a cleaner who already had a planning queued today, and on Sunday (the weekly comes at 19:00).
  * Nothing stored yet (under this mode): record the current plan and send nothing. Right after deploy that
  * is every cleaner, and they already have this week's planning; a new cleaner hears hers on Sunday or send-now.
@@ -364,18 +365,144 @@ export async function dailyPlannings(
     }
     const delta = planDelta(last.plan, snapshotOf(flats), to, today);
     if (!delta.length) continue;
-    const body = planMode === 'full' && flats.length ? planningMessage(flats, langOf(c)) : deltaMessage(delta, langOf(c));
+    const waiting = (await db.execute({
+      sql: "SELECT 1 FROM cleaner_message WHERE user_id = ? AND cleaner_id = ? AND kind = 'planning' AND status = 'queued'",
+      args: [userId, c.id],
+    })).rows.length > 0;
+    const replaces = waiting && flats.length > 0;
+    const body = (planMode === 'full' || replaces) && flats.length ? planningMessage(flats, langOf(c)) : deltaMessage(delta, langOf(c));
     const phone = testPhone || c.phone;
     const status = mode === 'dry_run' ? 'dry_run' : phone ? 'queued' : 'no_phone';
     const res = await db.execute({
       sql: `INSERT OR IGNORE INTO cleaner_message (user_id, cleaner_id, kind, dedupe_key, phone, body, status) VALUES (?, ?, 'planning', ?, ?, ?, ?)`,
-      args: [userId, c.id, `${mode}:daily:${c.id}:${today}`, phone, body, status],
+      args: [userId, c.id, replaces ? `${mode}:planning:${c.id}:${now.getTime()}` : `${mode}:daily:${c.id}:${today}`, phone, body, status],
     });
     if (Number(res.rowsAffected) === 0) continue;
     await saveSnapshot(c.id, mode, flats, to, today, now);
     messages++;
   }
   return messages;
+}
+
+export interface UpcomingMessage {
+  kind: 'planning' | 'reminder';
+  cleanerName: string;
+  sendAt: string; // ISO UTC
+  body: string;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * What the owner is about to send, from the current tasks and messages (preview, stored nothing).
+ * Same rules as the tick: a due planning (send now, 19:00, Sunday), the next Sunday planning, the
+ * daily change message at 08:00, and each reminder at 20:00 the day before a cleaning.
+ */
+export async function upcomingMessages(userId: string, now = new Date()): Promise<UpcomingMessage[]> {
+  const mode = await getCleanerMode(userId);
+  if (mode === 'off') return [];
+  const { date: today, hour, weekday } = parisClock(now);
+  const isSunday = weekday === 0;
+  const cleaners = (await db.execute({
+    sql: `SELECT DISTINCT c.id, c.name, c.phone, c.language, c.planning_due, c.planning_week_sent FROM cleaner c
+          WHERE c.id IN (SELECT ct.assigned_to FROM cleaning_task ct JOIN property p ON p.id = ct.property_id WHERE p.user_id = ?)`,
+    args: [userId],
+  })).rows as any[];
+
+  const out: UpcomingMessage[] = [];
+  const add = (kind: UpcomingMessage['kind'], c: Cleaner, at: Date, body: string) =>
+    out.push({ kind, cleanerName: c.name, sendAt: at.toISOString(), body });
+
+  // Next daily pass slot (08:00, never Sunday), after now.
+  let dailyDate = today;
+  if (isSunday || hour >= DAILY_HOUR) {
+    dailyDate = addDays(today, 1);
+    if ((weekday + 1) % 7 === 0) dailyDate = addDays(dailyDate, 1);
+  }
+  const dailyAt = parisToUtc(dailyDate, `${pad2(DAILY_HOUR)}:00`);
+
+  for (const r of cleaners) {
+    const c: Cleaner = { id: Number(r.id), name: String(r.name), phone: r.phone ?? null, language: r.language ?? null };
+    const due = r.planning_due as string | null;
+    const lang = langOf(c);
+
+    // A planning due now: owner's send-now, a change for today/tomorrow, the Sunday weekly, or a change at 19:00.
+    const weeklyNow = isSunday && hour >= SEND_HOUR && r.planning_week_sent !== today;
+    const force = weeklyNow || due === 'force';
+    const dueNow = force || due === 'now' || (due === 'evening' && hour >= SEND_HOUR);
+    let planned = false; // a planning goes out before the daily slot: the snapshot it saves makes the daily find nothing
+    if (dueNow) {
+      const flats = await planFlats(userId, c, today, addDays(today, WINDOW_DAYS - 1));
+      if (flats.length) {
+        const body = planningMessage(flats, lang);
+        let include = true;
+        if (!force) {
+          const last = (await db.execute({
+            sql: "SELECT body FROM cleaner_message WHERE user_id = ? AND cleaner_id = ? AND kind = 'planning' AND dedupe_key LIKE ? ORDER BY id DESC LIMIT 1",
+            args: [userId, c.id, `${mode}:%`],
+          })).rows[0] as any;
+          include = String(last?.body ?? '').replace(COUNTER, '') !== body;
+        }
+        if (include) { add('planning', c, now, body); planned = true; }
+      }
+    }
+
+    // The next Sunday weekly planning, unless it is the one just above.
+    if (!weeklyNow) {
+      const sunday = isSunday && hour < SEND_HOUR ? today : addDays(today, (7 - weekday) % 7 || 7);
+      const at = parisToUtc(sunday, `${pad2(SEND_HOUR)}:00`);
+      if (at > now) {
+        const flats = await planFlats(userId, c, sunday, addDays(sunday, WINDOW_DAYS - 1));
+        if (flats.length) {
+          add('planning', c, at, planningMessage(flats, lang));
+          if (at <= dailyAt) planned = true;
+        }
+      }
+    }
+
+    // The daily change message at 08:00, if her plan differs from what she was last told.
+    if (!planned) {
+      const last = await lastSnapshot(c.id, mode);
+      if (last && !(dailyDate === today && parisClock(new Date(last.sentAt)).date === today)) {
+        const to = addDays(dailyDate, DAILY_HORIZON_DAYS - 1);
+        const flats = await planFlats(userId, c, dailyDate, to);
+        const delta = planDelta(last.plan, snapshotOf(flats), to, dailyDate);
+        if (delta.length) {
+          const body = DAILY_PLAN_MODE === 'full' && flats.length ? planningMessage(flats, lang) : deltaMessage(delta, lang);
+          add('planning', c, dailyAt, body);
+        }
+      }
+    }
+
+    // Evening reminders: 20:00 the day before each future cleaning, one per cleaner and day.
+    const rows = (await db.execute({
+      sql: `SELECT ct.date, COALESCE(p.cleaning_place, 'en ' || lower(COALESCE(p.cleaning_label, p.name))) AS place
+            FROM cleaning_task ct JOIN property p ON p.id = ct.property_id
+            WHERE p.user_id = ? AND ct.assigned_to = ? AND ct.date >= ? AND ct.date <= ? AND ct.status != 'done'
+            ORDER BY ct.date, p.id`,
+      args: [userId, c.id, addDays(today, 1), addDays(today, DAILY_HORIZON_DAYS)],
+    })).rows as any[];
+    const byDay = new Map<string, string[]>();
+    for (const t of rows) {
+      const places = byDay.get(String(t.date)) ?? [];
+      if (!places.includes(String(t.place))) places.push(String(t.place));
+      byDay.set(String(t.date), places);
+    }
+    for (const [date, places] of byDay) {
+      const seen = (await db.execute({
+        sql: 'SELECT 1 FROM cleaner_message WHERE user_id = ? AND dedupe_key = ? LIMIT 1',
+        args: [userId, `${mode}:j1:${c.id}:${date}`],
+      })).rows.length;
+      if (seen) continue;
+      const dayBefore = addDays(date, -1);
+      const sched = parisToUtc(dayBefore, `${pad2(REMINDER_HOUR)}:00`);
+      const body = reminderMessage(c.name, places);
+      if (sched > now) add('reminder', c, sched, body);
+      else if (dayBefore === today && hour >= REMINDER_HOUR) add('reminder', c, now, body);
+    }
+  }
+  out.sort((a, b) => a.sendAt.localeCompare(b.sendAt) || a.cleanerName.localeCompare(b.cleanerName));
+  return out.slice(0, 10);
 }
 
 /** Scheduler entry point: every owner with a Smoobu key, unless cleaner messages are off. */

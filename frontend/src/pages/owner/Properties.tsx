@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Building2, CheckCircle2, Clock, Eye, EyeOff, MoreVertical, PauseCircle, Pencil, Plus, Trash2 } from 'lucide-react';
-import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import { missingIncomeHint, monthlyCashflow } from '@/lib/cashflow';
+import { useData } from '@/hooks/useData';
 import { useProperties, Property } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import { isBlock } from './Dashboard';
@@ -20,20 +20,16 @@ interface Stay {
 }
 
 export default function Properties() {
-  const { lang, saves } = useApp();
+  const { lang } = useApp();
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const { properties, loading, isEmpty, deleteProperty, toggleEnabled } = useProperties();
   const navigate = useNavigate();
-  const [stays, setStays] = useState<Stay[] | null>(null);
   const [menuOpen, setMenuOpen] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Property | null>(null);
 
-  useEffect(() => {
-    apiFetch('/bookings').then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setStays(d.filter((b: Stay) => !isBlock(b) && !/^cancell?ed$/i.test(b.status || ''))); })
-      .catch(() => {});
-  }, [saves]);
+  const { data: bookings } = useData<Stay[]>('/bookings');
+  const stays = useMemo(() => (Array.isArray(bookings) ? bookings.filter(b => !isBlock(b) && !/^cancell?ed$/i.test(b.status || '')) : null), [bookings]);
 
   useEffect(() => {
     const close = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenuOpen(null); setConfirmDelete(null); } };
