@@ -4,7 +4,7 @@ import { parisClock } from '../cleaning/engine.js';
 import { PriceLabsError, setPush } from '../pricing/pricelabs.js';
 import { approvedPush, dailyPush, makePlan, priceLabsPush, pushMode, setMode } from '../pricing/sender.js';
 import { loadPriceLabsKey, ShadowError } from '../pricing/shadow.js';
-import { hasCronSecret, linkedProperty } from './pricing.js';
+import { hasCronSecret, linkedProperty, type DueHome } from './pricing.js';
 
 // Sending Kozy's prices to Smoobu: the owner's switch per home, the list to approve, the log, and the daily run.
 const app = new Hono<{ Variables: { userId: string } }>();
@@ -89,12 +89,9 @@ app.put('/api/properties/:id/pricing/pricelabs-push', async (c) => {
   }
 });
 
-// Daily scheduler, same shape as /api/pricing/run (auth skipped in index.ts, secret checked here): without `property`, the
-// homes switched on that have had no good run today in their present mode; with it, that home is done.
-app.post('/api/pricing/push', async (c) => {
-  if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
-  const day = today();
-  const pending = (await db.execute({
+/** The homes switched on that have had no good run today in their present mode. */
+export async function homesToSend(day: string): Promise<DueHome[]> {
+  return (await db.execute({
     sql: `SELECT p.id, p.user_id, p.smoobu_apartment_id FROM property p JOIN pricing_push s ON s.property_id = p.id
           WHERE s.mode IN ('dry_run', 'live') AND p.smoobu_apartment_id IS NOT NULL AND p.user_id IS NOT NULL AND COALESCE(p.enabled, 1) = 1
             AND NOT EXISTS (SELECT 1 FROM pricing_send_run r WHERE r.property_id = p.id AND r.day = ? AND r.mode = s.mode
@@ -102,17 +99,28 @@ app.post('/api/pricing/push', async (c) => {
           ORDER BY p.id`,
     args: [day],
   })).rows as any[];
+}
+
+/** The daily run of one home. Never throws: one home's trouble stays its own. */
+export async function sendHome(p: DueHome, day: string) {
+  try {
+    return { property: Number(p.id), ...await dailyPush(String(p.user_id), { id: Number(p.id), smoobu_apartment_id: Number(p.smoobu_apartment_id) }, day) };
+  } catch (e) {
+    console.error('Price send failed:', e);
+    return { property: Number(p.id), status: 'failed', error: 'failed' };
+  }
+}
+
+// For a scheduler outside Kozy, same shape as /api/pricing/run (auth skipped in index.ts, secret checked here).
+app.post('/api/pricing/push', async (c) => {
+  if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
+  const day = today();
+  const pending = await homesToSend(day);
   const wanted = c.req.query('property');
   if (wanted === undefined) return c.json({ date: day, pending: pending.map((p) => Number(p.id)) });
   const p = pending.find((x) => String(x.id) === wanted);
   if (!p) return c.json({ date: day, property: Number(wanted), status: 'ok', skipped: true });
-  try {
-    return c.json({ date: day, property: Number(p.id),
-      ...await dailyPush(String(p.user_id), { id: Number(p.id), smoobu_apartment_id: Number(p.smoobu_apartment_id) }, day) });
-  } catch (e) {
-    console.error('Price send failed:', e);
-    return c.json({ date: day, property: Number(p.id), status: 'failed', error: 'failed' });
-  }
+  return c.json({ date: day, ...await sendHome(p, day) });
 });
 
 export default app;

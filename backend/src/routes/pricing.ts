@@ -146,20 +146,20 @@ app.delete('/api/settings/pricelabs-key', async (c) => {
   return c.json({ ok: true });
 });
 
+/** Vercel signs its scheduled calls with CRON_SECRET; any other scheduler uses MESSAGING_CRON_SECRET. */
 export function hasCronSecret(provided: string | undefined): boolean {
-  const secret = process.env.MESSAGING_CRON_SECRET;
-  if (!secret || !provided) return false;
-  const a = Buffer.from(provided), b = Buffer.from(secret);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return [process.env.MESSAGING_CRON_SECRET, process.env.CRON_SECRET].some((secret) => {
+    if (!secret || !provided) return false;
+    const a = Buffer.from(provided), b = Buffer.from(secret);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  });
 }
 
-// Daily scheduler (auth skipped in index.ts, secret checked here). One property per call, so that a slow one cannot
-// take the others down with it: without `property` the answer lists the properties still to store today (none stored
-// yet, PriceLabs incomplete, or Smoobu's booking days missing), with `property` that one is stored.
-app.post('/api/pricing/run', async (c) => {
-  if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
-  const day = today();
-  const pending = (await db.execute({
+export interface DueHome { id: number; user_id: string; smoobu_apartment_id: number }
+
+/** The homes still to store today: none stored yet, PriceLabs incomplete, or Smoobu's booking days missing. */
+export async function homesToStore(day: string): Promise<DueHome[]> {
+  return (await db.execute({
     sql: `SELECT p.id, p.user_id, p.smoobu_apartment_id FROM property p
           LEFT JOIN pricing_run r ON r.property_id = p.id AND r.snapshot_date = ?
           WHERE p.smoobu_apartment_id IS NOT NULL AND p.user_id IS NOT NULL AND COALESCE(p.enabled, 1) = 1
@@ -167,17 +167,30 @@ app.post('/api/pricing/run', async (c) => {
           ORDER BY p.id`,
     args: [day, ...RETRY_STATES],
   })).rows as any[];
+}
+
+/** The day's prices of one home. Never throws: one home's trouble stays its own. */
+export async function storeHome(p: DueHome, day: string) {
+  try {
+    const shadow = await buildShadow(String(p.user_id), { id: Number(p.id), smoobu_apartment_id: Number(p.smoobu_apartment_id) }, day);
+    return { property: Number(p.id), stored: true, pricelabs: shadow.pricelabs };
+  } catch (e) {
+    if (!(e instanceof ShadowError)) console.error('Pricing run failed:', e);
+    return { property: Number(p.id), stored: false, error: e instanceof ShadowError ? e.code : 'failed' };
+  }
+}
+
+// For a scheduler outside Kozy (auth skipped in index.ts, secret checked here). One property per call, so that a slow one
+// cannot take the others down with it: without `property` the answer lists the homes still to store, with it that one is stored.
+app.post('/api/pricing/run', async (c) => {
+  if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
+  const day = today();
+  const pending = await homesToStore(day);
   const wanted = c.req.query('property');
   if (wanted === undefined) return c.json({ date: day, pending: pending.map((p) => Number(p.id)) });
   const p = pending.find((x) => String(x.id) === wanted);
   if (!p) return c.json({ date: day, property: Number(wanted), stored: false, error: 'not_pending' });
-  try {
-    const shadow = await buildShadow(String(p.user_id), { id: Number(p.id), smoobu_apartment_id: Number(p.smoobu_apartment_id) }, day);
-    return c.json({ date: day, property: Number(p.id), stored: true, pricelabs: shadow.pricelabs });
-  } catch (e) {
-    if (!(e instanceof ShadowError)) console.error('Pricing run failed:', e);
-    return c.json({ date: day, property: Number(p.id), stored: false, error: e instanceof ShadowError ? e.code : 'failed' });
-  }
+  return c.json({ date: day, ...await storeHome(p, day) });
 });
 
 export default app;

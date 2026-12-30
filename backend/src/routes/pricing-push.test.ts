@@ -327,3 +327,66 @@ test('off, then live again: prices set in between by another tool are not taken 
   const { plan } = (await req('GET', `${HOME}/push`)).body;
   assert.deepEqual(plan.changes.map((c: any) => [c.date, c.held]), [[plus(50), null]]);
 });
+
+const timer = (path = 'daily', secret = 'vercel-secret') => req('GET', `/api/pricing/${path}`, undefined, 'nobody', { Authorization: `Bearer ${secret}` });
+
+test("Kozy's own timer: refused without its secret, does every home once, and says how the day went", async () => {
+  delete process.env.CRON_SECRET;
+  assert.equal((await timer('daily', 'undefined')).status, 401);
+  assert.equal((await timer('daily', '')).status, 401);
+  process.env.CRON_SECRET = 'vercel-secret';
+  assert.equal((await timer('daily', 'wrong')).status, 401);
+  assert.equal((await timer('status', 'wrong')).status, 401);
+  await saveRange();
+  await req('PUT', `${HOME}/push`, { mode: 'dry_run' });
+  assert.equal((await timer('status')).body.homes[0].status, 'new', 'switched on today');
+  const { default: db } = await import('../db.js');
+  await db.execute("UPDATE pricing_push SET updated_at = datetime('now', '-3 days')");
+  assert.deepEqual((await timer('status')).body.homes, [{ property: 1, mode: 'dry_run', status: null, error: null, sent: 0, held: 0 }]);
+  const { body } = await timer();
+  assert.deepEqual(body.stored.map((s: any) => [s.property, s.stored]), [[2, true]], 'home 1 was stored when its range was saved');
+  assert.deepEqual(body.sent.map((s: any) => [s.property, s.mode, s.status]), [[1, 'dry_run', 'ok']]);
+  assert.equal(writes.length, 0, 'a test home sends nothing');
+  assert.equal((await timer('status', 'cron-secret')).body.homes[0].status, 'ok', 'the watcher uses the other secret');
+  assert.deepEqual([(await timer()).body.stored, (await timer()).body.sent], [[], []], 'once a day');
+});
+
+test("Kozy's own timer: a live home sends by itself; a failed one is told and taken up again", async () => {
+  await saveRange();
+  await goLive();
+  priceLabs.push = true;
+  assert.equal((await timer()).body.sent[0].error, 'pricelabs_pushing');
+  assert.deepEqual((await timer('status')).body.homes.map((h: any) => [h.mode, h.status, h.error]), [['live', 'failed', 'pricelabs_pushing']]);
+  assert.equal(writes.length, 0);
+  priceLabs.push = false;
+  assert.equal((await saveRange(100, 100)).status, 200);
+  assert.equal((await timer()).body.sent[0].status, 'ok');
+  assert.ok(writes.length === 1 && writes[0].operations.every((o: any) => o.daily_price === 100));
+  assert.equal((await timer('status')).body.homes[0].status, 'ok');
+});
+
+test('the watcher hears no false alarm: list approved after the test run, or a second run that fails', async () => {
+  await saveRange();
+  await req('PUT', `${HOME}/push`, { mode: 'dry_run' });
+  assert.equal((await timer()).body.sent[0].status, 'ok');
+  await goLive();
+  assert.deepEqual((await timer('status')).body.homes.map((h: any) => [h.mode, h.status, h.held]), [['live', 'ok', 0]]);
+  priceLabs.push = true;
+  await timer();
+  assert.equal((await timer('status')).body.homes[0].status, 'failed', "the timer's own failure is not hidden by the owner's list");
+  priceLabs.push = false;
+  await timer();
+  const { default: db } = await import('../db.js');
+  await db.execute(`INSERT INTO pricing_send_run (property_id, day, mode, started_by, status, error)
+    SELECT property_id, day, mode, started_by, 'failed', 'smoobu_unreachable' FROM pricing_send_run WHERE status = 'ok' AND started_by = 'daily' AND mode = 'live'`);
+  assert.equal((await timer('status')).body.homes[0].status, 'ok');
+});
+
+test('homes left when time runs out wait for the next run', async () => {
+  const { inTurn } = await import('./pricing-daily.js');
+  let clock = 0;
+  const homes = Array.from({ length: 10 }, (_, i) => ({ id: i, user_id: 'owner', smoobu_apartment_id: i }));
+  const seen = await inTurn(homes, async (h) => { clock += 60_000; return h.id; }, 0, () => clock);
+  assert.ok(seen.length >= 4 && seen.length < 10);
+  assert.equal(new Set(seen).size, seen.length);
+});
