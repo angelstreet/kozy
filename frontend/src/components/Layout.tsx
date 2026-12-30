@@ -29,7 +29,7 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-page text-ink">
       <Sidebar />
-      <div className="lg:ml-16 xl:ml-60 overflow-x-hidden">
+      <div className="lg:ml-16 xl:ml-60 overflow-x-clip">
         <header className="sticky top-0 z-30 h-14 lg:h-16 flex items-center justify-between px-2 lg:px-6 bg-page/90 backdrop-blur border-b border-line lg:border-transparent">
           <span className="flex items-center gap-2">
             <span className="lg:hidden pl-2"><Logo /></span>
