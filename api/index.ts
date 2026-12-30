@@ -14,8 +14,8 @@ const handler = async (req: Request) => {
 };
 
 // One pricing snapshot reads the rates in Smoobu (20 s at most), then side by side the booking days in Smoobu (15 s) and
-// PriceLabs (24 s): 20 + max(15, 24) = 44 s at most.
-export const maxDuration = 60;
+// PriceLabs (24 s): 20 + max(15, 24) = 44 s at most. The daily run does every home in one call (routes/pricing-daily.ts).
+export const maxDuration = 300;
 
 export const GET = handler;
 export const POST = handler;
