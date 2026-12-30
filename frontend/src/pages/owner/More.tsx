@@ -111,7 +111,7 @@ export default function More() {
   const links = [
     { to: '/properties', icon: Building2, tone: '', title: t('properties', lang), detail: fr ? 'Vos logements et leurs réglages' : 'Your homes and their settings' },
     { to: '/pricing', icon: Tag, tone: '', title: fr ? 'Prix' : 'Prices', detail: fr ? 'Les prix Kozy, à côté des prix du jour' : 'Kozy’s prices, next to today’s' },
-    { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et ses messages' : 'Your team and their messages' },
+    { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et votre WhatsApp' : 'Your team and your WhatsApp' },
     { to: '/checklist', icon: ClipboardList, tone: 'bg-info-tint text-info', title: fr ? 'Liste de ménage' : 'Checklist', detail: fr ? 'Étapes, photos et stock' : 'Steps, photos and stock' },
     { to: '/payments', icon: Wallet, tone: 'bg-warn-tint text-warn', title: t('payments', lang), detail: fr ? 'Ce que vous devez pour les ménages' : 'What you owe for cleanings' },
   ];

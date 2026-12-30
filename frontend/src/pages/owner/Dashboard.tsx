@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Eye, LogIn, LogOut, MessageCircle, MessageSquare, PauseCircle, Send, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
-import { whatsAppBroken, type WhatsAppState } from '@/components/WhatsAppLink';
+import { whatsAppBroken, whatsAppToLink, type WhatsAppState } from '@/components/WhatsAppLink';
 import EmptyState from '@/components/EmptyState';
 import { reportLabel } from '@/components/visit';
 import { cleanGuestName } from '@/components/owner/bookingActivityUtils';
@@ -193,12 +193,17 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
-          {(reports.length > 0 || whatsAppBroken(whatsapp)) && (
+          {(reports.length > 0 || whatsAppBroken(whatsapp) || whatsAppToLink(whatsapp)) && (
             <Section title={fr ? 'À traiter' : 'Needs you'}>
               {whatsAppBroken(whatsapp) && (
                 <Row to="/cleaners" icon={AlertTriangle} tone={WARN}
                   title={fr ? 'WhatsApp ne marche plus' : 'WhatsApp stopped working'}
                   detail={whatsapp?.state === 'logged_out' ? (fr ? 'Scannez à nouveau le code QR' : 'Scan the QR code again') : (fr ? 'Les messages attendent' : 'Messages are waiting')} />
+              )}
+              {whatsAppToLink(whatsapp) && (
+                <Row to="/cleaners" icon={MessageCircle} tone={WARN}
+                  title={fr ? 'Liez votre WhatsApp' : 'Link your WhatsApp'}
+                  detail={fr ? 'Pour écrire à vos agents de ménage' : 'To message your cleaners'} />
               )}
               {reports.map(r => (
                 <Row key={r.id} to={r.taskId ? `/cleaning/${r.taskId}` : '/cleaners'} icon={AlertTriangle} tone={WARN}

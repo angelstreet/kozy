@@ -1,5 +1,4 @@
 import { apiFetch } from '@/api';
-import WhatsAppLink from '@/components/WhatsAppLink';
 import { useApp } from '@/contexts/AppContext';
 import { CheckCircle2, Clock, CalendarX, FlaskConical, Loader2, MessageCircle, PhoneOff, RefreshCw, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -84,8 +83,6 @@ export default function CleanerMessages() {
           {busy === 'run' ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
         </button>
       </div>
-
-      <WhatsAppLink />
 
       <div className="card p-4 space-y-3" aria-busy={mode === null}>
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-soft border border-line" role="group" aria-label={fr ? 'Mode d’envoi' : 'Sending mode'}>
