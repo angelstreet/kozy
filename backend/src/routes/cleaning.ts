@@ -7,9 +7,9 @@ import {
 } from '../cleaning/engine.js';
 import { syncSmoobuForAll } from '../smoobu-auto-sync.js';
 import {
-  REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, isTaskPhoto, loadPhoto, missingPhotos, propertyAccess, savePhoto, setStep, setStock, stockFor,
+  REPORT_TYPES, STOCK_LEVELS, createReport, ensureChecklist, finishTask, isTaskPhoto, loadPhoto, propertyAccess, savePhoto, setStep, setStock, startTask, stockFor,
   stockItems,
-  taskAccess, taskDetail,
+  taskAccess, taskDetail, taskStatus,
 } from '../cleaning/visit.js';
 
 type Variables = {
@@ -69,20 +69,21 @@ router.put('/api/visit/tasks/:id/steps/:stepId', async (c) => {
   return c.json(await taskDetail(id));
 });
 
+router.post('/api/visit/tasks/:id/start', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await taskAccess(c.get('userId'), id))) return deny(c);
+  await startTask(id);
+  return c.json(await taskDetail(id));
+});
+
 router.post('/api/visit/tasks/:id/finish', async (c) => {
   const id = Number(c.req.param('id'));
   if (!(await taskAccess(c.get('userId'), id))) return deny(c);
+  const current = await taskStatus(id);
+  if (current === 'done') return c.json(await taskDetail(id));
+  if (current !== 'in_progress') return c.json({ error: 'Start the cleaning before finishing it.' }, 409);
   const { note } = await c.req.json().catch(() => ({}));
   const reason = String(note ?? '').trim().slice(0, 1000);
-  if (!reason) {
-    const missing = await missingPhotos(id);
-    if (missing.length) {
-      return c.json({
-        error: `${missing.length} required photo(s) missing. Add them, or write in the note why you cannot.`,
-        missingPhotos: missing,
-      }, 400);
-    }
-  }
   await finishTask(id, reason || null);
   return c.json(await taskDetail(id));
 });

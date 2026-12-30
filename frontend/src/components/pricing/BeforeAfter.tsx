@@ -6,8 +6,10 @@ import { useText } from '@/components/pricing/text';
 
 // Every night a change of settings moves, before and after, and the owner's yes.
 
-export default function BeforeAfter({ preview, live, onSave, onClose }: { preview: Preview; live: boolean | null; onSave: (send: boolean) => Promise<void>; onClose: () => void }) {
+export default function BeforeAfter({ preview, live: sending, ownRange, onSave, onClose }: { preview: Preview; live: boolean | null; ownRange: boolean; onSave: (send: boolean) => Promise<void>; onClose: () => void }) {
   const { tr, colon, euro, signed, night, nights: count } = useText();
+  // Kozy sends nothing without the owner's own limits: saving is all there is.
+  const live = sending && ownRange;
   const [busy, setBusy] = useState('');
   const rows = changed(preview.nights), sum = sumUp(preview.nights);
   const stays = rows.some((n) => n.next.min_stay !== n.now.min_stay);
@@ -43,7 +45,8 @@ export default function BeforeAfter({ preview, live, onSave, onClose }: { previe
             </table>
           </div>
         ) : <p>{tr('No free night changes.', 'Aucune nuit libre ne change.')}</p>}
-        <p className="text-[13px] text-muted">{live ? tr('Smoobu passes new prices on to every channel at once.', 'Smoobu transmet les nouveaux prix à tous les canaux aussitôt.')
+        <p className="text-[13px] text-muted">{sending && !ownRange ? tr('Without your own lowest and highest price, sending stops.', 'Sans vos propres prix minimum et maximum, l’envoi s’arrête.')
+          : live ? tr('Smoobu passes new prices on to every channel at once.', 'Smoobu transmet les nouveaux prix à tous les canaux aussitôt.')
           : live === null ? tr('Saving sends nothing.', 'Enregistrer n’envoie rien.')
           : tr('This home is not live: nothing is sent.', 'Ce logement n’est pas en direct : rien n’est envoyé.')}</p>
         <div className="flex gap-2 justify-end flex-wrap">

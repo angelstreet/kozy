@@ -1,6 +1,7 @@
 import { API_BASE } from '@/apiBase';
+import CleaningStatusBadge from '@/components/CleaningStatusBadge';
 import Logo from '@/components/Logo';
-import { AlertCircle, CheckCircle2, Clock, Loader2, MapPin, Users } from 'lucide-react';
+import { AlertCircle, Clock, Loader2, MapPin, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
@@ -37,6 +38,7 @@ export default function CleanerLink() {
   }, [token]);
 
   const fr = (data?.language || navigator.language || 'fr').startsWith('fr');
+  const lang = fr ? 'fr' : 'en';
 
   return (
     <div className="min-h-screen bg-page text-ink">
@@ -67,9 +69,10 @@ export default function CleanerLink() {
               <article key={t.id} className="card p-4 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="font-semibold first-letter:uppercase">{t.date === data.today ? (fr ? 'Aujourd’hui' : 'Today') : fmtDate(t.date, fr)}</h2>
-                  {t.status === 'done'
-                    ? <span className="pill bg-tint text-accent"><CheckCircle2 size={14} aria-hidden />{fr ? 'Fait' : 'Done'}</span>
-                    : sameDay && <span className="pill bg-warn-tint text-warn">{fr ? 'Arrivée le jour même' : 'Same-day arrival'}</span>}
+                  <div className="flex items-center gap-2 flex-wrap justify-end">
+                    {sameDay && t.status !== 'done' && <span className="pill bg-warn-tint text-warn">{fr ? 'Arrivée le jour même' : 'Same-day arrival'}</span>}
+                    <CleaningStatusBadge status={t.status} lang={lang} />
+                  </div>
                 </div>
                 <p className="text-sm font-semibold">{t.property}</p>
                 {t.address && (

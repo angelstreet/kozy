@@ -9,8 +9,8 @@ import { readGivenStays, type Stays } from './stays.js';
 // One reading of what the owner (or the chat, for the owner) asks to change, for the preview and the save alike:
 // what is shown before and what is stored after can never follow two different sets of checks.
 
-/** What to change; a missing part stays as it is. `null` as minimum stay = none. */
-export interface Changes { rails?: Rails; cleaningFee?: number; minStay?: number | null; seasons?: Season[]; rules?: Partial<Rules>; dates?: DateRule[]; stays?: Partial<Stays> }
+/** What to change; a missing part stays as it is. `null` as minimum stay = none, as range = the starting one. */
+export interface Changes { rails?: Rails | null; cleaningFee?: number; minStay?: number | null; seasons?: Season[]; rules?: Partial<Rules>; dates?: DateRule[]; stays?: Partial<Stays> }
 
 const isPrice = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 10 && (v as number) <= 10_000;
 const isFee = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1000;
@@ -44,7 +44,8 @@ export function readChanges(body: unknown): Changes | { fields: string[] } {
   const { base, min, max, cleaning_fee: fee, min_stay: minStay, seasons: givenSeasons, rules: givenRules, dates: givenDates, stays: givenStays } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const changes: Changes = {};
   const fields: string[] = [];
-  if ([base, min, max].some((v) => v !== undefined)) {
+  if (base === null && min === null && max === null) changes.rails = null;
+  else if ([base, min, max].some((v) => v !== undefined)) {
     fields.push(...[!isPrice(base) && 'base', !isPrice(min) && 'min', !isPrice(max) && 'max'].filter(Boolean) as string[]);
     if (!fields.length && (min as number) > (base as number)) fields.push('min');
     if (!fields.length && (max as number) < (base as number)) fields.push('max');
@@ -60,7 +61,7 @@ export function readChanges(body: unknown): Changes | { fields: string[] } {
 }
 
 export const withChanges = (s: SavedSettings, c: Changes): SavedSettings => ({
-  rails: c.rails ?? s.rails, cleaningFee: c.cleaningFee ?? s.cleaningFee, minStay: c.minStay === undefined ? s.minStay : c.minStay,
+  rails: c.rails === undefined ? s.rails : c.rails, cleaningFee: c.cleaningFee ?? s.cleaningFee, minStay: c.minStay === undefined ? s.minStay : c.minStay,
   seasons: c.seasons ?? s.seasons, rules: { ...s.rules, ...c.rules },
   dates: c.dates ?? s.dates, stays: { ...s.stays, ...c.stays },
 });

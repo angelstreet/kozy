@@ -86,8 +86,8 @@ export default function Properties() {
   const item = 'w-full min-h-[44px] px-4 text-left text-sm flex items-center gap-3 hover:bg-soft';
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-4 max-w-3xl">
-      <div className="flex items-center justify-between">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-4 max-w-3xl">
+      <div className="top-row flex items-center justify-between">
         <h1 className="page-title">{t('properties', lang)}</h1>
         <Link to="/add-property" className="w-11 h-11 rounded-xl bg-accent text-accent-ink hover:bg-accent-hover flex items-center justify-center"
           aria-label={fr ? 'Ajouter un logement' : 'Add a property'} title={fr ? 'Ajouter un logement' : 'Add a property'}>

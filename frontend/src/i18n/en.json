@@ -23,5 +23,8 @@
   "messages": "Messages",
   "results": "Results",
   "stock": "Stock",
-  "report": "Report"
+  "report": "Report",
+  "cleaning_not_started": "Not started",
+  "cleaning_in_progress": "Cleaning in progress",
+  "cleaning_done": "Cleaned"
 }

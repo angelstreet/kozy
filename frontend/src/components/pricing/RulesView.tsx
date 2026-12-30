@@ -12,7 +12,7 @@ const STEPS_OF: Record<keyof Rules, StepKey[]> = {
 };
 
 /** Every rule Kozy follows, each with what it does to the free nights right now. */
-export default function RulesView({ e, today, seasons, sending }: { e: Editing; today: string; seasons: ReactNode; sending: ReactNode }) {
+export default function RulesView({ e, today, seasons, sending, log }: { e: Editing; today: string; seasons: ReactNode; sending: ReactNode; log: ReactNode }) {
   const { tr, euro, signed, nights: count } = useText();
   const { settings: s, nights } = e;
   const rule = (key: keyof Rules) => {
@@ -51,6 +51,7 @@ export default function RulesView({ e, today, seasons, sending }: { e: Editing; 
         <YourDates e={e} today={today} />
         {seasons}
         {sending}
+        {log}
       </div>
     </div>
   );

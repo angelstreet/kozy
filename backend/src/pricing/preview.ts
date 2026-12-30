@@ -23,7 +23,9 @@ export interface PreviewNight {
 }
 export interface Preview {
   snapshot_date: string; version: string;
-  settings: ReturnType<typeof publicSettings>;
+  settings: PublicSettings;
+  /** The range in use with the changes: Kozy's own when the owner's is taken away. */
+  range: Rails;
   /** What this home's own bookings say of the last minute and of far ahead, in %: used where the rule is null. */
   learnt: { late: number; early: number };
   /** False when Smoobu did not give the booking dates today: these prices leave out how fast nights sell. */
@@ -32,17 +34,20 @@ export interface Preview {
 }
 
 /** The settings as the page and the save route write them. The range is the one in use, also when the owner saved none. */
-export const publicSettings = (s: SavedSettings, rails: Rails) => ({
-  ...rails, own_range: s.rails !== null, cleaning_fee: s.cleaningFee, min_stay: s.minStay, seasons: s.seasons, rules: s.rules, dates: s.dates, stays: s.stays,
+export const publicSettings = (s: SavedSettings, rails: Rails | null) => ({
+  base: rails?.base ?? null, min: rails?.min ?? null, max: rails?.max ?? null, own_range: s.rails !== null, cleaning_fee: s.cleaningFee, min_stay: s.minStay, seasons: s.seasons, rules: s.rules, dates: s.dates, stays: s.stays,
 });
+
+export type PublicSettings = ReturnType<typeof publicSettings>;
 
 type Inputs = Awaited<ReturnType<typeof storedInputs>>;
 /** Every night under `settings`, from the day's inputs. */
-export function priceWith(inputs: Inputs, settings: SavedSettings, shadow: Pick<Shadow, 'rails'>) {
+export function priceWith(inputs: Inputs, settings: SavedSettings, shadow: Pick<Shadow, 'rails' | 'rails_source'>) {
   const { today, calendar, stays } = inputs;
   const model = learn({ today, cleaningFee: settings.cleaningFee, ...stays });
   // Without a range of the owner's own it follows last year's prices, so the cleaning fee too: as when the day's prices are made.
-  const rails = settings.rails ?? railsFromLastYear(calendar, model) ?? shadow.rails;
+  // The day's range is no help when it is the owner's: these settings may be the ones without it.
+  const rails = settings.rails ?? railsFromLastYear(calendar, model) ?? (shadow.rails_source === 'saved' ? inputs.starting : null) ?? shadow.rails;
   const nights = priceNights({ today, calendar, model, rails, seasons: settings.seasons, rules: settings.rules, dates: settings.dates });
   const stay = minStays(calendar, today, settings);
   return { model, rails, nights: nights.map((n) => ({ ...n, min_stay: stay.get(n.date)! })) };
@@ -59,7 +64,7 @@ export async function previewPrices(userId: string, home: { id: number; smoobu_a
     price: n.price, min_stay: n.min_stay, base: n.base, from_last_year: n.from_last_year, steps: n.steps });
   const percent = (share: number) => Math.round(share * 100);
   return {
-    snapshot_date: today, version: versionOf(saved), settings: publicSettings(saved, now.rails),
+    snapshot_date: today, version: versionOf(saved), settings: publicSettings(saved, now.rails), range: next.rails,
     learnt: { late: percent(now.model.distance.late), early: percent(now.model.distance.early) },
     complete: shadow.booking_days,
     nights: now.nights.map((a, i) => {

@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api';
+import CleaningStatusBadge from '@/components/CleaningStatusBadge';
 import { AuthImage, fmtClock, fmtDate, reportLabel, type VisitDetail } from '@/components/visit';
 import { useApp } from '@/contexts/AppContext';
 import { defaultText } from '@/i18n/checklistDefaults';
@@ -38,9 +39,10 @@ export default function CleaningReport() {
       </div>
       <div className="p-4 space-y-4">
         <div className="grid grid-cols-3 gap-2.5">
-          <div className="card p-3 text-center">
-            <p className="text-xs text-muted">{t.status === 'done' ? (fr ? 'Fini à' : 'Finished') : (fr ? 'Statut' : 'Status')}</p>
-            <p className="text-lg font-semibold">{t.finishedAt ? fmtClock(t.finishedAt, fr) : t.startedAt ? (fr ? 'En cours' : 'Started') : (fr ? 'À faire' : 'To do')}</p>
+          <div className="card p-3 flex flex-col items-center justify-center gap-1">
+            <p className="text-xs text-muted">{fr ? 'Statut' : 'Status'}</p>
+            <CleaningStatusBadge status={t.status} lang={lang} />
+            {t.finishedAt && <p className="text-xs text-muted">{fr ? 'Fini à' : 'Finished'} {fmtClock(t.finishedAt, fr)}</p>}
           </div>
           <div className="card p-3 text-center">
             <p className="text-xs text-muted">{fr ? 'Étapes' : 'Steps'}</p>
@@ -48,7 +50,7 @@ export default function CleaningReport() {
           </div>
           <div className="card p-3 text-center">
             <p className="text-xs text-muted">Photos</p>
-            <p className="text-lg font-semibold tabular-nums">{d.progress.photos}/{d.progress.photosNeeded}</p>
+            <p className="text-lg font-semibold tabular-nums">{d.progress.photos}</p>
           </div>
         </div>
 

@@ -1,23 +1,29 @@
 import { EDIT_LABELS } from '../bookingEdit';
+import { withPatch, type Patch, type Settings } from '../pricing/draft';
 
 /** The conversation on screen, and the events the server streams (backend/src/assistant/chat.ts). */
-export type ProposalState = 'waiting' | 'saving' | 'done' | 'cancelled' | 'failed';
+export type ProposalState = 'waiting' | 'saving' | 'done' | 'cancelled' | 'failed' | 'outdated';
+/** A value the owner asked for that the limits do not allow, and the nearest allowed one, which is proposed instead. */
+export interface Stopped { field: string; asked: number; limit: number }
+export interface PriceProposal { patch: Patch; before: Settings; version: string; stopped: Stopped[]; prices: number; average: number; stays: number }
 export interface Proposal {
-  kind: 'booking' | 'property' | 'price_limits';
+  kind: 'booking' | 'property' | 'prices';
   id: number;
   title: string;
   changes: { field: string; before: string | number | null; after: string | number }[];
-  /** Guests will see the effect: Kozy sends this home's prices. */
-  live?: boolean;
+  /** Of a change of prices: opened, read and saved on the Prices page. */
+  prices?: PriceProposal;
 }
+export interface NightLink { id: number; date: string }
 export interface ProposalItem extends Proposal { state: ProposalState; error?: string }
 export type Item =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; text: string; proposals: ProposalItem[]; error?: { code: string; detail?: string } };
+  | { role: 'assistant'; text: string; proposals: ProposalItem[]; night?: NightLink; error?: { code: string; detail?: string } };
 export type ChatEvent =
   | { type: 'tool'; name: string }
   | { type: 'text'; text: string }
   | { type: 'proposal'; proposal: Proposal }
+  | { type: 'night'; night: NightLink }
   | { type: 'error'; code: string; detail?: string }
   | { type: 'done' };
 
@@ -51,33 +57,38 @@ export function applyEvent(items: Item[], event: ChatEvent): Item[] {
   const next = { ...last };
   if (event.type === 'text') next.text = [last.text, event.text.trim()].filter(Boolean).join('\n\n');
   else if (event.type === 'proposal') next.proposals = [...last.proposals, { ...event.proposal, state: 'waiting' }];
+  else if (event.type === 'night') next.night = event.night;
   else if (event.type === 'error') next.error = { code: event.code, detail: event.detail };
   else return items;
   return [...items.slice(0, -1), next];
 }
 
 const OUTCOME: Record<ProposalState, string> = {
-  waiting: 'not confirmed yet', saving: 'not confirmed yet', done: 'confirmed and saved', cancelled: 'cancelled by the owner', failed: 'confirmed, but saving failed',
+  waiting: 'not confirmed yet', saving: 'not confirmed yet', done: 'confirmed and saved', cancelled: 'cancelled by the owner', failed: 'confirmed, but saving failed', outdated: 'out of date, not saved',
 };
 
 /** What the model reads of the conversation: the texts, and what became of each proposal. Never a guest's name, note or phone. */
 export function toHistory(items: Item[]): { role: 'user' | 'assistant'; text: string }[] {
   return items.flatMap((item): { role: 'user' | 'assistant'; text: string }[] => {
     if (item.role === 'user') return [{ role: 'user', text: item.text }];
-    const notes = item.proposals.map((p) =>
-      `[Proposed change to ${p.kind} ${p.id}: ${p.changes.map((c) => (c.field === 'phone' || c.field === 'notice' ? c.field : `${c.field} = ${c.after}`)).join(', ')}. ${OUTCOME[p.state]}.]`);
+    const notes = item.proposals.map((p) => (p.prices
+      ? `[Proposed change to the prices of property ${p.id}: ${JSON.stringify(p.prices.patch).slice(0, 600)}. ${OUTCOME[p.state]}.]`
+      : `[Proposed change to ${p.kind} ${p.id}: ${p.changes.map((c) => (c.field === 'phone' || c.field === 'notice' ? c.field : `${c.field} = ${c.after}`)).join(', ')}. ${OUTCOME[p.state]}.]`));
     const text = [item.text, ...notes].filter(Boolean).join('\n');
     return text ? [{ role: 'assistant', text }] : [];
   });
 }
 
-/** The normal edit route for a confirmed proposal. */
-export function saveRequest(p: Proposal): { path: string; method: 'PATCH' | 'PUT'; body: Record<string, string | number> } {
+/** The normal edit route for a confirmed proposal. A change of prices is saved on the Prices page instead. */
+export function saveRequest(p: Proposal): { path: string; method: 'PATCH'; body: Record<string, string | number> } {
   const body = Object.fromEntries(p.changes.map((c) => [c.field, c.after]));
   if (p.kind === 'booking') return { path: `/bookings/${p.id}`, method: 'PATCH', body };
-  if (p.kind === 'property') return { path: `/properties/${p.id}`, method: 'PATCH', body };
-  return { path: `/properties/${p.id}/pricing/settings`, method: 'PUT', body };
+  return { path: `/properties/${p.id}`, method: 'PATCH', body };
 }
+
+/** The draft for the Prices page. Limits the owner names are theirs from then on, even where they equal Kozy’s own. */
+export const draftOf = ({ patch, before }: PriceProposal): Patch => ({ ...patch, ...(patch.base !== undefined && !before.own_range && { own_range: true }) });
+export const settingsAfter = (p: PriceProposal): Settings => withPatch(p.before, draftOf(p));
 
 /** Whether the values are still those on the card. `saved`: the new ones are already there. */
 export function compare(p: Proposal, current: Record<string, unknown>): 'same' | 'saved' | 'changed' {
@@ -89,16 +100,12 @@ export function compare(p: Proposal, current: Record<string, unknown>): 'same' |
 const LABELS: Record<string, [string, string]> = {
   ...EDIT_LABELS,
   cleaning_mins: ['Cleaning', 'Ménage'],
-  base: ['Usual price', 'Prix habituel'],
-  min: ['Lowest price', 'Prix minimum'],
-  max: ['Highest price', 'Prix maximum'],
 };
 export const fieldLabel = (field: string, fr: boolean) => LABELS[field]?.[fr ? 1 : 0] ?? field;
 
 export function fieldValue(field: string, value: string | number | null, fr: boolean): string {
   if (value === null || value === '') return '–';
   if (field === 'cleaning_mins') return `${value} min`;
-  if (field === 'base' || field === 'min' || field === 'max') return fr ? `${value} €` : `€${value}`;
   return String(value);
 }
 
@@ -110,8 +117,11 @@ const TOOLS: Record<string, [string, string]> = {
   list_cleanings: ['Reading cleanings', 'Lecture des ménages'],
   list_cleaner_payments: ['Reading payments', 'Lecture des paiements'],
   get_prices: ['Reading prices', 'Lecture des prix'],
+  get_price_details: ['Reading prices', 'Lecture des prix'],
   list_guest_conversations: ['Reading guest messages', 'Lecture des messages'],
   read_guest_messages: ['Reading guest messages', 'Lecture des messages'],
+  search_law: ['Looking the law up', 'Recherche dans la loi'],
+  get_law_article: ['Reading the law', 'Lecture de la loi'],
 };
 export function toolLabel(name: string | null, fr: boolean): string {
   if (name?.startsWith('propose_')) return fr ? 'Préparation du changement' : 'Preparing the change';

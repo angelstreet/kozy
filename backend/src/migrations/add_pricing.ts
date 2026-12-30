@@ -59,6 +59,7 @@ export async function migratePricing() {
   await db.execute(`CREATE TABLE IF NOT EXISTS pricing_booking_history (
     property_id INTEGER PRIMARY KEY, read_on TEXT NOT NULL, history TEXT NOT NULL)`);
   // Sending to Smoobu. pricing_push: off (no row) / dry_run / live per home. pricing_send_run: one row per attempt.
+  // pricing_change: the settings before and after each change by the owner, whole, as JSON.
   // pricing_send_log: one row per night, what it was and what it became; rows of a real send are never deleted.
   await db.executeMultiple(`
     CREATE TABLE IF NOT EXISTS pricing_push (
@@ -73,6 +74,10 @@ export async function migratePricing() {
       stay_date TEXT NOT NULL, old_price REAL, new_price INTEGER NOT NULL, old_min_stay INTEGER, new_min_stay INTEGER,
       reasons TEXT NOT NULL DEFAULT '', result TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
     CREATE INDEX IF NOT EXISTS idx_pricing_send_log ON pricing_send_log (property_id, stay_date);
+    CREATE TABLE IF NOT EXISTS pricing_change (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, property_id INTEGER NOT NULL, source TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')));
+    CREATE INDEX IF NOT EXISTS idx_pricing_change ON pricing_change (property_id, id);
   `);
   await addColumn('pricing_settings', 'min_stay', 'INTEGER');
   await addColumn('pricing_settings', 'seasons', 'TEXT');
@@ -81,6 +86,8 @@ export async function migratePricing() {
   // The owner's own dates (pricing/dates.ts) and the minimum stays by kind of night (pricing/stays.ts), as JSON. Empty = none.
   await addColumn('pricing_settings', 'dates', 'TEXT');
   await addColumn('pricing_settings', 'stays', 'TEXT');
+  // Raised at each change of the settings: a change worked out from older ones is refused (writeSettings in pricing/log.ts).
+  await addColumn('pricing_settings', 'revision', 'INTEGER NOT NULL DEFAULT 0');
   // The settings the owner last approved a list under, as JSON: a live home's prices follow these. Empty = the ones saved.
   await addColumn('pricing_push', 'approved', 'TEXT');
   // Which settings the day's prices were worked out with (versionOf in pricing/settings.ts).

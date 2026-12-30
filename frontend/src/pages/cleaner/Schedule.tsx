@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api';
+import CleaningStatusBadge from '@/components/CleaningStatusBadge';
 import { useApp } from '@/contexts/AppContext';
 import { CheckCircle2, Clock, Loader2, MapPin, Play, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -50,7 +51,10 @@ export default function Schedule() {
       <article key={t.id} className={`card p-4 space-y-2 ${done ? 'opacity-70' : ''}`}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-semibold first-letter:uppercase">{t.date === data.today ? (fr ? 'Aujourd’hui' : 'Today') : fmtDate(t.date, fr)}</h2>
-          {sameDay && !done && <span className="pill bg-warn-tint text-warn">{fr ? 'Arrivée le jour même' : 'Same-day arrival'}</span>}
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {sameDay && !done && <span className="pill bg-warn-tint text-warn">{fr ? 'Arrivée le jour même' : 'Same-day arrival'}</span>}
+            <CleaningStatusBadge status={t.status} lang={lang} />
+          </div>
         </div>
         <p className="text-sm font-semibold">{t.label}</p>
         {t.address && (
@@ -84,7 +88,7 @@ export default function Schedule() {
 
   return (
     <div className="p-4 space-y-4 max-w-[640px] mx-auto">
-      <div className="flex items-end justify-between gap-3">
+      <div className="top-row flex items-end justify-between gap-3">
         <div>
           <h1 className="page-title">{fr ? `Bonjour ${data.name}` : `Hello ${data.name}`}</h1>
           <p className="text-sm text-muted">{fr ? 'Vos ménages des 30 prochains jours' : 'Your cleanings in the next 30 days'}</p>

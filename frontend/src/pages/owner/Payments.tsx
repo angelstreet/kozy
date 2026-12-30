@@ -70,7 +70,7 @@ export default function Payments() {
   const labels = { all: fr ? 'Tous' : 'All', unpaid: fr ? 'À payer' : 'To pay', paid: fr ? 'Payés' : 'Paid' };
 
   return (
-    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-4 max-w-3xl">
+    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-4 max-w-3xl">
       <h1 className="page-title">{t('payments', lang)}</h1>
 
       {totalUnpaid > 0 && (
