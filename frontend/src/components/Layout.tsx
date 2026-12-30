@@ -1,6 +1,6 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import { UserButton } from '@clerk/clerk-react';
-import { ArrowLeftRight, Globe, LogOut, Moon, Sun } from 'lucide-react';
+import { ArrowLeftRight, LogOut, Moon, Sun } from 'lucide-react';
 import Sidebar from './Sidebar';
 import BottomNav from './BottomNav';
 import Logo from './Logo';
@@ -31,13 +31,11 @@ export default function Layout() {
         <header className="sticky top-0 z-30 h-14 lg:h-16 flex items-center justify-between px-2 lg:px-6 bg-page/90 backdrop-blur border-b border-line lg:border-transparent">
           <span className="flex items-center gap-2">
             <span className="lg:hidden pl-2"><Logo /></span>
-            <span className="hidden lg:block text-sm text-muted">{role === 'owner' ? (fr ? 'Propriétaire' : 'Owner') : (fr ? 'Ménage' : 'Cleaner')}</span>
             {isDemo() && <span className="rounded-full bg-accent text-accent-ink px-2 py-0.5 text-xs font-semibold">{fr ? 'Démo' : 'Demo'}</span>}
           </span>
           <div className="flex items-center">
-            <button className="icon-btn gap-1" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
-              <Globe size={18} strokeWidth={1.75} />
-              <span className="text-[11px] leading-none font-semibold">{lang.toUpperCase()}</span>
+            <button className="icon-btn" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
+              <span className="text-xs leading-none font-semibold">{lang.toUpperCase()}</span>
             </button>
             <button className="icon-btn" onClick={toggleDark} title={dark ? (fr ? 'Thème clair' : 'Light theme') : (fr ? 'Thème sombre' : 'Dark theme')} aria-label={dark ? 'Light theme' : 'Dark theme'}>
               {dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}
