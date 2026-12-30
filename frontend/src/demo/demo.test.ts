@@ -115,6 +115,13 @@ test('the cleaners screen can filter cleanings, reports and messages per cleaner
   const mariaMsgs = (await get(`/cleaning/messages?cleanerId=${maria.id}`)).messages;
   assert.ok(msgs.some((m: any) => m.cleaner_name === 'Karim'));
   assert.ok(mariaMsgs.length > 0 && mariaMsgs.every((m: any) => m.cleaner_name === 'Maria'));
+  const upcoming = (await get('/cleaning/upcoming')).upcoming;
+  const mariaUpcoming = (await get(`/cleaning/upcoming?cleanerId=${maria.id}`)).upcoming;
+  const karimUpcoming = (await get(`/cleaning/upcoming?cleanerId=${karim.id}`)).upcoming;
+  assert.ok(upcoming.some((u: any) => u.cleanerName === 'Karim'), 'Karim has an upcoming message');
+  assert.ok(mariaUpcoming.length > 0 && mariaUpcoming.every((u: any) => u.cleanerName === 'Maria'));
+  assert.ok(karimUpcoming.length > 0 && karimUpcoming.every((u: any) => u.cleanerName === 'Karim'));
+  assert.equal((await get(`/cleaning/upcoming?cleanerId=${julie.id}`)).upcoming.length, 0);
 });
 
 test('the cleaner has a cleaning today and can do it, and the host sees it', async () => {

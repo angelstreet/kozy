@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import db from '../db.js';
 import { bearer, hasCronSecret } from '../cron-auth.js';
 import {
-  cleanerCredit, cleanerLink, cleanerSchedule, ownsCleaner, parisClock, getCleanerMode, getTestPhone, runCleaning, runCleaningForAll, setCleanerMode, setTestPhone, type CleanerMode,
+  cleanerCredit, cleanerLink, cleanerSchedule, ownsCleaner, parisClock, getCleanerMode, getTestPhone, runCleaning, runCleaningForAll, setCleanerMode, setTestPhone, upcomingMessages, type CleanerMode,
 } from '../cleaning/engine.js';
 import { syncSmoobuForAll } from '../smoobu-auto-sync.js';
 import {
@@ -341,6 +341,12 @@ router.post('/api/cleaning/run', async (c) => {
     });
   }
   return c.json(await runCleaning(userId));
+});
+
+// Planned messages: the next ones to send and when (preview from the current tasks).
+router.get('/api/cleaning/upcoming', async (c) => {
+  const cleanerId = Number(c.req.query('cleanerId')) || null;
+  return c.json({ upcoming: await upcomingMessages(c.get('userId'), new Date(), cleanerId) });
 });
 
 router.get('/api/cleaning/messages', async (c) => {

@@ -73,7 +73,7 @@ test('a silent sender shows as offline', async () => {
 
 test('messages go only through their own owner’s connected link', async () => {
   await queue('u1', 1, 'invite', 'u1-invite');
-  await queue('u1', 1, 'invite', 'u1-test-number', '+33699999999');
+  await queue('u1', 1, 'report', 'u1-test-number', '+33699999999');
   await queue('u2', 2, 'invite', 'u2-invite');
   const connected = await sync([{ userId: 'u1', state: 'connected' }, { userId: 'u2', state: 'connected' }]);
   assert.deepEqual(connected.body.messages.map((m: any) => [m.userId, m.body]), [['u1', 'u1-invite'], ['u1', '[Ester]\nu1-test-number']]);
@@ -97,11 +97,23 @@ test('expired: past reminders and replaced plannings only', async () => {
   await queue('u1', 1, 'planning', 'live:planning:1:2000');
   await queue('u1', 1, 'planning', 'live:daily:1:2026-12-30'); // a change after the full planning: stays
   await queue('u1', 1, 'reminder', 'live:j1:1:2026-12-30');
-  await queue('u1', 1, 'reminder', 'live:j1:1:2026-12-31'); // still "tomorrow"
+  await queue('u1', 4, 'reminder', 'live:j1:4:2026-12-31'); // still "tomorrow"
   await queue('u1', 1, 'report', 'owner:report:1');
   assert.equal(await expireQueued(new Date('2026-12-30T11:00:00+01:00')), 4);
-  assert.deepEqual(await queued(), ['live:planning:2:1500', 'live:planning:1:2000', 'live:daily:1:2026-12-30', 'live:j1:1:2026-12-31', 'owner:report:1']);
+  assert.deepEqual(await queued(), ['live:planning:2:1500', 'live:planning:1:2000', 'live:daily:1:2026-12-30', 'live:j1:4:2026-12-31', 'owner:report:1']);
   assert.equal(await expireQueued(new Date('2026-12-30T11:00:00+01:00')), 0);
+});
+
+test('one message per cleaner: a waiting planning covers the reminder, the last invite replaces the others', async () => {
+  await db.execute('DELETE FROM cleaner_message');
+  await queue('u1', 1, 'planning', 'live:planning:1:3000');
+  await queue('u1', 1, 'reminder', 'live:j1:1:2026-12-31');
+  await queue('u1', 2, 'reminder', 'live:j1:2:2026-12-31'); // no planning waiting: stays
+  await queue('u1', 3, 'invite', 'live:invite:3:1');
+  await queue('u1', 3, 'invite', 'live:invite:3:2');
+  await expireQueued(new Date('2026-12-30T21:00:00+01:00'));
+  assert.deepEqual(await queued(), ['live:planning:1:3000', 'live:j1:2:2026-12-31', 'live:invite:3:2']);
+  await db.execute('DELETE FROM cleaner_message');
 });
 
 test('a link the sender no longer knows stops showing as working', async () => {
