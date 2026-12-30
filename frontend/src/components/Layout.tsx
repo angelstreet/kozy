@@ -34,13 +34,14 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-page text-ink">
       <Sidebar />
-      <div className="relative lg:ml-16 xl:ml-60 overflow-x-hidden" style={{ '--tools': tools } as CSSProperties}>
-        <header className="sticky top-0 z-30 h-14 flex items-center justify-between px-2 bg-page/90 backdrop-blur border-b border-line lg:absolute lg:top-0 lg:right-0 lg:h-[4.75rem] lg:px-6 lg:bg-transparent lg:backdrop-blur-none lg:border-0">
+      <div className="relative lg:ml-16 xl:ml-60 overflow-x-clip" style={{ '--tools': tools } as CSSProperties}>
+        {/* Desktop: the bar takes no room (negative margin) and only its buttons catch clicks. */}
+        <header className="sticky top-0 z-30 h-14 flex items-center justify-between px-2 bg-page/90 backdrop-blur border-b border-line lg:h-[4.75rem] lg:-mb-[4.75rem] lg:justify-end lg:px-6 lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:pointer-events-none">
           <span className="flex items-center gap-2">
             <span className="lg:hidden pl-2"><Logo /></span>
             {isDemo() && <span className="rounded-full bg-accent text-accent-ink px-2 py-0.5 text-xs font-semibold">{fr ? 'Démo' : 'Demo'}</span>}
           </span>
-          <div className="flex items-center">
+          <div className="flex items-center lg:pointer-events-auto lg:rounded-xl lg:bg-page/90 lg:backdrop-blur">
             <button className="icon-btn" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
               <span className="text-xs leading-none font-semibold">{lang.toUpperCase()}</span>
             </button>
