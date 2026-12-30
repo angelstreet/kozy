@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feeWrong, gap, monthsOf, planSummary, railsErrors, readSeasons, seasonForm, settingsToSave, showsPriceLabs, summarise, type PricingNight } from './pricingView';
+import { blanksBefore, feeWrong, gap, monthsOf, percent, planSummary, railsErrors, readSeasons, seasonForm, settingsToSave, showsPriceLabs, signed, summarise, yearRows, type PricingNight } from './pricingView';
 
 const night = (date: string, over: Partial<PricingNight> = {}): PricingNight => ({
-  date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [],
+  date, available: true, now: 100, now_min_stay: 2, kozy: 110, kozy_raw: 110, reasons: [], base: 100, last_year: null,
   pricelabs: null, pricelabs_raw: null, pricelabs_min_stay: null, demand: null,
   market_p25: null, market_p50: null, market_p75: null, market_p90: null, ...over,
 });
@@ -66,4 +66,15 @@ test('the list to send: averages over the nights that have a price', () => {
   const c = (old_price: number | null, new_price: number, held: any = null) => ({ date: '2027-01-01', old_price, new_price, old_min_stay: 2, new_min_stay: null, held });
   assert.deepEqual(planSummary([c(100, 90), c(80, 100, 'big_change'), c(null, 500)]), { nights: 3, held: 1, before: 90, after: 95 });
   assert.deepEqual(planSummary([]), { nights: 0, held: 0, before: null, after: null });
+});
+
+test('the calendar: weeks from Monday, changes in per cent, and each month against last year', () => {
+  // 1 February 2027 is a Monday, 1 August 2027 a Sunday.
+  assert.deepEqual([blanksBefore('2027-02-01'), blanksBefore('2027-08-01')], [0, 6]);
+  assert.deepEqual([percent(120, 100), percent(80, 100), percent(100, null), percent(null, 100)], [20, -20, null, null]);
+  assert.deepEqual([signed(12), signed(-8), signed(0)], ['+12 %', '−8 %', '0 %']);
+  assert.deepEqual(yearRows([night('2027-01-30', { kozy: 90, last_year: 100 }), night('2027-01-31', { kozy: 110, available: false }), night('2027-02-01', { kozy: 50 })]), [
+    { month: '2027-01', nights: 2, sold: 1, lastYear: 100, kozy: 100, change: -10 },
+    { month: '2027-02', nights: 1, sold: 0, lastYear: null, kozy: 50, change: null },
+  ]);
 });

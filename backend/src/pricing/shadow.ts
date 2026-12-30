@@ -3,7 +3,7 @@ import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
-import { HISTORY_DAYS, learn, priceNights, railsFromPrices, type Rails, type Reason, type Season } from './engine.js';
+import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type Rails, type Reason, type Season } from './engine.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
 // Shadow mode: Kozy's price for each of the next 365 nights, next to the price shown in Smoobu, PriceLabs'
@@ -25,12 +25,15 @@ export class ShadowError extends Error {
  */
 export type PriceLabsState = 'connected' | 'partial' | 'stale' | 'missing' | 'not_listed' | 'refused' | 'error';
 export const RETRY_STATES: PriceLabsState[] = ['partial', 'stale', 'error'];
-export type RailsSource = 'saved' | 'pricelabs' | 'smoobu';
+export type RailsSource = 'saved' | 'last_year' | 'pricelabs' | 'smoobu';
 
 export interface ShadowNight {
   date: string; available: boolean;
   now: number | null; now_min_stay: number | null;
   kozy: number; kozy_raw: number; reasons: Reason[];
+  /** Last year's price Kozy starts from, and what a guest paid that very night last year. The first is
+   *  null when too little was sold around that night; both on snapshots older than 2026-12-30. */
+  base: number | null; last_year: number | null;
   pricelabs: number | null; pricelabs_raw: number | null; pricelabs_min_stay: number | null; demand: string | null;
   market_p25: number | null; market_p50: number | null; market_p75: number | null; market_p90: number | null;
 }
@@ -171,9 +174,10 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   }
 
   const fromSmoobu = railsFromPrices(calendar.map((n) => n.price ?? 0));
-  const rails = saved ?? theirRails ?? fromSmoobu;
+  const fromLastYear = railsFromLastYear(calendar, model);
+  const rails = saved ?? fromLastYear ?? theirRails ?? fromSmoobu;
   if (!rails) throw new ShadowError('no_prices', 409);
-  const railsSource: RailsSource = saved ? 'saved' : theirRails ? 'pricelabs' : 'smoobu';
+  const railsSource: RailsSource = saved ? 'saved' : fromLastYear ? 'last_year' : theirRails ? 'pricelabs' : 'smoobu';
 
   const priced = priceNights({ today, calendar, model, rails, seasons });
   const nights: ShadowNight[] = calendar.map((n, i) => {
@@ -181,7 +185,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     const mk = market.get(n.date);
     return {
       date: n.date, available: n.available, now: n.price, now_min_stay: n.min_stay,
-      kozy: priced[i].price, kozy_raw: priced[i].raw, reasons: priced[i].reasons,
+      kozy: priced[i].price, kozy_raw: priced[i].raw, reasons: priced[i].reasons, base: priced[i].from_last_year ? priced[i].base : null, last_year: priced[i].last_year,
       pricelabs: pl?.price ?? null, pricelabs_raw: pl?.raw ?? null, pricelabs_min_stay: pl?.min_stay ?? null, demand: pl?.demand ?? null,
       market_p25: mk?.p25 ?? null, market_p50: mk?.p50 ?? null, market_p75: mk?.p75 ?? null, market_p90: mk?.p90 ?? null,
     };
@@ -194,7 +198,8 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
 }
 
 const COLUMNS = ['property_id', 'snapshot_date', 'stay_date', 'available', 'smoobu_price', 'smoobu_min_stay', 'kozy_price', 'kozy_raw',
-  'kozy_reasons', 'pricelabs_price', 'pricelabs_raw', 'pricelabs_min_stay', 'pricelabs_demand', 'market_p25', 'market_p50', 'market_p75', 'market_p90'];
+  'kozy_reasons', 'pricelabs_price', 'pricelabs_raw', 'pricelabs_min_stay', 'pricelabs_demand', 'market_p25', 'market_p50', 'market_p75', 'market_p90',
+  'base_price', 'last_year_price'];
 const CHUNK = 100;
 
 async function store(propertyId: number, s: Shadow, theirRails: Rails | null, history: BookingHistory | null) {
@@ -206,7 +211,7 @@ async function store(propertyId: number, s: Shadow, theirRails: Rails | null, hi
     statements.push({
       sql: `INSERT INTO pricing_snapshot (${COLUMNS.join(', ')}) VALUES ${rows.map(() => `(${COLUMNS.map(() => '?').join(', ')})`).join(', ')}`,
       args: rows.flatMap((n) => [propertyId, s.snapshot_date, n.date, n.available ? 1 : 0, n.now, n.now_min_stay, n.kozy, n.kozy_raw,
-        n.reasons.join(','), n.pricelabs, n.pricelabs_raw, n.pricelabs_min_stay, n.demand, n.market_p25, n.market_p50, n.market_p75, n.market_p90]),
+        n.reasons.join(','), n.pricelabs, n.pricelabs_raw, n.pricelabs_min_stay, n.demand, n.market_p25, n.market_p50, n.market_p75, n.market_p90, n.base, n.last_year]),
     });
   }
   if (theirRails) {
@@ -281,6 +286,7 @@ export async function loadShadow(propertyId: number, day: string): Promise<Shado
       date: String(r.stay_date), available: Number(r.available) > 0,
       now: numberOrNull(r.smoobu_price), now_min_stay: numberOrNull(r.smoobu_min_stay),
       kozy: Number(r.kozy_price), kozy_raw: Number(r.kozy_raw), reasons: String(r.kozy_reasons || '').split(',').filter(Boolean) as Reason[],
+      base: numberOrNull(r.base_price), last_year: numberOrNull(r.last_year_price),
       pricelabs: numberOrNull(r.pricelabs_price), pricelabs_raw: numberOrNull(r.pricelabs_raw),
       pricelabs_min_stay: numberOrNull(r.pricelabs_min_stay), demand: r.pricelabs_demand ?? null,
       market_p25: numberOrNull(r.market_p25), market_p50: numberOrNull(r.market_p50),

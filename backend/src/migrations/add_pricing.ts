@@ -76,6 +76,9 @@ export async function migratePricing() {
   `);
   await addColumn('pricing_settings', 'min_stay', 'INTEGER');
   await addColumn('pricing_settings', 'seasons', 'TEXT');
+  // Last year's price Kozy starts from, and what a guest paid that night last year: shown on the prices calendar.
+  await addColumn('pricing_snapshot', 'base_price', 'INTEGER');
+  await addColumn('pricing_snapshot', 'last_year_price', 'INTEGER');
   await addColumn('user', 'pricelabs_api_key_encrypted', 'TEXT');
   await addColumn('pricing_settings', 'cleaning_fee', 'INTEGER NOT NULL DEFAULT 0');
   // 0 = Smoobu did not give the booking days that time: the prices were computed without the pace, to be done again.

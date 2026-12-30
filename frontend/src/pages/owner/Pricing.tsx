@@ -6,6 +6,7 @@ import { useApp } from '@/contexts/AppContext';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import FormField from '@/components/FormField';
+import PricingCalendar from '@/components/PricingCalendar';
 import PricingPush from '@/components/PricingPush';
 import PricingSeasons from '@/components/PricingSeasons';
 import { gap, monthsOf, settingsToSave, showsPriceLabs, summarise, type Pricing as PricingData, type PushState, type Reason } from '@/components/pricingView';
@@ -17,7 +18,7 @@ const WINDOW_DAYS = 90;
 
 const REASONS: Record<Reason, [string, string]> = {
   weekend: ['Weekend', 'Week-end'], holiday: ['Holiday', 'Jour férié'], last_minute: ['Last minute', 'Dernière minute'],
-  far_out: ['Far ahead', 'Longtemps avant'], gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'],
+  far_out: ['Far ahead', 'Longtemps avant'], in_time: ['No last-minute cut', 'Sans rabais de dernière minute'], gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'],
   full_month: ['Full last year', 'Rempli l’an dernier'], quiet_month: ['Quiet last year', 'Calme l’an dernier'],
   ahead: ['Selling fast', 'Se vend vite'], behind: ['Selling slowly', 'Se vend lentement'],
   floor: ['At lowest', 'Au plus bas'], ceiling: ['At highest', 'Au plus haut'],
@@ -48,6 +49,7 @@ export default function Pricing() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [month, setMonth] = useState('');
+  const [view, setView] = useState<'calendar' | 'list'>('calendar');
   const [rails, setRails] = useState({ base: '', min: '', max: '' });
   const [fee, setFee] = useState('');
   const [railsState, setRailsState] = useState<'idle' | 'saving' | 'saved' | 'later' | 'failed'>('idle');
@@ -165,6 +167,7 @@ export default function Pricing() {
   const hasPriceLabs = Boolean(data) && showsPriceLabs(data!.pricelabs);
   const railsFrom = data && {
     saved: tr('Your values', 'Vos valeurs'), pricelabs: tr('Taken from PriceLabs', 'Reprises de PriceLabs'),
+    last_year: tr('Last year’s prices, 20 % each way', 'Prix de l’an dernier, 20 % de chaque côté'),
     smoobu: tr('Taken from today’s prices', 'Tirées des prix du jour'),
   }[data.rails_source];
   const priceLabsNote = data && {
@@ -192,7 +195,7 @@ export default function Pricing() {
             {mode === 'live' ? tr('Live: sent every day', 'En direct : envoi chaque jour') : mode === 'dry_run' ? tr('Test mode: nothing is sent', 'Mode test : rien n’est envoyé')
               : tr('Off: nothing is sent', 'Arrêté : rien n’est envoyé')}</span>}
         </div>
-        <p className="text-muted">{tr('Kozy’s price for each night, next to the price shown today.', 'Le prix Kozy de chaque nuit, à côté du prix affiché aujourd’hui.')}</p>
+        <p className="text-muted">{tr('Last year’s prices, moved by up to 20 % with demand and occupancy.', 'Les prix de l’an dernier, ajustés de 20 % au plus selon la demande et le remplissage.')}</p>
       </header>
 
       {linked.length > 1 && (
@@ -247,48 +250,16 @@ export default function Pricing() {
           </section>
 
           <section className="space-y-2">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="section-title">{tr('Your price range', 'Votre fourchette de prix')}</h2>
-              <p className="text-[13px] text-muted">{railsFrom}</p>
-            </div>
-            <form className="card p-4 lg:p-5 space-y-4" onSubmit={(e) => { e.preventDefault(); saveRails(); }}>
-              <div className="grid grid-cols-3 gap-3">
-                {([['min', tr('Lowest', 'Plus bas')], ['base', tr('Usual', 'Habituel')], ['max', tr('Highest', 'Plus haut')]] as const).map(([k, label]) => (
-                  <FormField key={k} label={`${label} (€)`} inputMode="numeric" value={rails[k]} aria-invalid={wrongRails.includes(k) || undefined}
-                    onValue={(v) => { setRails((r) => ({ ...r, [k]: v })); setRailsState('idle'); }} />
-                ))}
-              </div>
-              <FormField label={tr('Cleaning fee per stay (€)', 'Frais de ménage par séjour (€)')} inputMode="numeric" value={fee} aria-invalid={wrongFee || undefined}
-                onValue={(v) => { setFee(v); setRailsState('idle'); }}
-                hint={wrongFee ? tr('Whole euros, 0 to 1000.', 'Euros entiers, de 0 à 1000.')
-                  : tr('Taken out of past bookings to find the price per night.', 'Retirés des réservations passées pour trouver le prix par nuit.')} />
-              <div className="flex items-center gap-3 flex-wrap">
-                <button type="submit" className="btn-primary" disabled={!send || railsState === 'saving'}>
-                  {railsState === 'saving' && <Loader2 size={18} className="animate-spin" aria-hidden />}
-                  {tr('Recalculate', 'Recalculer')}
-                </button>
-                <p className="text-[13px] text-muted flex-1 min-w-[12rem]" aria-live="polite">
-                  {wrongRails.length > 0 ? tr('Whole prices, lowest ≤ usual ≤ highest.', 'Prix entiers, plus bas ≤ habituel ≤ plus haut.')
-                    : railsState === 'failed' ? tr('Not saved. Try again.', 'Non enregistré. Réessayez.')
-                    : railsState === 'saved' ? tr('Saved. Kozy prices updated.', 'Enregistré. Prix Kozy mis à jour.')
-                    : railsState === 'later' ? tr('Saved. Smoobu is not answering: prices update later.', 'Enregistré. Smoobu ne répond pas : les prix suivront.')
-                    : tr('“Usual” serves while there are too few past bookings.', '« Habituel » sert tant qu’il y a trop peu de réservations passées.')}
-                </p>
-              </div>
-            </form>
-          </section>
-
-          <PricingSeasons key={`seasons-${propertyId}`} minStay={data.min_stay} seasons={data.seasons} save={saveSettings} />
-          <PricingPush key={`push-${propertyId}`} propertyId={propertyId!} version={data} rails={data.rails} onMode={setMode}
-            onRange={() => saveSettings(data.rails)} />
-
-          <section className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="section-title">{tr('Night by night', 'Nuit par nuit')}</h2>
+              <h2 className="section-title">{tr('Calendar of prices', 'Calendrier des prix')}</h2>
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn-secondary" onClick={() => setView(view === 'calendar' ? 'list' : 'calendar')}>
+                  {view === 'calendar' ? tr('Compare as a list', 'Comparer en liste') : tr('Back to the calendar', 'Revenir au calendrier')}</button>
               <button type="button" className="icon-btn" disabled={loading} onClick={() => propertyId !== null && load(propertyId, true)}
                 title={tr('Read the prices again', 'Relire les prix')} aria-label={tr('Read the prices again', 'Relire les prix')}>
                 <RefreshCw size={18} className={loading ? 'animate-spin' : ''} aria-hidden />
               </button>
+              </div>
             </div>
             <div className="flex gap-2 overflow-x-auto -mx-4 px-4 lg:mx-0 lg:px-0 pb-1" role="group" aria-label={tr('Month', 'Mois')}>
               {months.map((m) => (
@@ -296,6 +267,7 @@ export default function Pricing() {
                   className={`chip min-h-[44px] px-4 capitalize ${month === m ? 'chip-on' : ''}`}>{monthLabel(m)}</button>
               ))}
             </div>
+            {view === 'calendar' ? <PricingCalendar key={propertyId} nights={data.nights} month={month} onMonth={setMonth} reasons={REASONS} /> : (
             <div className="card overflow-x-auto">
               <table className="w-full text-[14px]">
                 <thead>
@@ -342,8 +314,9 @@ export default function Pricing() {
                 </tbody>
               </table>
             </div>
+            )}
             <p className="text-[13px] text-muted">
-              {tr(`Worked out from ${data.history_nights} booked nights of this home.`, `Calculé à partir de ${data.history_nights} nuits réservées de ce logement.`)}
+              {tr(`Worked out from ${data.history_nights} booked nights of this home, cleaning fee taken out.`, `Calculé à partir de ${data.history_nights} nuits réservées de ce logement, ménage retiré.`)}
             </p>
             {!data.booking_days && (
               <p className="text-[13px] text-muted flex items-center gap-2" role="status">
@@ -353,6 +326,42 @@ export default function Pricing() {
               </p>
             )}
           </section>
+
+          <section className="space-y-2">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="section-title">{tr('Your price range', 'Votre fourchette de prix')}</h2>
+              <p className="text-[13px] text-muted">{railsFrom}</p>
+            </div>
+            <form className="card p-4 lg:p-5 space-y-4" onSubmit={(e) => { e.preventDefault(); saveRails(); }}>
+              <div className="grid grid-cols-3 gap-3">
+                {([['min', tr('Lowest', 'Plus bas')], ['base', tr('Usual', 'Habituel')], ['max', tr('Highest', 'Plus haut')]] as const).map(([k, label]) => (
+                  <FormField key={k} label={`${label} (€)`} inputMode="numeric" value={rails[k]} aria-invalid={wrongRails.includes(k) || undefined}
+                    onValue={(v) => { setRails((r) => ({ ...r, [k]: v })); setRailsState('idle'); }} />
+                ))}
+              </div>
+              <FormField label={tr('Cleaning fee per stay (€)', 'Frais de ménage par séjour (€)')} inputMode="numeric" value={fee} aria-invalid={wrongFee || undefined}
+                onValue={(v) => { setFee(v); setRailsState('idle'); }}
+                hint={wrongFee ? tr('Whole euros, 0 to 1000.', 'Euros entiers, de 0 à 1000.')
+                  : tr('Taken out of past bookings to find the price per night.', 'Retirés des réservations passées pour trouver le prix par nuit.')} />
+              <div className="flex items-center gap-3 flex-wrap">
+                <button type="submit" className="btn-primary" disabled={!send || railsState === 'saving'}>
+                  {railsState === 'saving' && <Loader2 size={18} className="animate-spin" aria-hidden />}
+                  {tr('Recalculate', 'Recalculer')}
+                </button>
+                <p className="text-[13px] text-muted flex-1 min-w-[12rem]" aria-live="polite">
+                  {wrongRails.length > 0 ? tr('Whole prices, lowest ≤ usual ≤ highest.', 'Prix entiers, plus bas ≤ habituel ≤ plus haut.')
+                    : railsState === 'failed' ? tr('Not saved. Try again.', 'Non enregistré. Réessayez.')
+                    : railsState === 'saved' ? tr('Saved. Kozy prices updated.', 'Enregistré. Prix Kozy mis à jour.')
+                    : railsState === 'later' ? tr('Saved. Smoobu is not answering: prices update later.', 'Enregistré. Smoobu ne répond pas : les prix suivront.')
+                    : tr('“Usual” serves while there are too few past bookings.', '« Habituel » sert tant qu’il y a trop peu de réservations passées.')}
+                </p>
+              </div>
+            </form>
+          </section>
+
+          <PricingSeasons key={`seasons-${propertyId}`} minStay={data.min_stay} seasons={data.seasons} save={saveSettings} />
+          <PricingPush key={`push-${propertyId}`} propertyId={propertyId!} version={data} rails={data.rails} onMode={setMode}
+            onRange={() => saveSettings(data.rails)} />
 
           {priceLabsNote && hasPriceLabs && (
             <p className="text-[13px] text-muted flex items-center gap-2"><Clock size={14} className="flex-none" aria-hidden />{priceLabsNote}</p>
