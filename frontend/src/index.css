@@ -69,6 +69,16 @@
   .section-title { @apply text-[15px] font-semibold; }
 }
 
+/* At 1x, use the 110×38 supersampled exports of Logo.tsx to smooth diagonal edges.
+   The collapsed sidebar crops to the house. Larger logos and other densities stay vector. */
+@media (resolution: 1dppx) and (forced-colors: none) {
+  :is(header, aside) .kozy-logo {
+    background: url('./assets/kozy.png') no-repeat left center;
+  }
+  .dark :is(header, aside) .kozy-logo { background-image: url('./assets/kozy-dark.png'); }
+  :is(header, aside) .kozy-logo svg { visibility: hidden; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
