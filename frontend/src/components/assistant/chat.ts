@@ -112,6 +112,8 @@ const TOOLS: Record<string, [string, string]> = {
   get_prices: ['Reading prices', 'Lecture des prix'],
   list_guest_conversations: ['Reading guest messages', 'Lecture des messages'],
   read_guest_messages: ['Reading guest messages', 'Lecture des messages'],
+  search_law: ['Looking the law up', 'Recherche dans la loi'],
+  get_law_article: ['Reading the law', 'Lecture de la loi'],
 };
 export function toolLabel(name: string | null, fr: boolean): string {
   if (name?.startsWith('propose_')) return fr ? 'Préparation du changement' : 'Preparing the change';
