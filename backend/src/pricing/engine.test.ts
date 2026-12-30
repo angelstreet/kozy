@@ -30,7 +30,7 @@ test('a paid stay is spread over its nights; blocks and long lets hold their nig
     { checkin: '2026-05-01', checkout: '2026-08-31', price: 9000 },
     { checkin: '2026-06-05', checkout: '2026-06-05', price: 80 },
   ]);
-  assert.deepEqual(uses.get('2026-03-04'), { kind: 'sold', rate: 100, bookedOn: '2026-01-01' });
+  assert.deepEqual(uses.get('2026-03-04'), { kind: 'sold', rate: 100, bookedOn: '2026-01-01', stay: '2026-03-02' });
   assert.deepEqual([uses.get('2026-03-05'), uses.get('2026-04-01'), uses.get('2026-06-05')], [{ kind: 'held' }, { kind: 'held' }, { kind: 'held' }]);
   assert.equal(uses.size, 3 + 1 + 1 + 122);
 });
@@ -38,7 +38,7 @@ test('a paid stay is spread over its nights; blocks and long lets hold their nig
 test('the cleaning fee comes off each stay before it is spread; a stay that leaves nothing after it has no price', () => {
   const stay = (checkin: string, nights: number, price: number): Stay => ({ checkin, checkout: plus(checkin, nights), price });
   const uses = usesOf([stay('2026-03-02', 4, 460), stay('2026-04-02', 1, 60), stay('2026-04-10', 1, 45), stay('2026-04-20', 1, 61)], 60);
-  assert.deepEqual(['2026-03-02', '2026-03-05', '2026-04-20'].map((d) => uses.get(d)), [100, 100, 1].map((rate) => ({ kind: 'sold', rate, bookedOn: null })));
+  assert.deepEqual(['2026-03-02', '2026-03-05', '2026-04-20'].map((d) => uses.get(d)), [[100, '2026-03-02'], [100, '2026-03-02'], [1, '2026-04-20']].map(([rate, stay]) => ({ kind: 'sold', rate, bookedOn: null, stay })));
   assert.deepEqual(['2026-04-02', '2026-04-10'].map((d) => uses.get(d)), [{ kind: 'held' }, { kind: 'held' }]);
   // Three-night stays at 100 a night plus 60 of cleaning: the month is worth 100, not 120.
   const stays = Array.from({ length: 60 }, (_, i) => stay(plus('2025-03-01', i * 3), 3, 360));
@@ -502,11 +502,12 @@ test('last year: a night starts from what the same week sold for, not from the m
 test('last year: a token price is left out, an unsold fortnight looks further, an unsold season falls back on the month', () => {
   const sold = (keep: (d: string) => boolean, price: (d: string) => number = () => 100) => learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (keep(d) ? price(d) : null)) });
   const token = sold(() => true, (d) => (d >= '2026-03-01' && d < '2026-03-25' ? 8 : 100));
-  near(lastYearRate('2027-03-12', token.rates)!.rate, 100, 3);
+  near(lastYearRate('2027-03-12', token)!.rate, 100, 3);
   const hole = sold((d) => d < '2026-05-01' || d > '2026-05-20');
-  near(lastYearRate('2027-05-10', hole.rates)!.rate, 100, 3);
+  // Two of the few nights left are on a public holiday, whose 10 % is taken out.
+  near(lastYearRate('2027-05-10', hole)!.rate, 100, 4);
   const season = sold((d) => d < '2026-05-01' || d > '2026-07-31');
-  assert.equal(lastYearRate('2027-06-15', season.rates), null);
+  assert.equal(lastYearRate('2027-06-15', season), null);
   near(priceNights({ today: '2026-12-31', calendar: open('2027-06-15', 1), model: season, rails })[0].base, 100, 3);
 });
 
@@ -536,4 +537,46 @@ test('last year: a last-minute cut that is already in the price is not made twic
   const [later] = priceNights({ today: '2027-01-12', calendar: open('2027-03-10', 1), model, rails: { base: 1, min: 1, max: 999 } });
   near(soon.raw, 80, 3);
   assert.ok(later.raw > soon.raw && later.raw <= later.base * 1.2 + 0.5 && later.reasons.includes('in_time'), JSON.stringify(later));
+});
+
+test('last year: weekends start from weekends of the same weeks, not from the average weekend of the year', () => {
+  // Weekends only cost more in June.
+  const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (weekend(d) && d.slice(5, 7) === '06' ? 300 : 200)) });
+  const base = (d: string) => priceNights({ today: '2026-12-31', calendar: open(d, 1), model, rails })[0].base;
+  near(base('2027-06-18'), 300, 3);
+  near(base('2027-06-16'), 200, 3);
+  near(base('2027-10-15'), 200, 3);
+});
+
+test('last year: weekends that hardly sold in the season start from its weekdays, with the weekend lift of the home', () => {
+  const june = (d: string) => d >= '2026-05-20' && d < '2026-07-20';
+  const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (june(d) && weekend(d) ? null : (june(d) ? 200 : 100) * (weekend(d) ? 1.2 : 1))) });
+  near(model.paidWeekend, 1.2, 0.02);
+  near(lastYearRate('2027-06-18', model)!.rate, 240, 5);
+  near(lastYearRate('2027-06-16', model)!.rate, 200, 3);
+});
+
+test('last year: one odd stay does not set the weekend price', () => {
+  const near18June = (d: string) => d >= '2026-05-20' && d < '2026-07-20';
+  // Of the weekends around, only these sold: three single nights (one of them odd), or one long cheap stay.
+  const singles = (odd: number) => learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => {
+    if (!near18June(d) || !weekend(d)) return weekend(d) ? 120 : 100;
+    return d === '2026-06-12' ? odd : ['2026-06-19', '2026-06-20'].includes(d) ? 120 : null;
+  }) });
+  for (const odd of [400, 45]) near(lastYearRate('2027-06-18', singles(odd))!.rate, 120, 4);
+  const long = { checkin: '2026-06-12', checkout: '2026-06-21', price: 450, bookedOn: null };
+  const model = learn({ today: '2026-12-31', stays: [long, ...nightly('2026-01-01', 364, (d) =>
+    ((d >= long.checkin && d < long.checkout) || (near18June(d) && weekend(d)) ? null : weekend(d) ? 130 : 100))] });
+  assert.ok(lastYearRate('2027-06-18', model)!.rate > 100);
+});
+
+test('last year: "Weekend" is given only where the weekends of those weeks were dearer', () => {
+  const says = (price: (d: string) => number, date: string) => {
+    const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, price) });
+    return priceNights({ today: '2026-12-31', calendar: open(date, 1), model, rails })[0].reasons.includes('weekend');
+  };
+  const june = (d: string) => d.slice(5, 7) === '06';
+  assert.equal(says((d) => (weekend(d) && june(d) ? 300 : 200), '2027-06-18'), true);
+  assert.equal(says((d) => (weekend(d) && !june(d) ? 260 : 200), '2027-06-18'), false);
+  assert.equal(says((d) => (weekend(d) && !june(d) ? 260 : 200), '2027-06-19'), false);
 });
