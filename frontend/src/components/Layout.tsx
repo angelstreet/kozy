@@ -35,8 +35,9 @@ export default function Layout() {
             {isDemo() && <span className="rounded-full bg-accent text-accent-ink px-2 py-0.5 text-xs font-semibold">{fr ? 'Démo' : 'Demo'}</span>}
           </span>
           <div className="flex items-center">
-            <button className="icon-btn" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
-              <span className="relative"><Globe size={20} strokeWidth={1.75} /><span className="absolute -bottom-1.5 -right-2 text-[9px] font-semibold">{lang.toUpperCase()}</span></span>
+            <button className="icon-btn gap-1" onClick={() => setLang(fr ? 'en' : 'fr')} title={fr ? 'English' : 'Français'} aria-label={fr ? 'Switch to English' : 'Passer en français'}>
+              <Globe size={18} strokeWidth={1.75} />
+              <span className="text-[11px] leading-none font-semibold">{lang.toUpperCase()}</span>
             </button>
             <button className="icon-btn" onClick={toggleDark} title={dark ? (fr ? 'Thème clair' : 'Light theme') : (fr ? 'Thème sombre' : 'Dark theme')} aria-label={dark ? 'Light theme' : 'Dark theme'}>
               {dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}
