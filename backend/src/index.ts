@@ -51,13 +51,15 @@ app.use('/api/*', async (c, next) => {
 });
 
 // Init DB on first request (lazy init for serverless)
-let dbReady = false;
+// Requests that arrive together share one run; a run that failed is tried again by the next request.
+let dbReady: Promise<void> | null = null;
 app.use('/*', async (c, next) => {
-  if (!dbReady) {
-    await initDB();
-    await migrate();
-    await seed();
-    dbReady = true;
+  dbReady ??= (async () => { await initDB(); await migrate(); await seed(); })();
+  try {
+    await dbReady;
+  } catch (e) {
+    dbReady = null;
+    throw e;
   }
   await next();
 });

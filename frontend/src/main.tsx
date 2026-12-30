@@ -22,6 +22,9 @@ const failed = (
   </div>
 );
 
+// Older versions kept API answers here, whoever was signed in. lib/dataCache.ts replaces it.
+if ('caches' in window) caches.delete('api-cache').catch(() => {});
+
 async function render() {
   if (isDemo()) {
     show(waiting);

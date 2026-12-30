@@ -3,7 +3,6 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
-import { API_BASE } from '@/apiBase';
 import FormField from '@/components/FormField';
 
 interface FormData {
@@ -19,7 +18,7 @@ interface FormData {
 
 export default function AddProperty() {
   const navigate = useNavigate();
-  const { invalidateCache, lang } = useApp();
+  const { lang } = useApp();
   const fr = lang === 'fr';
   const [saveFailed, setSaveFailed] = useState(false);
   const [step, setStep] = useState(1);
@@ -89,7 +88,6 @@ export default function AddProperty() {
       });
       if (!saved.ok) throw new Error('save failed');
 
-      invalidateCache(`${API_BASE}/properties`);
       navigate('/dashboard');
     } catch { setSaveFailed(true); }
     setSaving(false);
