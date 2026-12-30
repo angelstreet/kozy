@@ -98,13 +98,14 @@ export function usePrices(propertyId: number, saves: number) {
   const saveAndSend = async (seen: Preview): Promise<Answer> => {
     const saved = await save(seen);
     if (!saved.ok) return saved;
+    // From here on the settings are saved, whatever happens to the sending.
     const plan = saved.plan as PushPlan | null;
-    if (!plan) return { ok: false, error: 'not_sent' };
-    if (plan.blockers.length) return { ok: false, error: plan.blockers[0] };
+    if (!plan) return { ok: false, saved: true, error: 'not_sent' };
+    if (plan.blockers.length) return { ok: false, saved: true, error: plan.blockers[0] };
     if (!plan.new_rules) return { ok: true, sent: 0 };
     const waiting = plan.changes.filter((c) => c.held === 'new_rules');
-    if (!isListSeen(seen.nights, waiting)) return { ok: false, error: 'plan_changed', plan };
-    return send(plan, waiting.map((c) => c.date));
+    if (!isListSeen(seen.nights, waiting)) return { ok: false, saved: true, error: 'plan_changed', plan };
+    return { ...await send(plan, waiting.map((c) => c.date)), saved: true };
   };
 
   /** `dates` null = the whole list. The list changed meanwhile: nothing is sent, and the new one is shown. */

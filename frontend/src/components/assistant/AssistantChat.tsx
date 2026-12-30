@@ -8,6 +8,9 @@ export default function AssistantChat() {
   const [open, setOpen] = useState(false);
   // Mounted on first opening, then kept: a half-written question or a running answer is not lost.
   const [opened, setOpened] = useState(false);
+  // The Prices page has the chat as a tab of its own, with the same conversation.
+  const onPrices = useLocation().pathname === '/pricing';
+  useEffect(() => { if (onPrices) { setOpen(false); setOpened(false); } }, [onPrices]);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const { pathname, state } = useLocation();
@@ -44,6 +47,7 @@ export default function AssistantChat() {
     } else if (moved && !window.matchMedia('(min-width: 768px)').matches) setOpen(false);
   }, [pathname, asked, navigate]);
 
+  if (onPrices) return null;
   return (
     <>
       {!open && (

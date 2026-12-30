@@ -208,6 +208,13 @@ test('the assistant answers its suggested questions from the data, and prepares 
   assert.match(said(french), /Arrivées/);
   const change = (await chat('Set check-in to 17:00 at the Studio')).find((e) => e.type === 'proposal').proposal;
   assert.deepEqual(change.changes, [{ field: 'checkin_time', before: '16:00', after: '17:00' }]);
+  // On prices: an explanation, changes to look at, and a limit that stops one.
+  assert.match(said(await chat('Why this price on 14 May?')), /€\*\*: |not free/);
+  const priced = await Promise.all(['Cut less at the last minute', 'Mets 150 € du 14 au 16 mai', 'Fill the short gaps between bookings', 'Rent it at 20 € in February', 'Double the prices in July'].map((q) => chat(q)));
+  const [late, dates, gaps, low, twice] = priced.map((events) => events.find((e) => e.type === 'proposal').proposal.prices);
+  assert.deepEqual([late.patch.rules, gaps.patch.stays, twice.stopped[0].limit, low.stopped[0].asked], [{ late: 3 }, { gaps: 2 }, 20, 20]);
+  const may = dates.patch.dates.at(-1);
+  assert.deepEqual([may.from.slice(5), may.to.slice(5), may.price], ['05-14', '05-16', 150]);
 });
 
 test('the demo has no way out', async () => {

@@ -88,7 +88,9 @@ app.post('/api/assistant/chat', async (c) => {
       const emit = (event: ChatEvent) => {
         if (!gone.signal.aborted) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       };
-      await runChat(userId, config, history, body.lang === 'fr' ? 'fr' : 'en', emit, gone.signal);
+      await runChat(userId, config, history, body.lang === 'fr' ? 'fr' : 'en', emit, gone.signal,
+        // The home on screen, on the Prices page. The tools check whose it is.
+        Number.isSafeInteger(body.home) && body.home > 0 ? body.home : null);
       if (!gone.signal.aborted) controller.close();
     },
     cancel() { gone.abort(); },

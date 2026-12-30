@@ -18,6 +18,8 @@ const { encryptApiKey, decryptApiKey } = await import('../encryption.js');
 const { serializeSmoobuCredentials } = await import('../smoobu-client.js');
 const { parisClock } = await import('../cleaning/engine.js');
 const { buildShadow } = await import('../pricing/shadow.js');
+const { runTool } = await import('../assistant/tools.js');
+const { withoutDates } = await import('../assistant/prices.js');
 const { BOOKING_HISTORY_MS, fetchBookingHistory, syncSmoobuBookings } = await import('../smoobu-sync.js');
 
 type Call = { method: string; url: URL; body: any; key: string | null };
@@ -718,4 +720,82 @@ test('two changes at the same instant: one is saved, the other is told, and the 
   assert.equal(changes.length, 2);
   assert.equal(changes[0].after.cleaning_fee, after.saved.cleaningFee);
   assert.equal(after.revision, revision + 1);
+});
+
+const chat = async (name: string, input: Record<string, unknown>, user = 'owner') => {
+  const r = await runTool(user, name, { property_id: 1, ...input });
+  return { ...r, said: r.isError ? r.content : JSON.parse(r.content) };
+};
+
+test('the chat explains a price from its steps, and links the night asked about', async () => {
+  await req('owner', 'GET', '/api/properties/1/pricing');
+  const { said, night } = await chat('get_price_details', { from: plus(5), to: plus(6) });
+  assert.deepEqual(night, { id: 1, date: plus(5) });
+  const [n] = said.nights;
+  assert.equal(n.starts_from + Object.values<number>(n.steps).reduce((t, by) => t + by, 0), n.price);
+  assert.equal(said.settings.gap, 10);
+  assert.ok(said.settings.automatic.includes('late'));
+  assert.equal((await chat('get_price_details', { from: plus(5), to: plus(60) })).said.nights.length, 14);
+  assert.equal((await chat('get_price_details', { from: plus(400), to: plus(401) })).isError, true);
+});
+
+test('a change prepared in the chat writes and sends nothing, and gives on the page the very prices it announced', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 80, max: 150 });
+  const kept = [await count('pricing_settings'), await count('pricing_change')];
+  calls = [];
+  const { proposal, said } = await chat('propose_price_dates', { periods: [{ from: plus(10), to: plus(12), price: 140 }] });
+  assert.equal(calls.length, 0);
+  assert.deepEqual([await count('pricing_settings'), await count('pricing_change')], kept);
+  assert.equal(said.free_nights_with_a_new_price, 3);
+  const { patch, version, prices, average } = proposal!.prices!;
+  const seen = (await req('owner', 'POST', '/api/properties/1/pricing/preview', patch)).body;
+  assert.equal(seen.version, version);
+  const moved = seen.nights.filter((n: any) => n.free && n.next);
+  assert.deepEqual(moved.map((n: any) => [n.date, n.next.price]), [10, 11, 12].map((d) => [plus(d), 140]));
+  assert.deepEqual([prices, average], [3, Math.round(moved.reduce((t: number, n: any) => t + n.next.price - n.now.price, 0) / 3)]);
+  // Saved as any change is; what was prepared before is then out of date.
+  assert.equal((await req('owner', 'PUT', '/api/properties/1/pricing/settings', { ...patch, version, source: 'chat' })).status, 200);
+  assert.equal((await req('owner', 'PUT', '/api/properties/1/pricing/settings', { rules: { gap: 0 }, version, source: 'chat' })).status, 409);
+  assert.equal((await chat('propose_price_dates', { periods: [{ from: plus(10), to: plus(12), price: 140 }] })).isError, true);
+  const back = await chat('propose_price_dates', { periods: [{ from: plus(11), to: plus(11), remove: true }] });
+  assert.deepEqual(back.proposal!.prices!.patch.dates!.map((d) => [d.from, d.to]), [[plus(10), plus(10)], [plus(12), plus(12)]]);
+  assert.equal(smoobuWrites().length, 0);
+});
+
+test('asked for more than a limit allows, the chat stops and prepares the nearest allowed value', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 80, max: 150 });
+  const stopped = async (name: string, input: Record<string, unknown>) => { const r = await chat(name, input); assert.equal(r.isError, false, r.content); return r.proposal!.prices!; };
+  const on = { from: plus(20), to: plus(22) };
+  const low = await stopped('propose_price_dates', { periods: [{ ...on, price: 60 }] });
+  assert.deepEqual([low.stopped, low.patch.dates![0].price], [[{ field: 'price', asked: 60, limit: 80 }], 80]);
+  const twice = await stopped('propose_price_dates', { periods: [{ ...on, percent: 100 }] });
+  assert.deepEqual([twice.stopped, twice.patch.dates![0].percent], [[{ field: 'percent', asked: 100, limit: 20 }], 20]);
+  const late = await stopped('propose_price_rules', { late: 45, weekend: 5 });
+  assert.deepEqual([late.stopped, late.patch.rules], [[{ field: 'late', asked: 45, limit: 20 }], { late: 20, weekend: 5 }]);
+  // The usual price follows the limits, and no limit is moved to let it through.
+  assert.deepEqual((await stopped('propose_price_rules', { min: 120 })).patch, { min: 120, max: 150, base: 120 });
+  assert.deepEqual((await stopped('propose_price_rules', { base: 300 })).patch, { min: 80, max: 150, base: 150 });
+  // Already at the limit: nothing to prepare, and the model is told why.
+  assert.match((await chat('propose_price_rules', { room: 50 })).said, /already so\. room: 50 is not allowed, the nearest allowed value is 20/);
+});
+
+test('a wrong request to the chat prepares nothing', async () => {
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 80, max: 150 });
+  for (const bad of [{}, { min: 200 }, { late: '3' }, { late: 3, automatic: ['late'] }, { automatic: ['room'] }, { seasons: [] }, { shorter_last_minute: 1 }, { min: 80 }]) {
+    const r = await chat('propose_price_rules', bad);
+    assert.deepEqual([r.isError, r.proposal], [true, undefined], JSON.stringify(bad));
+  }
+  const on = { from: plus(3), to: plus(4) };
+  for (const periods of [undefined, [], [null], [on], [{ ...on, price: 90, percent: 5 }], [{ ...on, percent: 0 }], [{ from: plus(4), to: plus(3), price: 90 }], [{ from: plus(-4), to: plus(-3), price: 90 }],
+    [{ from: plus(3), to: plus(900), price: 90 }], [{ ...on, remove: true }], [{ ...on, price: 90, min_stay: 1 }]]) {
+    const r = await chat('propose_price_dates', { periods });
+    assert.deepEqual([r.isError, r.proposal], [true, undefined], JSON.stringify(periods));
+  }
+});
+
+test('taking nights out of the owner’s dates leaves the rest', () => {
+  const d = (from: string, to: string) => ({ from, to, price: 90, percent: null });
+  const cut = (list: any[]) => withoutDates(list, '2027-05-10', '2027-05-12').map((x) => `${x.from.slice(8)}-${x.to.slice(8)}`);
+  assert.deepEqual(cut([d('2027-05-01', '2027-05-31')]), ['01-09', '13-31']);
+  assert.deepEqual(cut([d('2027-05-10', '2027-05-12'), d('2027-05-08', '2027-05-10'), d('2027-05-12', '2027-05-14'), d('2027-05-13', '2027-05-13')]), ['08-09', '13-14', '13-13']);
 });

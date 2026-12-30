@@ -3,10 +3,12 @@ import { parisClock } from '../cleaning/engine.js';
 import { MessagingError } from '../messaging/access.js';
 import { getThread, listConversations } from '../messaging/inbox.js';
 import { pushMode } from '../pricing/sender.js';
-import { loadShadow, savedSettings } from '../pricing/shadow.js';
+import { loadShadow } from '../pricing/shadow.js';
 import { cleaningAfter, ownedBooking, VALID } from '../routes/bookings.js';
 import { averageRate, guestStays, isBlock, isCancelled, nightsBetween, nightsInPeriod, revenueInPeriod } from './stays.js';
 import { lawTools, runLawTool, type LawScope } from '../law/assistant.js';
+import { DATE, isDate, PROPERTY, tool, ToolError } from './define.js';
+import { PRICE_TOOLS, priceDetails, proposePriceDates, proposePriceRules, type PriceProposal } from './prices.js';
 import type { ToolDef } from './providers.js';
 
 /**
@@ -14,7 +16,7 @@ import type { ToolDef } from './providers.js';
  * the values and return a proposal, which the owner confirms in the app; the app then calls the normal edit route.
  * So a text written by a guest can never make the assistant change something by itself.
  */
-export type ProposalKind = 'booking' | 'property' | 'price_limits';
+export type ProposalKind = 'booking' | 'property' | 'prices';
 export interface Proposal {
   kind: ProposalKind;
   id: number;
@@ -22,19 +24,14 @@ export interface Proposal {
   changes: { field: string; before: string | number | null; after: string | number }[];
   /** Guests will see the effect: Kozy sends this home's prices. */
   live?: boolean;
+  /** Of a change of prices, in place of `changes`: opened, read and saved on the Prices page. */
+  prices?: PriceProposal;
 }
-export interface ToolOutcome { result: unknown; proposal?: Proposal }
+/** `night`: the one night the answer is about, to open on the calendar. */
+export interface ToolOutcome { result: unknown; proposal?: Proposal; night?: { id: number; date: string } }
 
-/** A problem the model can read and act on, for example by asking the owner. */
-class ToolError extends Error {}
-
-const DATE = { type: 'string', description: 'YYYY-MM-DD' };
-const PROPERTY = { type: 'integer', description: 'Property id from list_properties' };
 const BOOKING = { type: 'integer', description: 'Booking id from find_bookings' };
 const TIME = { type: 'string', description: 'HH:MM, 24 h' };
-
-const tool = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []): ToolDef =>
-  ({ name, description, input_schema: { type: 'object', properties, required } });
 
 /** The law a rental owner needs: homes, and the people who clean them. */
 const LAW: LawScope = { topics: ['housing', 'labour'], countries: ['fr'] };
@@ -65,9 +62,7 @@ export const TOOLS: ToolDef[] = [
   tool('propose_property_change', 'Prepares a change to a property’s usual check-in time, check-out time or cleaning length. Nothing is changed until the owner confirms it on screen. Give only the fields to change.', {
     property_id: PROPERTY, checkin_time: TIME, checkout_time: TIME, cleaning_mins: { type: 'integer', description: 'Minutes, 15 to 720' },
   }, ['property_id']),
-  tool('propose_price_limits', 'Prepares new usual, lowest and highest prices for Kozy’s own price suggestions. When Kozy’s prices are live for the property (see sending_to_smoobu in get_prices), guests see the new prices from the next daily run; otherwise the prices guests see do not change. Nothing is changed until the owner confirms it on screen.', {
-    property_id: PROPERTY, base: { type: 'integer' }, min: { type: 'integer' }, max: { type: 'integer' },
-  }, ['property_id', 'base', 'min', 'max']),
+  ...PRICE_TOOLS,
   ...lawTools(LAW).map((t) => tool(t.name, t.description, t.properties, t.required)),
 ];
 
@@ -77,9 +72,6 @@ const MAX_ROWS = 100;
 const MAX_PRICE_NIGHTS = 62;
 const MAX_MESSAGES = 30;
 const MAX_MESSAGE_LENGTH = 1500;
-
-const isDate = (v: unknown): v is string =>
-  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 
 function period(input: any): { from: string; to: string } {
   if (!isDate(input.from) || !isDate(input.to)) throw new ToolError('from and to must be real dates, YYYY-MM-DD.');
@@ -316,21 +308,9 @@ const proposePropertyChange: Run = async (userId, input) => {
   return propose({ kind: 'property', id: Number(property.id), title: String(property.name), changes });
 };
 
-const proposePriceLimits: Run = async (userId, input) => {
-  const property = await oneProperty(userId, input.property_id);
-  if (!property.smoobu_apartment_id) throw new ToolError('This property is not linked to Smoobu, so it has no Kozy prices.');
-  const { base, min, max } = input;
-  if (![base, min, max].every((v) => Number.isInteger(v) && v >= 10 && v <= 10_000) || min > base || max < base) {
-    throw new ToolError('base, min and max must be whole euros from 10 to 10000, with min ≤ base ≤ max.');
-  }
-  const { rails: before } = await savedSettings(Number(property.id));
-  if (before && before.base === base && before.min === min && before.max === max) return propose({ kind: 'price_limits', id: Number(property.id), title: '', changes: [] });
-  // The route saves the three together, so all three are shown.
-  return propose({
-    kind: 'price_limits', id: Number(property.id), title: String(property.name),
-    live: await pushMode(Number(property.id)) === 'live',
-    changes: (['base', 'min', 'max'] as const).map((field) => ({ field, before: before?.[field] ?? null, after: input[field] })),
-  });
+const onPrices = (run: typeof priceDetails | typeof proposePriceRules | typeof proposePriceDates): Run => async (userId, input) => {
+  const p = await oneProperty(userId, input.property_id);
+  return run(userId, { id: Number(p.id), name: String(p.name), smoobu_apartment_id: Number(p.smoobu_apartment_id ?? 0) }, input);
 };
 
 /** Public law: the same for every owner. */
@@ -344,17 +324,18 @@ const RUN: Record<string, Run> = {
   list_properties: listProperties, find_bookings: findBookings, get_booking: getBooking, get_results: getResults,
   list_cleanings: listCleanings, list_cleaner_payments: listCleanerPayments, get_prices: getPrices,
   list_guest_conversations: listGuestConversations, read_guest_messages: readGuestMessages,
-  propose_booking_change: proposeBookingChange, propose_property_change: proposePropertyChange, propose_price_limits: proposePriceLimits,
+  propose_booking_change: proposeBookingChange, propose_property_change: proposePropertyChange, 
+  get_price_details: onPrices(priceDetails), propose_price_rules: onPrices(proposePriceRules), propose_price_dates: onPrices(proposePriceDates),
   search_law: readLaw('search_law'), get_law_article: readLaw('get_law_article'),
 };
 
 /** Runs one tool for this owner. A failure comes back as text for the model, never as an exception. */
-export async function runTool(userId: string, name: string, input: unknown): Promise<{ content: string; isError: boolean; proposal?: Proposal }> {
+export async function runTool(userId: string, name: string, input: unknown): Promise<{ content: string; isError: boolean; proposal?: Proposal; night?: ToolOutcome['night'] }> {
   try {
     if (!Object.hasOwn(RUN, name)) throw new ToolError('Unknown tool.');
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ToolError('The arguments must be a JSON object.');
-    const { result, proposal } = await RUN[name](userId, input);
-    return { content: JSON.stringify(result), isError: false, proposal };
+    const { result, proposal, night } = await RUN[name](userId, input);
+    return { content: JSON.stringify(result), isError: false, proposal, night };
   } catch (e) {
     if (e instanceof ToolError) return { content: e.message, isError: true };
     if (e instanceof MessagingError) return { content: `Guest messages could not be read (${e.code}).`, isError: true };
