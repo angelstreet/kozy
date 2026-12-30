@@ -187,7 +187,7 @@ export default function Pricing() {
   const NUM = 'px-1.5 sm:px-3 py-2.5 text-right tabular-nums whitespace-nowrap';
 
   return (
-    <div className="px-4 lg:px-8 pt-2 lg:pt-4 pb-6 space-y-5 max-w-5xl">
+    <div className="px-4 lg:px-8 pt-2 pb-6 space-y-5 max-w-5xl">
       <header className="space-y-2">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="page-title">{tr('Prices', 'Prix')}</h1>
