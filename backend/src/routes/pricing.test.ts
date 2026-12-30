@@ -582,3 +582,31 @@ test('the daily run needs the secret, stores one property per call, and comes ba
   assert.equal(await count('pricing_snapshot'), 730);
   assert.equal(smoobuWrites().length + priceLabsWrites().length, 0);
 });
+
+test('preview: other settings, night by night, without storing, sending or asking Smoobu anything', async () => {
+  const PREVIEW = '/api/properties/1/pricing/preview';
+  await req('owner', 'PUT', '/api/properties/1/pricing/settings', { base: 100, min: 50, max: 200, seasons: [{ from: '01-01', to: '12-31', min_stay: 3 }] });
+  const stored = (await req('owner', 'GET', '/api/properties/1/pricing')).body;
+  calls = [];
+  const before = await db.execute('SELECT * FROM pricing_settings');
+
+  const same = (await req('owner', 'POST', PREVIEW, {})).body;
+  assert.deepEqual(same.nights.map((n: any) => [n.date, n.now.price]), stored.nights.map((n: any) => [n.date, n.kozy]), 'the saved settings give the day’s prices');
+  assert.ok(same.nights.every((n: any) => !n.next && n.now.min_stay === 3 && n.shown_min_stay === 2));
+  assert.ok(same.nights.every((n: any) => n.base + n.now.steps.reduce((s: number, [, e]: any) => s + e, 0) === n.now.price), 'the steps add up');
+  assert.deepEqual([same.settings.min, same.settings.own_range, same.settings.rules.room, same.learnt], [50, true, 20, { late: 15, early: 5 }]);
+
+  const cut = (await req('owner', 'POST', PREVIEW, { rules: { late: 0 }, base: 100, min: 50, max: 104 })).body;
+  assert.equal(cut.version, same.version);
+  assert.deepEqual([cut.nights[0].now.price < 100, cut.nights[0].next.price > cut.nights[0].now.price], [true, true]);
+  assert.ok(cut.nights.every((n: any) => (n.next ?? n.now).price <= 104));
+  assert.ok(cut.nights.filter((n: any) => n.now.price <= 104).slice(20).every((n: any) => !n.next), 'nights the change does not touch say nothing');
+  assert.equal((await req('owner', 'POST', PREVIEW, { min_stay: 5, seasons: [] })).body.nights[9].next.min_stay, 5);
+
+  for (const bad of [{ rules: { room: 25 } }, { rules: { nope: 1 } }, { rules: [] }, { min: 50 }, { seasons: 'x' }]) assert.equal((await req('owner', 'POST', PREVIEW, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await req('owner', 'PUT', '/api/properties/1/pricing/settings', { rules: { room: 10 } })).status, 400, 'no rule can be saved yet');
+  assert.equal((await req('owner', 'POST', PREVIEW, {})).status, 200);
+  assert.equal((await req('owner', 'POST', '/api/properties/2/pricing/preview', {})).status, 404, 'another owner’s home');
+  assert.equal(calls.length, 0);
+  assert.deepEqual((await db.execute('SELECT * FROM pricing_settings')).rows, before.rows);
+});

@@ -26,7 +26,11 @@ export interface Rails { base: number; min: number; max: number }
  */
 export interface Season { from: string; to: string; min_price: number | null; max_price: number | null; min_stay: number | null }
 export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling';
+/** What moved a price, for the breakdown: the reasons, the owner's weekend extra, and the room that holds them all together. */
+export type StepKey = Reason | 'weekend_extra' | 'room';
 export interface PricedNight { date: string; price: number; raw: number; reasons: Reason[];
+  /** From `base` to `price`, each step in whole euros: base plus the steps is the price. */
+  steps: Array<[StepKey, number]>;
   /** Step 1 alone, and what a guest paid for the same weekday last year (null = not sold). */
   base: number; last_year: number | null;
   /** False when too little was sold last year around this night: the base is the month's over two years, or the owner's usual. */
@@ -370,6 +374,14 @@ export function limitsOf(date: string, rails: Pick<Rails, 'min' | 'max'>, season
 
 const round = (v: number) => Math.round(v);
 
+/** The steps in euros, rounded one after the other so that they add up to the price; what does not show is left out. */
+function stepsOf(own: number, parts: Array<[StepKey, number]>, raw: number, price: number): Array<[StepKey, number]> {
+  let run = own;
+  const steps = parts.map(([key, by]): [StepKey, number] => { const before = round(run); run *= by; return [key, round(run) - before]; });
+  steps.push(['room', raw - round(run)], [price > raw ? 'floor' : 'ceiling', price - raw]);
+  return steps.filter(([, euros]) => euros !== 0);
+}
+
 /**
  * A price for each night of `calendar`. A date missing from it is unknown: neither free nor taken.
  * `raw` is what the rules give; `price` is the same, held between the property's lowest and highest price.
@@ -387,6 +399,7 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
 
   return calendar.map((night) => {
     const reasons: Reason[] = [];
+    const parts: Array<[StepKey, number]> = [];
     const weekend = isWeekend(night.date);
     const around = lastYearRate(night.date, model), sold = sameNight(night.date, model);
     // One stay let go at under half of what the nights around it made is not a price to start from.
@@ -401,8 +414,9 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     let factor = Math.max(glide(night.date, filling), same ? 1 : 0);
     if (factor >= 1.01) reasons.push('full_month');
     if (factor <= 0.99) reasons.push('quiet_month');
+    parts.push([factor >= 1 ? 'full_month' : 'quiet_month', factor]);
 
-    if (holidayFactor(night.date) > (same?.holiday ?? 1) && rules.holiday) { factor *= 1 + rules.holiday / 100; reasons.push('holiday'); }
+    if (holidayFactor(night.date) > (same?.holiday ?? 1) && rules.holiday) { factor *= 1 + rules.holiday / 100; reasons.push('holiday'); parts.push(['holiday', 1 + rules.holiday / 100]); }
 
     const days = between(today, night.date);
     const distance = distanceFactor(days, distances);
@@ -410,6 +424,7 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     // A night booked early then is no reason to go lower now.
     const step = distance / (before?.distance ?? 1), early = distance >= 1 ? Math.max(1, step) : step;
     factor *= early;
+    parts.push([early < 1 ? 'last_minute' : distance >= 1.01 ? 'far_out' : 'in_time', early]);
     if (before && distance >= 1 && 1 / before.distance >= 1.01) reasons.push('in_time');
     if (distance < 1) reasons.push('last_minute');
     if (distance >= 1.01 && early >= 1.005) reasons.push('far_out');
@@ -426,7 +441,7 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
       for (let i = 0; i < 2 && free.get(shift(from, -1)); i++) from = shift(from, -1);
       for (let i = 0; i < 2 && free.get(shift(to, 1)); i++) to = shift(to, 1);
       const enclosed = free.get(shift(from, -1)) === false && free.get(shift(to, 1)) === false;
-      if (enclosed && between(from, to) + 1 <= 2) { if (rules.gap) { factor *= 1 - rules.gap / 100; reasons.push('gap'); } }
+      if (enclosed && between(from, to) + 1 <= 2) { if (rules.gap) { factor *= 1 - rules.gap / 100; reasons.push('gap'); parts.push(['gap', 1 - rules.gap / 100]); } }
       else {
         // Most of the two weeks around this night are sold: what is left is worth more.
         const around = Array.from({ length: 15 }, (_, k) => shift(night.date, k - 7)).filter((d) => free.has(d));
@@ -434,14 +449,15 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
       }
     }
     // A busy fortnight and a fast pace are the same nights seen twice: only the stronger counts.
-    if (busy > 1 && busy >= pace) { factor *= busy; reasons.push('busy'); }
+    if (busy > 1 && busy >= pace) { factor *= busy; reasons.push('busy'); parts.push(['busy', busy]); }
     else {
       factor *= pace;
+      parts.push([pace > 1 ? 'ahead' : 'behind', pace]);
       if (pace >= 1.01) reasons.push('ahead');
       if (pace <= 0.99) reasons.push('behind');
     }
 
-    if (weekend && rules.weekend) factor *= 1 + rules.weekend / 100;
+    if (weekend && rules.weekend) { factor *= 1 + rules.weekend / 100; parts.push(['weekend_extra', 1 + rules.weekend / 100]); }
 
     const own = round(start);
     // Whole euros inside the room, never rounded past it.
@@ -451,7 +467,7 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     if (price > raw) reasons.push('floor');
     if (price < raw) reasons.push('ceiling');
     const use = model.uses.get(shift(night.date, -YEAR));
-    return { date: night.date, price, raw, reasons, base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null };
+    return { date: night.date, price, raw, reasons, steps: stepsOf(own, parts, raw, price), base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null };
   });
 }
 

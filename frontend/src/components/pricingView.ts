@@ -50,7 +50,7 @@ export function summarise(nights: PricingNight[], days: number): Summary {
 /** The months covered, in order, as YYYY-MM. */
 export const monthsOf = (nights: PricingNight[]) => [...new Set(nights.map((n) => n.date.slice(0, 7)))];
 
-/** Kozy may move this share up or down from last year's price (TOTAL in the engine). */
+/** Kozy may move this share up or down from last year's price (the room in the engine). */
 export const ROOM = 0.2;
 /** Change from one price to another in whole per cent; null when one is unknown. */
 export const percent = (price: number | null, from: number | null) => (price === null || !from ? null : Math.round((price / from - 1) * 100));
