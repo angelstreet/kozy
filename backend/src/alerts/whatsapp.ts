@@ -1,7 +1,7 @@
 import { emailTo } from './email.js';
 import { pushTo, type Lang, type Note } from './push.js';
 
-const PAGE = 'cleaners';
+const PAGE = 'more#whatsapp';
 const TEXTS = {
   logged_out: {
     fr: ['WhatsApp n’est plus lié', 'Les agents ne reçoivent plus de messages. Scannez à nouveau le code QR.'],
