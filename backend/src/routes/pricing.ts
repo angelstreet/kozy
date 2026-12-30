@@ -3,8 +3,9 @@ import crypto from 'crypto';
 import db from '../db.js';
 import { parisClock } from '../cleaning/engine.js';
 import { encryptApiKey } from '../encryption.js';
-import type { Season } from '../pricing/engine.js';
 import { listings, PriceLabsError } from '../pricing/pricelabs.js';
+import { previewPrices } from '../pricing/preview.js';
+import { readChanges } from '../pricing/settings.js';
 import { buildShadow, forgetShadow, loadShadow, RETRY_STATES, ShadowError } from '../pricing/shadow.js';
 import { ownedProperty } from './calendar.js';
 
@@ -34,54 +35,40 @@ app.get('/api/properties/:id/pricing', async (c) => {
   }
 });
 
-const isPrice = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 10 && (v as number) <= 10_000;
-
-const isFee = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1000;
-
-const isStay = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 60;
-// 2024 is a leap year: 29 February is a day a season can start or end on.
-const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{2}-\d{2}$/.test(v)
-  && !Number.isNaN(Date.parse(`2024-${v}`)) && new Date(`2024-${v}`).toISOString().slice(5, 10) === v;
-/** The seasons as they are stored, or null when one is wrong. */
-function readSeasons(v: unknown): Season[] | null {
-  if (!Array.isArray(v) || v.length > 12) return null;
-  const out: Season[] = [];
-  for (const s of v) {
-    const { from, to, min_price = null, max_price = null, min_stay = null } = (s && typeof s === 'object' ? s : {}) as Record<string, any>;
-    if (!isDay(from) || !isDay(to) || (min_price !== null && !isPrice(min_price)) || (max_price !== null && !isPrice(max_price))
-      || (min_stay !== null && !isStay(min_stay)) || (min_price !== null && max_price !== null && min_price > max_price)) return null;
-    out.push({ from, to, min_price, max_price, min_stay });
+// What the prices would be with other settings. Reads only: nothing is stored but the day's prices when they are not there yet,
+// nothing is sent, and Smoobu is not called when they are.
+app.post('/api/properties/:id/pricing/preview', async (c) => {
+  const property = await linkedProperty(c);
+  if (property instanceof Response) return property;
+  const changes = readChanges(await c.req.json().catch(() => null));
+  if ('fields' in changes) return c.json({ error: 'invalid', fields: changes.fields }, 400);
+  try {
+    return c.json(await previewPrices(c.get('userId'), property, today(), changes));
+  } catch (e) {
+    if (e instanceof ShadowError) return c.json({ error: e.code }, e.status);
+    throw e;
   }
-  return out;
-}
+});
 
 // The owner's price range (base, min and max together) and the cleaning fee included in each stay's total, the
 // minimum stay (null = none) and the seasons, any of them: what is not sent stays as it was. Used by Kozy's own prices only.
 app.put('/api/properties/:id/pricing/settings', async (c) => {
   const property = await linkedProperty(c);
   if (property instanceof Response) return property;
-  const body = await c.req.json().catch(() => null);
-  const { base, min, max, cleaning_fee: fee, min_stay: minStay, seasons: given } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const withRange = (fee === undefined && minStay === undefined && given === undefined) || [base, min, max].some((v) => v !== undefined);
-  const fields: string[] = [];
-  if (withRange) {
-    fields.push(...[!isPrice(base) && 'base', !isPrice(min) && 'min', !isPrice(max) && 'max'].filter(Boolean) as string[]);
-    if (!fields.length && (min as number) > (base as number)) fields.push('min');
-    if (!fields.length && (max as number) < (base as number)) fields.push('max');
-  }
-  if (fee !== undefined && !isFee(fee)) fields.push('cleaning_fee');
-  if (minStay !== undefined && minStay !== null && !isStay(minStay)) fields.push('min_stay');
-  const seasons = given === undefined ? undefined : readSeasons(given);
-  if (seasons === null) fields.push('seasons');
-  if (fields.length) return c.json({ error: 'invalid', fields }, 400);
+  const changes = readChanges(await c.req.json().catch(() => null));
+  if ('fields' in changes) return c.json({ error: 'invalid', fields: changes.fields }, 400);
+  // Rules are only for the preview until a live home waits for its owner after a rule change.
+  if (changes.rules) return c.json({ error: 'invalid', fields: ['rules'] }, 400);
+  if (!Object.keys(changes).length) return c.json({ error: 'invalid', fields: ['base', 'min', 'max'] }, 400);
+  const { rails, cleaningFee: fee, minStay, seasons } = changes;
   const id = Number(property.id);
   await db.batch([
     // A row without a range holds zeros: the starting values apply.
     { sql: 'INSERT OR IGNORE INTO pricing_settings (property_id, base_price, min_price, max_price) VALUES (?, 0, 0, 0)', args: [id] },
-    ...(withRange ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
-      args: [base as number, min as number, max as number, id] }] : []),
-    ...(fee !== undefined ? [{ sql: "UPDATE pricing_settings SET cleaning_fee = ?, updated_at = datetime('now') WHERE property_id = ?", args: [fee as number, id] }] : []),
-    ...(minStay !== undefined ? [{ sql: "UPDATE pricing_settings SET min_stay = ?, updated_at = datetime('now') WHERE property_id = ?", args: [minStay as number | null, id] }] : []),
+    ...(rails ? [{ sql: "UPDATE pricing_settings SET base_price = ?, min_price = ?, max_price = ?, updated_at = datetime('now') WHERE property_id = ?",
+      args: [rails.base, rails.min, rails.max, id] }] : []),
+    ...(fee !== undefined ? [{ sql: "UPDATE pricing_settings SET cleaning_fee = ?, updated_at = datetime('now') WHERE property_id = ?", args: [fee, id] }] : []),
+    ...(minStay !== undefined ? [{ sql: "UPDATE pricing_settings SET min_stay = ?, updated_at = datetime('now') WHERE property_id = ?", args: [minStay, id] }] : []),
     ...(seasons ? [{ sql: "UPDATE pricing_settings SET seasons = ?, updated_at = datetime('now') WHERE property_id = ?", args: [JSON.stringify(seasons), id] }] : []),
   ], 'write');
   return c.json({ ok: true, recalculated: await recalculate(c.get('userId'), property) });

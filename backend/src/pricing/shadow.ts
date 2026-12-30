@@ -3,7 +3,7 @@ import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
-import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type Rails, type Reason, type Season } from './engine.js';
+import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
 import { readRules, type Rules } from './rules.js';
 import { findListing, listingPrices, listings, marketPrices, PriceLabsError, type MarketNight, type PriceLabsNight } from './pricelabs.js';
 
@@ -104,6 +104,43 @@ async function readPriceLabs(userId: string, apartment: number, today: string, u
 }
 
 /**
+ * The stays the prices are learnt from: the booking table and what Smoobu said. Future ones are read too: how far they are
+ * ahead of last year's at the same distance is the pace.
+ */
+async function staysOf(propertyId: number, today: string, history: BookingHistory | null): Promise<{ stays: Stay[]; cancelled?: CancelledStay[] }> {
+  const from = addDays(today, -HISTORY_DAYS), until = addDays(today, HORIZON_NIGHTS);
+  const rows = (await db.execute({
+    sql: `SELECT reference_id, checkin_date, checkout_date, price FROM booking
+          WHERE property_id = ? AND (status IS NULL OR status != 'cancelled') AND checkout_date > ? AND checkin_date < ?
+          ORDER BY checkin_date, checkout_date, id`,
+    args: [propertyId, from, until],
+  })).rows as any[];
+  // Our table can miss a cancellation: what Smoobu calls cancelled is no stay, whatever the table says.
+  const calledOff = new Set(history?.calledOff);
+  // Smoobu's own line stands for its reference: the table can hold older dates or prices, and never says what is a block.
+  const liveRefs = new Set((history?.stays ?? []).map((s) => s.reference));
+  return {
+    cancelled: history?.cancelled,
+    stays: [
+      ...rows.filter((b) => !calledOff.has(String(b.reference_id)) && !liveRefs.has(String(b.reference_id))).map((b) => ({
+        checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
+        price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
+      })),
+      // Over the same period as the table. A line without a price holds its nights like a block.
+      ...(history?.stays ?? []).filter((s) => s.checkout > from && s.checkin < until)
+        .map((s) => ({ checkin: s.checkin, checkout: s.checkout, price: s.blocked ? null : s.price, bookedOn: s.bookedOn })),
+    ],
+  };
+}
+
+/** What the day's prices were worked out from, as kept: enough to price again with other settings, without a call to Smoobu. */
+export async function storedInputs(propertyId: number, shadow: Shadow) {
+  const calendar: CalendarNight[] = shadow.nights.map((n) => ({ date: n.date, available: n.available }));
+  const stays = await staysOf(propertyId, shadow.snapshot_date, await historyEarlierToday(propertyId, shadow.snapshot_date));
+  return { today: shadow.snapshot_date, calendar, stays };
+}
+
+/**
  * Reads Smoobu, the booking history and PriceLabs, computes Kozy's prices and stores the day's snapshot.
  * Time: the rates (20 s at most), then the booking days (15 s) and PriceLabs (24 s) side by side, under a minute in all.
  */
@@ -125,14 +162,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (calendar instanceof Response) throw new ShadowError('smoobu_refused', 502);
   if (!calendar.length) throw new ShadowError('no_prices', 409);
 
-  // Future stays are read too: how far they are ahead of last year's at the same distance is the pace.
   const from = addDays(today, -HISTORY_DAYS);
-  const rows = (await db.execute({
-    sql: `SELECT reference_id, checkin_date, checkout_date, price FROM booking
-          WHERE property_id = ? AND (status IS NULL OR status != 'cancelled') AND checkout_date > ? AND checkin_date < ?
-          ORDER BY checkin_date, checkout_date, id`,
-    args: [propertyId, from, until],
-  })).rows as any[];
   // The booking table does not keep the day a stay was booked, and can miss stays, future ones above all: both are read
   // from Smoobu here. When that fails, what was read earlier the same day is used again: it is the reservations that are
   // kept, not the prices, so that a new range or fee still counts. With neither, the prices still come out from the
@@ -146,22 +176,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
     savedSettings(propertyId),
   ]);
   const history = read ?? await historyEarlierToday(propertyId, today);
-  // Our table can miss a cancellation: what Smoobu calls cancelled is no stay, whatever the table says.
-  const calledOff = new Set(history?.calledOff);
-  // Smoobu's own line stands for its reference: the table can hold older dates or prices, and never says what is a block.
-  const liveRefs = new Set((history?.stays ?? []).map((s) => s.reference));
-  const model = learn({
-    today, cleaningFee, cancelled: history?.cancelled,
-    stays: [
-      ...rows.filter((b) => !calledOff.has(String(b.reference_id)) && !liveRefs.has(String(b.reference_id))).map((b) => ({
-        checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
-        price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
-      })),
-      // Over the same period as the table. A line without a price holds its nights like a block.
-      ...(history?.stays ?? []).filter((s) => s.checkout > from && s.checkin < until)
-        .map((s) => ({ checkin: s.checkin, checkout: s.checkout, price: s.blocked ? null : s.price, bookedOn: s.bookedOn })),
-    ],
-  });
+  const model = learn({ today, cleaningFee, ...await staysOf(propertyId, today, history) });
 
   let { state, theirs, market, rails: theirRails } = priceLabs;
   // What was read from PriceLabs earlier the same day is never lost to a later failure: it is carried over.
