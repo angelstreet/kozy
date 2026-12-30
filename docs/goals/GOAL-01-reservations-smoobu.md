@@ -47,5 +47,5 @@ None yet. There is no `docs/tasks/` folder yet.
 
 ## Log
 
-- 2026-12-30 — Leaving Smoobu reviewed: [SMOOBU-MIGRATION.md](../SMOOBU-MIGRATION.md), proposed. Until the owner approves it, Smoobu stays.
+- 2026-12-30 — Leaving Smoobu reviewed: [SMOOBU-MIGRATION.md](../SMOOBU-MIGRATION.md), no free partner fits, so Smoobu stays. Beds24 is the one to move to if the owner wants a lower price.
 - 2026-12-03 — Goal created from roadmap.md / PRD / PLAN.

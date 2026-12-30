@@ -1,6 +1,6 @@
 # Moving from Smoobu to Repull: plan (2026-12-30)
 
-**Status:** proposed. Nothing is approved, connected or built yet.
+**Status:** reviewed on 2026-12-30: **do not start the move to Repull on its free plan.** Nothing is approved, connected or built yet.
 **Goal:** Kozy holds the calendar, prices, messages and history. Repull only carries them to Airbnb and Booking.com, and can be
 replaced. Why Repull, and the other choices: [SMOOBU-MIGRATION.md](SMOOBU-MIGRATION.md).
 
@@ -8,11 +8,33 @@ Facts marked **[API]** were read in Repull's published API definition (`@repull/
 nothing has been tried with a real account. Facts marked **[S]** come from search summaries of Repull's own pages (sources at the end), as the site
 could not be opened from the work environment.
 
+## Verdict of the review
+
+**No free service was found that does Smoobu's job and lets Kozy connect to it.**
+
+- **Repull's free plan is for building and testing.** Its own documentation says an account can be marked as needing a paid plan, "for example,
+  running production listings on Free". Kozy is then refused until the plan is paid [R1]. The paid plan is $99 a month [S7]: more than Smoobu.
+- **The other free ones** (Hospitable Essentials, Nobeds, Zugrow) keep their API for a paid plan or do not mention one: see
+  [SMOOBU-MIGRATION.md](SMOOBU-MIGRATION.md).
+- **The cheapest real replacement found is Beds24**, about 23.50 euros a month for 2 homes on 2 channels (our sum from its price list). It has
+  what Kozy needs: bookings, calendar, prices, messages, and it closes the nights on the other channels itself. Smoobu's list price for 2 homes is
+  about 44 to 47 euros according to reviews: compare with the real invoice.
+
+| Choice for 2 homes | A month | Advice |
+|---|---|---|
+| Stay on Smoobu | Current invoice | **For now.** Kozy already works with it |
+| Beds24 | About 23.50 euros | **The one to move to**, if about 20 euros a month is worth a moving day |
+| Repull Free | 0 | Only if Repull agrees **in writing** to real daily use by 2 homes |
+| Repull Starter | $99 | No |
+
+**What happens next:** step 0, then step 1, which is useful whichever partner is chosen. Steps 2 to 5 below are written for Repull. For Beds24 the order,
+the moving day and the test list stay the same, but its connection details must be checked first.
+
 ## What we know now
 
 | Question | Answer |
 |---|---|
-| Is a home on both channels one listing or two? | **One.** "A listing counts once, whatever channels it is on" [S1]. So 3 homes fit the free plan |
+| Is a home on both channels one listing or two? | **One.** "A listing counts once, whatever channels it is on" [S1]. So our 2 homes fit the limit of 3 |
 | Can it run next to Smoobu on Airbnb? | **Yes, reading only.** Repull has "read only" and "messaging" access, made to work beside another tool [API]. Their guide says nothing is disconnected or replaced [S2] |
 | Can one Airbnb home move before the others? | **No.** Only one tool per Airbnb *account* can hold calendar and prices [API]. All homes of the account move the same day |
 | And on Booking.com? | Home by home: each property chooses its own partner [API]. In the Extranet the name to pick is **FantasticStay**, not Repull [S3]: same founder |
@@ -21,13 +43,15 @@ could not be opened from the work environment.
 | Can we send the same message twice by accident? | No, if each send carries its own key [API] |
 | Can bookings be matched with Smoobu's? | Yes, by the channel's confirmation code: Kozy already keeps it (`booking.reference_id`) |
 | What about stays already booked, on moving day? | They come back by themselves once the channel is connected. Creating them again would double them [S5] |
-| Is guest data covered (GDPR)? | A data processing agreement exists and leaves us in charge of the data. It lets Repull use anonymised data for its own products, AI included [S6]. Storage place not found |
-| Are they approved by the channels? | They say so. Booking.com's or Airbnb's own lists were not found, so **not proven** |
-| Can the free plan send prices and free nights? | **Not written anywhere.** Free is described with read-only or messaging access [S1] |
-| Are webhooks in the free plan? | **Probably not:** listed under the $99 plan only [S7] |
+| Is guest data covered (GDPR)? | A data processing agreement exists and leaves us in charge of the data. It lets Repull use anonymised data for its own products, AI included [S6]. Stored in the United States [R2] |
+| Are they approved by the channels? | They say so ("certified software partner" for Airbnb). Booking.com's or Airbnb's own lists were not found, so **not proven** |
+| Can the free plan send prices and free nights? | **Not written anywhere**, and running real homes on it can get the account blocked until it pays [R1] |
+| Are webhooks in the free plan? | **Yes**, the pricing page now lists them under Free [S7] |
+| Does Repull close Booking.com by itself after an Airbnb booking? | **Not written clearly.** It never reopens a booked night [API], but no page promises the closing or its delay. Kozy would have to send it too |
 
 ### Traps found
-1. **Making a listing active can open the property for sale on Booking.com by itself** [API]. Kozy must close the nights first.
+1. **Making a listing active can open the property on Booking.com**, if Booking.com still has it as "being built" [API]. Ours are already live, so
+   this is unlikely, but Kozy closes the nights first anyway.
 2. **Nights beyond about 12 months are not stored** by Repull's sync [API]. Unknown must never be read as free.
 3. **A direct booking is accepted without checking the dates.** Kozy must check first.
 4. **Airbnb removes links, emails and phone numbers from messages.** Repull says when it did [API]: Kozy must show it, since our arrival
@@ -36,33 +60,37 @@ could not be opened from the work environment.
 6. **Do not use their code library.** Its licence asks for a "Powered by Repull" notice and has its own terms, and it changes
    often. Kozy calls the API directly, as it does for Smoobu.
 7. **Repull stops calling Kozy after 10 failures in a row** [S8]. The daily full check stays, and the owner is alerted.
-8. **Cleaner messages are live to the real numbers** since 2026-12-30. Any step that touches cleanings starts by pausing them.
+8. **Full access on Airbnb turns "request to book" into "instant book"** on every listing of the account [S2]. Note the setting before, put it back after.
+9. **Full access is refused while Smoobu still holds the Airbnb account** [R3]. Smoobu must be disconnected first, so for a while nobody closes nights.
+10. **Cleaner messages are live to the real numbers** since 2026-12-30. Any step that touches cleanings starts by pausing them.
 
 ## Cost
 
 | Way to learn about new bookings | Calls a month | Cost |
 |---|---|---|
-| Repull tells Kozy (webhooks) + one full check a day | A few hundred | **Free**, but webhooks are probably only in the $99 plan |
+| Repull tells Kozy (webhooks) + one full check a day | A few hundred | Free, within the limits of the verdict |
 | Kozy asks every 10 minutes | About 4,300 | About $3.50 |
 | Kozy asks every 5 minutes | About 8,600 | About $8 |
 
-Reading messages adds calls. Kozy is built to work both ways. Limit to set on the account: $10 a month.
+Extra calls are paid in advance (at least $5). With no credit left, Repull refuses every call until the next month [R4]. Reading messages adds calls. Kozy is built to work both ways. Limit to set on the account: $10 a month.
 
 ## Steps
 
 Each step ends with a check, and the next one waits for it.
 
-### Step 0: account and two questions (owner, no risk)
-1. In the Booking.com Extranet, open Account › Connectivity provider and **search for FantasticStay. Do not click Connect.** If it is there, Booking.com
-   accepts them: that is the missing proof.
-2. Create the free account and connect **nothing**. Send this to hello@repull.dev:
+### Step 0: decide (owner, no risk)
+1. Look at the Smoobu invoice: price a month and end date. If moving to Beds24 saves too little, stop here and keep Smoobu.
+2. If free matters most, send this to hello@repull.dev. Connect **nothing** before the answer:
 
-> I run 3 homes, each on Airbnb and Booking.com, with my own open-source app. Can I use the Free plan as my real channel manager?
-> 1. Does Free allow full access on both channels: sending prices and availability, every day?
-> 2. Are webhooks included in Free? If not, can I stay on Free and buy extra calls at $1 per 1,000?
+> I own 2 homes, each on Airbnb and Booking.com, and I run them with my own open-source app. Your billing_required page gives "running production
+> listings on Free" as a reason to require a paid plan.
+> 1. May I use Free as the real, daily channel manager for these 2 homes, with full access, prices and availability on both channels?
+> 2. When a booking arrives on Airbnb, do you close the nights on Booking.com yourselves, and how fast?
 
-**Go on if** FantasticStay is in the list and the first answer is yes. If full access needs the $99 plan, stop: Smoobu or Beds24 costs
-less. Step 1 is useful in every case.
+3. If the answer is yes, open Account › Connectivity provider in the Booking.com Extranet and **search for FantasticStay. Do not click Connect.** If it is
+   there, Booking.com accepts them.
+
+**Go on with Repull if** both answers are yes, in writing, and FantasticStay is in the list. **Otherwise** choose between Smoobu and Beds24.
 
 ### Step 1: free Kozy from Smoobu's numbers (code, still on Smoobu)
 - One plug for any partner: homes, bookings, free nights, prices, messages. Smoobu is the first one behind it.
@@ -94,14 +122,14 @@ Smoobu still connected.
 The quietest home, with no arrival for 7 days. To rule out a double booking, **the home is closed on Airbnb for the 14 days**: it stays on
 Smoobu there, and only Booking.com sells it. Existing Airbnb stays are blocked on Booking.com by Kozy.
 
-- Move Booking.com for this home with the moving-day list. The two other homes do not change.
+- Move Booking.com for this home with the moving-day list. The other home does not change.
 - Try the way back to Smoobu once, on purpose, then return to Repull.
 
 **Passed when:** 14 days without a difference, at least one ordinary booking received, prices and minimum stays right on Booking.com's own
 page, and the way back worked. **Cost:** the Airbnb bookings this home may miss.
 
 ### Step 5: everything else, the same day
-All homes on Airbnb, and the two others on Booking.com, on a quiet weekday morning with both screens open.
+Both homes on Airbnb, and the second one on Booking.com, on a quiet weekday morning with both screens open.
 
 **Passed when:** 30 days without a difference. Only then cancel Smoobu.
 
@@ -113,8 +141,9 @@ when Gignac is full.
 1. Pause guest messages, cleaner messages and price sending for the homes concerned.
 2. Save the database, and every future Smoobu booking with its confirmation code.
 3. Close all free nights on the channels concerned. From here nothing new can be booked.
-4. **Booking.com:** choose Repull as connectivity provider in the Extranet. **Airbnb:** connect Repull again with full access.
-5. Tie each Airbnb listing and Booking.com room to the same Repull listing. Check that the count is still 3.
+4. **Booking.com:** choose Repull (FantasticStay) as connectivity provider in the Extranet. **Airbnb:** note each home's booking settings,
+   disconnect Smoobu, then connect Repull again with full access and put the settings back.
+5. Tie each Airbnb listing and Booking.com room to the same Repull listing. Check that the count is 2.
 6. Compare with the copy, booking by booking, by confirmation code. Nothing goes on while one is missing.
 7. Send free nights, prices and minimum stays. Read them back, and check 10 dates by hand on each channel's page.
 8. Open the nights. Messages stay in test mode for 48 hours, then go live.
@@ -150,13 +179,18 @@ No fake bookings on real listings: channels penalise them.
 
 ## Needed from the owner
 
-1. Step 0: the Extranet check, the account and the two questions.
-2. Approval of step 1.
+1. The Smoobu invoice: what is paid a month, and until when.
+2. The choice in step 0: stay, Beds24, or ask Repull.
 3. Are all Airbnb listings on one account? Which home is the quietest?
 
 ## Sources
 
-Checked on 2026-12-30.
+Checked on 2026-12-30. The R pages were opened during the review.
+
+- **[R1]** [Repull: billing_required](https://repull.dev/docs/errors/billing_required)
+- **[R2]** [Repull: data processing agreement](https://repull.dev/dpa)
+- **[R3]** [Repull: connecting accounts](https://repull.dev/docs/oauth-connect)
+- **[R4]** [Repull: credits and usage](https://repull.dev/docs/credits-and-usage)
 
 - **[S1]** [Repull for operators](https://repull.dev/for/operators), [pricing](https://repull.dev/pricing)
 - **[S2]** [Alongside your PMS](https://repull.dev/docs/alongside-your-pms)

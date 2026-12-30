@@ -1,7 +1,7 @@
 # Leaving Smoobu: review and choice of partner (2026-12-30)
 
 **Goal (owner, 2026-12-30):** free tools that we control.
-**Status:** proposed. Nothing here is approved or started.
+**Status:** reviewed. No free partner fits: stay on Smoobu for now, Beds24 if we move. Nothing here is approved or started.
 **Question:** can Kozy replace Smoobu, and how do we prove Airbnb and Booking.com sync before relying on it?
 
 ## Review of what was planned
@@ -48,34 +48,35 @@ The open items of PLAN Phase 1 (webhooks, full booking record) are needed for a 
 
 ## The possible partners
 
-Prices and terms come from search results, mostly the sellers' own pages: confirm before relying on them.
+Prices were read on the sellers' own pages on 2026-12-30, for our 2 homes. Smoobu's comes from reviews, which disagree.
 
 **Free and fully ours does not exist for a live connection.** The channels only talk to partners they approved. The free
 open-source tools found (Innkeep, RentTools.io) use iCal, like Kozy [9]. What we can own is everything else: calendar,
 rules, prices, messages, history. The partner is then only a pipe, and can be changed.
 
-| | Cost, 3 homes | Kozy can connect to it | Verdict |
+| | Cost, 2 homes | Kozy can connect to it | Verdict |
 |---|---|---|---|
-| **Repull** | **Free up to 3 listings** and 1,000 calls a month [10], then $1 per 1,000 | Yes: made for this. Airbnb and Booking.com, bookings, prices, messages | **Try first** |
+| Smoobu | About 44 to 47 euros a month: check the invoice | Already done | **Stay for now** |
+| **Beds24** | **About 23.50 euros a month**: 14.90 + 3 per home + 0.65 per link [7] | Yes, on every account: bookings, calendar, prices, messages, webhooks [14] | **Best one to move to** |
+| Repull | Free up to 3 listings [10], but real homes on Free can be blocked until paid [15]. Then $99 a month | Yes: made for this | Only with a written yes |
 | iCal in Kozy | Free, fully ours | Already in it, to be repaired | Emergency backup only: hours late, no prices, no messages |
 | Hospitable Essentials | Free, no limit on homes | **No**: the API needs a paid plan [11] | Another Smoobu, without Kozy |
-| Zugrow Solo | Free for 1 home [12] | No API found | Too small |
-| Nobeds | Free plan, limits unclear | API at 99 euros a month [13] | No |
-| Beds24 | Roughly $15 to $60 a month [7] | Yes | Cheap paid backup |
-| Channex | About $131.50 a month, test server free [4] | Yes, after their certification | Best for testing, dear for 3 homes |
+| Zugrow Solo | Free for 1 home, by invitation [12] | No API found | Too small |
+| Nobeds | Free, or 15 euros a month | API at 99 euros a month [13] | No |
+| Channex | About $131 a month, test server free [4] | Yes, after their certification | Dear for 2 homes |
 
-**Recommendation:** Kozy in control, Repull as a replaceable pipe, Channex's free test server for the dangerous tests.
+**Recommendation:** keep Smoobu while Kozy is made independent of it (step 1 of the plan). Then move to Beds24 if the saving is worth it.
 
 **The limit to accept:** Booking.com can be tested without risk on a test hotel (Channex provides some [5]). Airbnb cannot: it has no test listings and fake ones can
 get the account blocked [6], so the last proof always needs one real listing.
 
 ## Plan
 
-Steps, moving day, test list and questions for Repull: [REPULL-PLAN.md](REPULL-PLAN.md).
+Steps, moving day, test list and the decision to take: [REPULL-PLAN.md](REPULL-PLAN.md).
 
 ## Sources
 
-Read through search summaries on 2026-12-30: the pages themselves could not be opened from the work environment.
+Read on 2026-12-30. Pages 4, 10, 14 and 15, and the prices of 7, 12 and 13, were opened; the others were read through search summaries.
 
 1. [Hospitable: Airbnb partnerships](https://hospitable.com/airbnb-partnerships)
 2. [Supergood: Booking.com API report](https://supergood.ai/api-report-card/booking-com)
@@ -83,10 +84,12 @@ Read through search summaries on 2026-12-30: the pages themselves could not be o
 4. [Channex pricing](https://channex.io/pricing)
 5. [Channex: Booking.com test account](https://docs.channex.io/guides/test-account-for-booking.com)
 6. [Channex: Airbnb test accounts](https://docs.channex.io/guides/test-accounts-for-airbnb)
-7. [RoomMaster: Beds24 pricing](https://www.roommaster.com/blog/beds24-pricing) and other reviews, which disagree
+7. [Beds24 pricing](https://beds24.com/pricing.html)
 8. [Booking.com partner community](https://partner.booking.com/en-gb/community/tips-tricks-more/cannot-sync-airbnb-calendar)
 9. [Innkeep](https://github.com/jetaix/Innkeep), [RentTools.io](https://github.com/mrjvb/RentTools.io)
 10. [Repull pricing](https://repull.dev/pricing), [Repull for operators](https://repull.dev/for/operators)
 11. [Hospitable: API access](https://help.hospitable.com/en/articles/8609392-accessing-the-public-api-with-a-personal-access-token-pat), [Essentials plan](https://help.hospitable.com/en/articles/14124143-essentials-plan-overview)
 12. [Zugrow](https://zugrow.com/free-channel-manager)
 13. [Nobeds free version](https://nobeds.com/help/free-version-limitations/), [prices](https://nobeds.com/prices/)
+14. [Beds24 API](https://wiki.beds24.com/index.php/Category:API_V2), [channel manager](https://beds24.com/channel-manager.html)
+15. [Repull: billing_required](https://repull.dev/docs/errors/billing_required)
