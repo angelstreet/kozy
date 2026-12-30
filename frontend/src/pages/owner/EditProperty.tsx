@@ -3,14 +3,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import { useApp } from '@/contexts/AppContext';
-import { API_BASE } from '@/apiBase';
 import FormField, { PROPERTY_COLORS } from '@/components/FormField';
 import { missingIncomeHint, monthlyCashflow } from '@/lib/cashflow';
 
 export default function EditProperty() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { invalidateCache, lang } = useApp();
+  const { lang } = useApp();
   const fr = lang === 'fr';
   const locale = fr ? 'fr-FR' : 'en-GB';
   const money = (n: number) => n.toLocaleString(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -56,7 +55,6 @@ export default function EditProperty() {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error('save failed');
-      invalidateCache(`${API_BASE}/properties`);
       navigate('/properties');
     } catch { setSaveFailed(true); }
     setSaving(false);

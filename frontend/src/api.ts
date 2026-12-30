@@ -1,4 +1,5 @@
 import { API_BASE } from '@/apiBase';
+import { forgetData } from '@/lib/dataCache';
 
 // Global token getter — set by ClerkTokenProvider
 let _getToken: (() => Promise<string | null>) | null = null;
@@ -26,5 +27,11 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
     headers.set('X-Local-User-Id', localUserId);
   }
 
-  return fetch(url, { ...options, headers });
+  const saves = !/^(GET|HEAD)$/i.test(options.method ?? 'GET') && !/^\/(assistant\/chat|push)$/.test(path);
+  try {
+    return await fetch(url, { ...options, headers });
+  } finally {
+    // Also after an error: the server may have saved before the connection dropped. Accepting an invite changes the role.
+    if (saves) forgetData({ me: path.startsWith('/invite/') });
+  }
 }

@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback } from 'react';
 import { apiFetch } from '@/api';
-import { useApp } from '@/contexts/AppContext';
+import { useData } from '@/hooks/useData';
 
 export interface Property {
   id: number;
@@ -23,23 +23,12 @@ export interface Property {
   credit_mensuel?: number;
 }
 
+const NONE: Property[] = [];
+
 export function useProperties() {
-  const [properties, setProperties] = useState<Property[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, loading, refresh } = useData<Property[]>('/properties');
+  const properties = Array.isArray(data) ? data : NONE;
 
-  const { saves } = useApp();
-
-  const refresh = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
-    try {
-      const res = await apiFetch(`/properties`);
-      const data = await res.json();
-      setProperties(Array.isArray(data) ? data : []);
-    } catch { setProperties([]); }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { refresh(saves > 0); }, [refresh, saves]);
 
   const deleteProperty = useCallback(async (id: number) => {
     await apiFetch(`/properties/${id}`, { method: 'DELETE' });

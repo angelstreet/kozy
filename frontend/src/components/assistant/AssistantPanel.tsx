@@ -97,7 +97,7 @@ export default function AssistantPanel({ open, onClose }: { open: boolean; onClo
 }
 
 function Chat({ storageKey, fr, open, onClose, onSettings }: { storageKey: string; fr: boolean; open: boolean; onClose: () => void; onSettings: () => void }) {
-  const { invalidateCache, dataSaved } = useApp();
+  const { dataSaved } = useApp();
   const [items, setItems] = useState<Item[]>(() => stored(storageKey));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -174,8 +174,6 @@ function Chat({ storageKey, fr, open, onClose, onSettings }: { storageKey: strin
       }
       const res = await apiFetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (res.ok) {
-        invalidateCache('/properties');
-        invalidateCache('/bookings');
         dataSaved();
         return update(item, index, { state: 'done' });
       }
