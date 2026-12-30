@@ -1,6 +1,7 @@
 import { apiFetch } from '@/api';
-import DeviceAlerts from '@/components/DeviceAlerts';
 import { useApp } from '@/contexts/AppContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { enableAlerts } from '@/devicePush';
 import { useVisiblePolling } from '@/hooks/useVisiblePolling';
 import { AlertTriangle, CheckCircle2, Link2Off, Loader2, type LucideIcon } from 'lucide-react';
 import { useCallback, useState } from 'react';
@@ -23,6 +24,7 @@ export const whatsAppToLink = (w: WhatsAppState | null) => Boolean(w?.senderOnli
 /** The owner's own WhatsApp: link it with a QR code, see whether it works, unlink it. */
 export default function WhatsAppLink() {
   const { lang } = useApp();
+  const { userId } = useAuth();
   const fr = lang === 'fr';
   const [link, setLink] = useState<WhatsAppState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,6 +39,7 @@ export default function WhatsAppLink() {
 
   const change = async (method: 'POST' | 'DELETE') => {
     if (method === 'DELETE' && !confirm(fr ? 'Délier WhatsApp ? Les messages ne partiront plus.' : 'Unlink WhatsApp? Messages will stop.')) return;
+    if (method === 'POST') enableAlerts(userId, lang, true).catch(() => {}); // to be told when the link drops
     setBusy(true); setFailed(false);
     const r = await apiFetch('/whatsapp/link', { method }).catch(() => null);
     if (r?.ok) setLink(await r.json()); else { setFailed(true); await load(); }
@@ -98,7 +101,6 @@ export default function WhatsAppLink() {
           {state === 'linking' ? (fr ? 'Annuler' : 'Cancel') : (fr ? 'Délier' : 'Unlink')}
         </button>
       )}
-      <DeviceAlerts />
     </div>
   );
 }
