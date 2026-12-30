@@ -196,12 +196,12 @@ export default function Dashboard() {
           {(reports.length > 0 || whatsAppBroken(whatsapp) || whatsAppToLink(whatsapp)) && (
             <Section title={fr ? 'À traiter' : 'Needs you'}>
               {whatsAppBroken(whatsapp) && (
-                <Row to="/cleaners" icon={AlertTriangle} tone={WARN}
+                <Row to="/more#whatsapp" icon={AlertTriangle} tone={WARN}
                   title={fr ? 'WhatsApp ne marche plus' : 'WhatsApp stopped working'}
                   detail={whatsapp?.state === 'logged_out' ? (fr ? 'Scannez à nouveau le code QR' : 'Scan the QR code again') : (fr ? 'Les messages attendent' : 'Messages are waiting')} />
               )}
               {whatsAppToLink(whatsapp) && (
-                <Row to="/cleaners" icon={MessageCircle} tone={WARN}
+                <Row to="/more#whatsapp" icon={MessageCircle} tone={WARN}
                   title={fr ? 'Liez votre WhatsApp' : 'Link your WhatsApp'}
                   detail={fr ? 'Pour écrire à votre équipe' : 'To message your cleaners'} />
               )}

@@ -4,7 +4,6 @@ import { t } from '@/i18n';
 import { useProperties } from '@/hooks/useProperties';
 import EmptyState from '@/components/EmptyState';
 import CleanerMessages from '@/components/CleanerMessages';
-import WhatsAppLink from '@/components/WhatsAppLink';
 import CleaningActivity from '@/components/CleaningActivity';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -106,8 +105,6 @@ export default function Cleaners() {
           <Plus size={20} />
         </button>
       </div>
-
-      <div className="mb-6"><WhatsAppLink /></div>
 
       {cleaners.length === 0 ? (
         <EmptyState emoji="🧹" title={lang === 'fr' ? 'Personne pour l’instant' : 'No cleaners yet'} subtitle={lang === 'fr' ? 'Touchez + pour ajouter une première personne.' : 'Tap + to add your first cleaner.'} />
