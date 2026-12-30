@@ -25,7 +25,7 @@ cp -r scripts/whatsapp ~/kozy-whatsapp && cd ~/kozy-whatsapp && npm install --om
 | `KOZY_WHATSAPP_MAX` | Optional: most links at once (5) |
 
 Then copy `kozy-whatsapp.service` to `~/.config/systemd/user/` and run `systemctl --user enable --now kozy-whatsapp`
-(and `loginctl enable-linger` so it starts with the machine). In Kozy: Cleaners, "Link with a QR code".
+(and `loginctl enable-linger` so it starts with the machine). In Kozy: More, "Link with a QR code".
 
 The link's keys are in `~/.local/share/kozy-whatsapp`. They give access to the owner's WhatsApp: never copy or share them.
 Run one sender per Kozy, never two.

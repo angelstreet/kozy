@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Building2, Check, ChevronDown, ChevronRight, ClipboardList, Github, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import FormField from '@/components/FormField';
+import WhatsAppLink from '@/components/WhatsAppLink';
 import { isDemo } from '@/demo/mode';
 import { REPO_URL } from '@/lib/repo';
 
@@ -43,6 +44,12 @@ export default function More() {
   const [keyExists, setKeyExists] = useState(false);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const { hash } = useLocation();
+
+  // The home notice and the alerts open /more#whatsapp.
+  useEffect(() => {
+    if (!loading && hash === '#whatsapp') document.getElementById('whatsapp')?.scrollIntoView();
+  }, [loading, hash]);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
@@ -111,7 +118,7 @@ export default function More() {
   const links = [
     { to: '/properties', icon: Building2, tone: '', title: t('properties', lang), detail: fr ? 'Vos logements et leurs réglages' : 'Your homes and their settings' },
     { to: '/pricing', icon: Tag, tone: '', title: fr ? 'Prix' : 'Prices', detail: fr ? 'Les prix Kozy, à côté des prix du jour' : 'Kozy’s prices, next to today’s' },
-    { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et votre WhatsApp' : 'Your team and your WhatsApp' },
+    { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et ses messages' : 'Your team and their messages' },
     { to: '/checklist', icon: ClipboardList, tone: 'bg-info-tint text-info', title: fr ? 'Liste de ménage' : 'Checklist', detail: fr ? 'Étapes, photos et stock' : 'Steps, photos and stock' },
     { to: '/payments', icon: Wallet, tone: 'bg-warn-tint text-warn', title: t('payments', lang), detail: fr ? 'Ce que vous devez pour les ménages' : 'What you owe for cleanings' },
   ];
@@ -126,7 +133,8 @@ export default function More() {
       </nav>
 
       <section className="space-y-2">
-        <h2 className="section-title">{fr ? 'Connexion' : 'Connection'}</h2>
+        <h2 className="section-title">{fr ? 'Connexions' : 'Connections'}</h2>
+        <div id="whatsapp" className="scroll-mt-28"><WhatsAppLink /></div>
         <div className="card divide-y divide-line overflow-hidden">
           <div>
             <button type="button" className={ROW} aria-expanded={open} aria-controls="smoobu-form" onClick={() => setOpen(o => !o)}>

@@ -23,8 +23,8 @@ router.post('/api/push', async (c) => {
   });
   if (!hello) return c.json({ ok: true });
   const taken = await pushTo(userId, (l) => (l === 'fr'
-    ? { title: 'Notifications activées', body: 'Kozy vous préviendra ici si WhatsApp se délie.', page: 'cleaners' }
-    : { title: 'Notifications are on', body: 'Kozy will tell you here if WhatsApp loses its link.', page: 'cleaners' }), endpoint);
+    ? { title: 'Notifications activées', body: 'Kozy vous préviendra ici si WhatsApp se délie.', page: 'more#whatsapp' }
+    : { title: 'Notifications are on', body: 'Kozy will tell you here if WhatsApp loses its link.', page: 'more#whatsapp' }), endpoint);
   return taken ? c.json({ ok: true }) : c.json({ error: 'The notification could not be sent' }, 502);
 });
 

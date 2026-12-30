@@ -91,7 +91,7 @@ test('email goes to the sign-in address once it is set up', async () => {
   globalThis.fetch = (async (_url: string, init: any) => { mail = JSON.parse(init.body); return new Response('{}'); }) as any;
   try {
     assert.deepEqual((await alert('u1')).body, { push: 0, email: true });
-    assert.deepEqual([mail.to, mail.text.includes('https://kozy.test/cleaners')], [['owner@example.com'], true]);
+    assert.deepEqual([mail.to, mail.text.includes('https://kozy.test/more#whatsapp')], [['owner@example.com'], true]);
     assert.equal((await alert('u2', 'down')).body.email, false);
     globalThis.fetch = (async () => { throw new Error('network'); }) as any;
     assert.equal((await alert('u1')).body.email, false);

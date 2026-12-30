@@ -94,7 +94,7 @@ const deps = {
 };
 
 const ALERTS = {
-  logged_out: `WhatsApp is no longer linked: cleaners get no messages. Scan the QR code again in Kozy: ${KOZY}/cleaners`,
+  logged_out: `WhatsApp is no longer linked: cleaners get no messages. Scan the QR code again in Kozy: ${KOZY}/more#whatsapp`,
   down: 'WhatsApp has been cut off for over 15 minutes. Messages wait, and Kozy keeps trying to reconnect.',
   back: 'WhatsApp works again. Waiting messages are going out.',
 };
