@@ -23,7 +23,7 @@ const KIND: Record<string, [string, string]> = {
 };
 
 /** WhatsApp messages to cleaners: sending mode, run now, and what was (or would be) sent. */
-export default function CleanerMessages() {
+export default function CleanerMessages({ cleanerId }: { cleanerId: number | null }) {
   const { lang } = useApp();
   const fr = lang === 'fr';
   const [mode, setMode] = useState<Mode | null>(null);
@@ -35,12 +35,16 @@ export default function CleanerMessages() {
   const [credits, setCredits] = useState<{ id: number; name: string; counter: string | null }[]>([]);
 
   const load = async () => {
-    const [s, m, cr] = await Promise.all([apiFetch('/cleaning/settings'), apiFetch('/cleaning/messages'), apiFetch('/cleaning/credits')]);
+    const [s, m, cr] = await Promise.all([
+      apiFetch('/cleaning/settings'),
+      apiFetch(`/cleaning/messages${cleanerId ? `?cleanerId=${cleanerId}` : ''}`),
+      apiFetch('/cleaning/credits'),
+    ]);
     if (s.ok) { const d = await s.json(); setMode(d.mode); setTestPhone(d.testPhone); }
     if (m.ok) setRows((await m.json()).messages);
     if (cr.ok) setCredits((await cr.json()).cleaners);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [cleanerId]);
 
   const saveMode = async (next: Mode) => {
     if (next === 'live' && !confirm(fr
@@ -75,6 +79,8 @@ export default function CleanerMessages() {
     setBusy(null);
   };
 
+  const shownCredits = cleanerId ? credits.filter(c => c.id === cleanerId) : credits;
+
   return (
     <section className="space-y-3 mt-8">
       <div className="flex items-center justify-between gap-3">
@@ -106,9 +112,9 @@ export default function CleanerMessages() {
         {runNote && <p className="text-sm text-muted">{runNote}</p>}
       </div>
 
-      {credits.length > 0 && (
+      {shownCredits.length > 0 && (
         <div className="card divide-y divide-line">
-          {credits.map(c => (
+          {shownCredits.map(c => (
             <div key={c.id} className="px-4 py-3 flex items-center gap-3">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold truncate">{c.name}</p>

@@ -30,6 +30,8 @@ export default function Cleaners() {
   const { lang, fetchCached, invalidateCache } = useApp();
   const { properties, loading: propLoading, isEmpty } = useProperties();
   const [cleaners, setCleaners] = useState<Cleaner[]>([]);
+  const fr = lang === 'fr';
+  const [cleanerFilter, setCleanerFilter] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'add' | 'detail' | 'edit'>('list');
   const [selected, setSelected] = useState<CleanerDetail | null>(null);
@@ -38,6 +40,7 @@ export default function Cleaners() {
     try {
       const data = await fetchCached('/cleaners', true);
       setCleaners(data);
+      setCleanerFilter(id => (id !== null && !data.some((c: Cleaner) => c.id === id) ? null : id));
     } catch {}
     setLoading(false);
   };
@@ -136,9 +139,21 @@ export default function Cleaners() {
         </div>
       )}
 
-      <CleaningActivity />
+      <div className="mt-8 space-y-3">
+        {cleaners.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label={fr ? 'Filtrer par agent de ménage' : 'Filter by cleaner'}>
+            <button type="button" onClick={() => setCleanerFilter(null)} aria-pressed={cleanerFilter === null}
+              className={`chip min-h-[44px] px-4 ${cleanerFilter === null ? 'chip-on' : ''}`}>{fr ? 'Tous' : 'All'}</button>
+            {cleaners.map(c => (
+              <button key={c.id} type="button" onClick={() => setCleanerFilter(c.id)} aria-pressed={cleanerFilter === c.id}
+                className={`chip min-h-[44px] px-4 ${cleanerFilter === c.id ? 'chip-on' : ''}`}>{c.name}</button>
+            ))}
+          </div>
+        )}
+        <CleaningActivity cleanerId={cleanerFilter} />
+      </div>
 
-      <CleanerMessages />
+      <CleanerMessages cleanerId={cleanerFilter} />
     </div>
   );
 }
