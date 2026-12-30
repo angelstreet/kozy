@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Hono } from 'hono';
 import db from '../db.js';
+import { bearer, hasCronSecret } from '../cron-auth.js';
 import {
   cleanerCredit, cleanerLink, cleanerSchedule, ownsCleaner, parisClock, getCleanerMode, getTestPhone, runCleaning, runCleaningForAll, setCleanerMode, setTestPhone, type CleanerMode,
 } from '../cleaning/engine.js';
@@ -17,15 +18,6 @@ type Variables = {
 
 const router = new Hono<{ Variables: Variables }>();
 
-/** openclaw (scheduler + WhatsApp sender) authenticates with MESSAGING_CRON_SECRET, not Clerk. */
-function hasCronSecret(provided: string | undefined): boolean {
-  const secret = process.env.MESSAGING_CRON_SECRET;
-  if (!secret || !provided) return false;
-  const a = Buffer.from(provided), b = Buffer.from(secret);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-const bearer = (h: string | undefined) => h?.replace(/^Bearer /, '');
-
 // --- openclaw endpoints: auth is skipped for /api/cleaning/cron/* in index.ts ---
 
 router.post('/api/cleaning/cron/run', async (c) => {
@@ -36,17 +28,7 @@ router.post('/api/cleaning/cron/run', async (c) => {
   return c.json({ results, bookings });
 });
 
-// Messages waiting for WhatsApp. openclaw sends each one, then reports back. A message redirected to the
-// owner's test number is headed with the cleaner's name.
-router.get('/api/cleaning/cron/outbox', async (c) => {
-  if (!hasCronSecret(bearer(c.req.header('Authorization')))) return c.json({ error: 'Unauthorized' }, 401);
-  const rows = (await db.execute(`SELECT m.id, m.phone, m.body, cl.name, cl.phone AS cleaner_phone FROM cleaner_message m
-    LEFT JOIN cleaner cl ON cl.id = m.cleaner_id WHERE m.status = 'queued' ORDER BY m.id LIMIT 20`)).rows as any[];
-  return c.json({ messages: rows.map((r) => ({
-    id: r.id, phone: r.phone, body: r.name && r.phone !== r.cleaner_phone ? `[${r.name}]\n${r.body}` : r.body,
-  })) });
-});
-
+// The WhatsApp sender collects messages with /api/whatsapp/cron/sync, then reports each one here.
 router.post('/api/cleaning/cron/outbox/:id', async (c) => {
   if (!hasCronSecret(bearer(c.req.header('Authorization')))) return c.json({ error: 'Unauthorized' }, 401);
   const { status, error } = await c.req.json();

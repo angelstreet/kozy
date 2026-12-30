@@ -1,30 +1,22 @@
 #!/usr/bin/env python3
-"""Kozy cleaners: one scheduler tick, then send the queued WhatsApp messages.
+"""Kozy cleaners: one scheduler tick (cleaning tasks, messages for cleaners).
 
-Runs on openclaw every 10 minutes (cron). Kozy is on Vercel and cannot reach this LAN, so openclaw pulls:
-  POST /api/cleaning/cron/run          rebuild cleaning tasks from Smoobu, queue messages for cleaners
-  GET  /api/cleaning/cron/outbox       messages waiting for WhatsApp (only in 'live' mode)
-  POST /api/cleaning/cron/outbox/<id>  report sent / failed
-Messages go out through the openclaw gateway's WhatsApp channel (`openclaw message send`). While WhatsApp
-is not linked they stay queued (relink: `openclaw channels login --channel whatsapp`, scan the QR).
-WhatsApp down (checked every hour, and whenever a send fails) or a run failing: the owner gets a Telegram
-alert, at most one every 6 hours per problem (state in ~/.openclaw/state/kozy-cleaning-alerts.json).
+Runs on openclaw every 10 minutes (cron): POST /api/cleaning/cron/run rebuilds cleaning tasks from Smoobu and
+queues messages. The kozy-whatsapp service (scripts/whatsapp/) sends them and reports a lost WhatsApp link.
+A failing run, or that service being stopped, sends the owner a Telegram alert, at most one every 6 hours per
+problem (state in ~/.openclaw/state/kozy-cleaning-alerts.json).
 
 Secrets: ~/.openclaw/secrets/kozy.env (KOZY_URL, KOZY_MESSAGING_CRON_SECRET) and openclaw-runtime.env.
-Usage: kozy-cleaning-run.py [--no-send]
 """
 import json
 import os
-import re
 import subprocess
-import sys
 import urllib.request
 from datetime import datetime
 
 HOME = os.path.expanduser('~')
 SECRETS = f'{HOME}/.openclaw/secrets'
 OPENCLAW = f'{HOME}/.nvm/versions/node/v22.22.0/bin/openclaw'
-NOT_LINKED = re.compile(r'not linked|no active|logged out|no whatsapp', re.I)
 ALERT_STATE = f'{HOME}/.openclaw/state/kozy-cleaning-alerts.json'
 ALERT_EVERY = 6 * 3600
 TELEGRAM_OWNER = f'{HOME}/.openclaw/credentials/telegram-default-allowFrom.json'
@@ -72,10 +64,9 @@ def alert(problem, text):
     json.dump(state, open(ALERT_STATE, 'w'))
 
 
-def whatsapp_connected():
-    p = subprocess.run([OPENCLAW, 'channels', 'status'], env=openclaw_env(), capture_output=True, text=True, timeout=90)
-    line = next((l for l in (p.stdout or '').splitlines() if l.strip().lower().startswith('- whatsapp default')), '')
-    return 'connected' in line and 'disconnected' not in line, line.strip()
+def sender_running():
+    env = {**os.environ, 'XDG_RUNTIME_DIR': f'/run/user/{os.getuid()}'}  # cron does not set it
+    return subprocess.run(['systemctl', '--user', 'is-active', '--quiet', 'kozy-whatsapp'], env=env, timeout=30).returncode == 0
 
 
 def main():
@@ -105,39 +96,9 @@ def run_once():
     for b in [bookings] if isinstance(bookings, dict) else bookings:
         if b.get('error'):
             log(f"booking sync failed: {b['error']}")
-    if '--no-send' in sys.argv:
-        return
-
-    if datetime.now().minute < 10:  # hourly health check
-        ok, line = whatsapp_connected()
-        if not ok:
-            log(f'WhatsApp down: {line}')
-            alert('whatsapp', 'WhatsApp n’est plus connecté sur openclaw, les plannings ne partent plus. '
-                              'Relancer : ssh -t openclaw ~/.openclaw/bin/whatsapp-login.sh')
-
-    queued = call('GET', '/api/cleaning/cron/outbox').get('messages', [])
-    if not queued:
-        return
-    env = openclaw_env()
-    for m in queued:
-        phone = re.sub(r'[^\d+]', '', m.get('phone') or '')
-        if phone.startswith('0'):
-            phone = '+33' + phone[1:]  # French mobile written locally
-        p = subprocess.run([OPENCLAW, 'message', 'send', '--channel', 'whatsapp', '--target', phone, '-m', m['body']],
-                           env=env, capture_output=True, text=True, timeout=90)
-        out = (p.stderr or p.stdout or '').strip()[-300:]
-        if p.returncode == 0:
-            call('POST', f"/api/cleaning/cron/outbox/{m['id']}", {'status': 'sent'})
-            log(f"sent #{m['id']} to {phone[:4]}…")
-        elif NOT_LINKED.search(out):
-            log(f'WhatsApp not linked, {len(queued)} message(s) left queued: {out}')
-            alert('whatsapp', f'WhatsApp n’est plus connecté sur openclaw : {len(queued)} planning(s) en attente. '
-                              'Relancer : ssh -t openclaw ~/.openclaw/bin/whatsapp-login.sh')
-            return
-        else:
-            call('POST', f"/api/cleaning/cron/outbox/{m['id']}", {'status': 'failed', 'error': out})
-            log(f"failed #{m['id']}: {out}")
-            alert('send', f'un planning n’a pas pu partir par WhatsApp ({out[-120:]}).')
+    if not sender_running():
+        log('kozy-whatsapp service is not running')
+        alert('sender', 'le service WhatsApp de Kozy est arrêté, les messages attendent.')
 
 
 if __name__ == '__main__':

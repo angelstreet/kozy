@@ -1,0 +1,17 @@
+[Unit]
+Description=Kozy WhatsApp sender
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/kozy-whatsapp
+EnvironmentFile=%h/.config/kozy-whatsapp.env
+ExecStart=/usr/bin/env node sender.mjs
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+UMask=0077
+MemoryMax=600M
+
+[Install]
+WantedBy=default.target
