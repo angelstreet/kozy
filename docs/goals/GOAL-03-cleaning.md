@@ -11,7 +11,7 @@ cleaning, shopping, payments) and `docs/PLAN.md` Phase 7.
 
 ## End state (success criteria)
 
-- WhatsApp planning and reminders go to the cleaners' real numbers. PLAN's go-live item is to clear the test number. Both cleaners' numbers are already in.
+- WhatsApp planning and reminders go to the cleaners' real numbers. Done on 2026-12-30: the test number is cleared.
 - A cleaner with no WhatsApp can be reached by email or SMS (PLAN: second channel, still open).
 - Guest-damage reports within 14 days of check-out are flagged for an Airbnb or Booking.com claim.
 - The prepaid pack counter moves from cleanings marked done. PLAN says it currently moves by calendar date.
@@ -28,14 +28,14 @@ cleaning, shopping, payments) and `docs/PLAN.md` Phase 7.
 - Code changes go through a branch and a pull request. Never push to `main`.
 - Never commit secrets or `.env` files. `.gitignore` ignores `.env` and `.env.*`. Phone numbers of cleaners are the same class of secret: do not commit them.
 - Merging and production deploys (Vercel) need the owner's approval.
-- WhatsApp messages to real cleaners or guests are an arbitration gate. Clearing the test number, which starts delivery to those numbers, is the same gate.
+- WhatsApp messages to real cleaners or guests are an arbitration gate. The owner cleared the test number on 2026-12-30: the automatic planning and reminders are live, any other message still needs a yes.
 - Do not drop `booking_ref`. PLAN records that a full Smoobu sync used to delete every task on the property.
 
 ## Arbitration gates (always require human approval)
 
 - Merging any PR.
 - Any production deploy on Vercel.
-- Any WhatsApp to a real cleaner or guest, including clearing the test number and any "Send now".
+- Any WhatsApp to a real cleaner or guest, including any "Send now".
 - Guest-damage claim flags that would be sent to a channel.
 
 ## Active tasks

@@ -14,12 +14,20 @@ interface Activity {
 }
 
 /** Cleaners screen, owner side: open reports, the shopping list from stock, recent cleanings with their report. */
-export default function CleaningActivity() {
+export default function CleaningActivity({ cleanerId }: { cleanerId: number | null }) {
   const { lang } = useApp();
   const fr = lang === 'fr';
   const [a, setA] = useState<Activity | null>(null);
-  const load = () => apiFetch('/cleaning/activity').then(r => (r.ok ? r.json() : null)).then(setA).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const load = () => apiFetch(`/cleaning/activity${cleanerId ? `?cleanerId=${cleanerId}` : ''}`)
+    .then(r => (r.ok ? r.json() : null)).then(setA).catch(() => {});
+  useEffect(() => {
+    let live = true;
+    apiFetch(`/cleaning/activity${cleanerId ? `?cleanerId=${cleanerId}` : ''}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (live) setA(d); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [cleanerId]);
 
   const resolve = async (id: number) => {
     await apiFetch(`/cleaning/reports/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'resolved' }) });
@@ -30,7 +38,7 @@ export default function CleaningActivity() {
   const byProperty = a.shopping.reduce<Record<string, typeof a.shopping>>((m, s) => ({ ...m, [s.property]: [...(m[s.property] || []), s] }), {});
 
   return (
-    <section className="space-y-3 mt-8">
+    <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h2 className="section-title">{fr ? 'Ménages' : 'Cleanings'}</h2>
         <Link to="/checklist" className="btn-secondary text-sm min-h-[44px]"><ClipboardList size={16} aria-hidden />{fr ? 'Liste de ménage' : 'Checklist'}</Link>

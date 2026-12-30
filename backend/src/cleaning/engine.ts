@@ -398,15 +398,16 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
  * Same rules as the tick: a due planning (send now, 19:00, Sunday), the next Sunday planning, the
  * daily change message at 08:00, and each reminder at 20:00 the day before a cleaning.
  */
-export async function upcomingMessages(userId: string, now = new Date()): Promise<UpcomingMessage[]> {
+export async function upcomingMessages(userId: string, now = new Date(), cleanerId: number | null = null): Promise<UpcomingMessage[]> {
   const mode = await getCleanerMode(userId);
   if (mode === 'off') return [];
   const { date: today, hour, weekday } = parisClock(now);
   const isSunday = weekday === 0;
   const cleaners = (await db.execute({
     sql: `SELECT DISTINCT c.id, c.name, c.phone, c.language, c.planning_due, c.planning_week_sent FROM cleaner c
-          WHERE c.id IN (SELECT ct.assigned_to FROM cleaning_task ct JOIN property p ON p.id = ct.property_id WHERE p.user_id = ?)`,
-    args: [userId],
+          WHERE c.id IN (SELECT ct.assigned_to FROM cleaning_task ct JOIN property p ON p.id = ct.property_id WHERE p.user_id = ?)
+          ${cleanerId ? 'AND c.id = ?' : ''}`,
+    args: cleanerId ? [userId, cleanerId] : [userId],
   })).rows as any[];
 
   const out: UpcomingMessage[] = [];

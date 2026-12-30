@@ -197,11 +197,13 @@ every task of the property, so anything attached to a task would be lost.
 - [x] Evening reminder (2026-11-10, owner's wording): 20:00 the day before each cleaning, "Bonjour Ester,\nPetit
       rappel demain intervention en haut et en bas" (`property.cleaning_place`, default 'en ' + label; villa "à la
       villa"). The pack counter is no longer in the planning message (owner adds it by hand; still in the app).
-- [x] Test number: while set, every live message goes to the owner's phone headed `[Christelle]` (on now).
+- [x] Test number: while set, every live message goes to the owner's phone headed `[Christelle]` (off since 2026-12-30).
 - [x] Prepaid pack counter (Ester, 2026-11-02): packs of 6, last line of her planning `9/12` = used / paid,
       +1 per cleaning, +2 on Sunday or a public holiday, moves by itself on the cleaning day.
       "+6 payés" button on Cleaners. Christelle is paid per cleaning: no counter.
-- [ ] Go live to the real numbers: clear the test number (both cleaners' numbers are in).
+- [x] Live to the real numbers (2026-12-30): test number cleared after Christelle confirmed a test message.
+- [x] Own WhatsApp sender (2026-12-30): the owner links their account with a QR code in More; a banner shows while it is
+      not linked, and a lost link is told by notification and email. After a cut, each cleaner gets only the latest message.
 - [ ] Email / SMS as a second channel if a cleaner has no WhatsApp.
 - [ ] Guest-damage reports: flag the ones within 14 days of check-out for an Airbnb / Booking claim.
 - [x] Cleaner accounts (2026-11-02, owner chose accounts over link sign-in): "Envoyer l'invitation" on the cleaner
