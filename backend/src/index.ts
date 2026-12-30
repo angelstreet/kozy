@@ -14,6 +14,7 @@ import integrationRoutes from './routes/integration.js';
 import messagingRoutes from './routes/messaging.js';
 import cleaningRoutes from './routes/cleaning.js';
 import whatsappRoutes from './routes/whatsapp.js';
+import pushRoutes from './routes/push.js';
 import { missingPhotos } from './cleaning/visit.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
@@ -43,7 +44,7 @@ app.use('/api/*', async (c, next) => {
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
       path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' || path === '/api/pricing/push' ||
       path === '/api/pricing/daily' || path === '/api/pricing/status' ||
-      path.startsWith('/api/cleaning/cron/') || path === '/api/whatsapp/cron/sync' || path.startsWith('/api/s/')) {
+      path.startsWith('/api/cleaning/cron/') || path === '/api/whatsapp/cron/sync' || path === '/api/whatsapp/cron/alert' || path.startsWith('/api/s/')) {
     return next();
   }
   return clerkAuth(c, next);
@@ -65,6 +66,7 @@ app.route('', integrationRoutes);
 app.route('', messagingRoutes);
 app.route('', cleaningRoutes);
 app.route('', whatsappRoutes);
+app.route('', pushRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
 app.route('', pricingRoutes);
