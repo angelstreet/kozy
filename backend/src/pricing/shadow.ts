@@ -199,15 +199,17 @@ export async function shownBefore(propertyId: number, nights: Array<{ date: stri
           ORDER BY id`,
     args: [propertyId, propertyId, nights[0]?.date ?? ''],
   })).rows as any[];
-  const first = new Map<string, number | null>(), last = new Map<string, number>();
+  // Per night: the price before Kozy, and every price Kozy may have left there since. A send that never arrived, or a morning's
+  // price already replaced by a later send, is still one of them. Any other price was set by someone in between.
+  const nightsSent = new Map<string, { before: number | null; ours: Set<number | null> }>();
   for (const r of rows) {
-    const date = String(r.stay_date);
-    // Not what Kozy sent before: set by someone in between.
-    if (!first.has(date) || Number(r.old_price) !== last.get(date)) first.set(date, numberOrNull(r.old_price));
-    last.set(date, Number(r.new_price));
+    const date = String(r.stay_date), old = numberOrNull(r.old_price);
+    let sent = nightsSent.get(date);
+    if (!sent?.ours.has(old)) nightsSent.set(date, sent = { before: old, ours: new Set([old]) });
+    sent!.ours.add(Number(r.new_price));
   }
   return new Map(nights.flatMap(({ date, price }): Array<[string, number]> => {
-    const shown = last.has(date) && last.get(date) === price ? first.get(date)! : price;
+    const sent = nightsSent.get(date), shown = sent?.ours.has(price) ? sent.before : price;
     return shown ? [[date, shown]] : [];
   }));
 }

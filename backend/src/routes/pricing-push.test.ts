@@ -622,7 +622,11 @@ test('the price Smoobu showed before Kozy is the floor, not the one Kozy sent; a
   await sent(42, 120, 90); await sent(42, 110, 95);  // changed by hand to 110 between two sends
   await sent(43, 120, 73, 'held');                   // never left
   await sent(44, 120, 73, 'sent', 2, 78);            // another home
-  const now = [73, 85, 95, 100, 73, null];
+  await sent(46, 120, 100); await sent(46, 100, 90, 'unconfirmed');                         // the last one never arrived
+  await sent(47, 120, 100); await sent(47, 100, 90, 'unconfirmed'); await sent(47, 100, 85); // nor the one before the last
+  await sent(48, 120, 100); await sent(48, 100, 95);                                        // asked with the morning's price
+  await sent(49, 100, 140); await sent(49, 140, 130);
+  const now = [73, 85, 95, 100, 73, null, 100, 85, 100, 140];
   const floor = await shownBefore(1, now.map((price, i) => ({ date: plus(40 + i), price })));
-  assert.deepEqual(now.map((_, i) => floor.get(plus(40 + i)) ?? null), [120, 85, 110, 100, 73, null]);
+  assert.deepEqual(now.map((_, i) => floor.get(plus(40 + i)) ?? null), [120, 85, 110, 100, 73, null, 120, 120, 120, 100]);
 });

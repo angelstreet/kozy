@@ -715,3 +715,16 @@ test('no night goes under the price Smoobu showed, beyond the 20 % too, until th
   assert.equal(price({ rails: { ...rails, max: 150 } })[59].price, 150);
   assert.equal(price({ dates: [{ from: calendar[59].date, to: calendar[59].date, price: null, percent: -10 } as any] })[59].price, 90);
 });
+
+test('one stay alone in its weeks does not set their price, cheap or dear, short or several nights long', () => {
+  const at = (from: string, to: string, stay: { checkin: string; nights: number; price: number }, date: string) => {
+    const others = nightly('2026-01-01', 364, (d) => (d >= from && d < to ? null : 100));
+    const model = learn({ today: '2026-12-31', stays: [...others, { checkin: stay.checkin, checkout: plus(stay.checkin, stay.nights), price: stay.nights * stay.price, bookedOn: null }] });
+    return priceNights({ today: '2026-12-31', calendar: open(date, 1), model, rails: { base: 1, min: 1, max: 999 } })[0].base;
+  };
+  // Nothing else sold for weeks around: the month's price.
+  near(at('2026-05-01', '2026-07-05', { checkin: '2026-06-02', nights: 2, price: 40 }, '2027-06-01'), 100, 5);
+  near(at('2026-05-01', '2026-07-05', { checkin: '2026-06-02', nights: 2, price: 400 }, '2027-06-01'), 150, 8);
+  // Five weekday nights of one guest: the weeks before and after count.
+  near(at('2026-05-24', '2026-06-13', { checkin: '2026-05-31', nights: 5, price: 40 }, '2027-06-01'), 95, 8);
+});

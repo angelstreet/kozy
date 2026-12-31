@@ -229,6 +229,12 @@ function weekendLift(nights: SoldNight[]): number {
 /** Nights looked at on each side of the same night last year: a week, more only while too few of them were sold. */
 const AROUND = [7, 14, 21];
 const MIN_AROUND = 5;
+/** One guest's nights, however many, say what that guest paid: past the second they do not weigh more. */
+const NIGHTS_PER_STAY = 2;
+function perStay(nights: LastYear[]): LastYear[] {
+  const seen = new Map<string, number>();
+  return nights.filter((n) => { const count = (seen.get(n.stay) ?? 0) + 1; seen.set(n.stay, count); return count <= NIGHTS_PER_STAY; });
+}
 /** Fridays and Saturdays are few: each stay counts once, and it takes three, so that one odd stay never sets the price. */
 const MIN_WEEKEND_STAYS = 3;
 function weekendRate(nights: LastYear[]): number | null {
@@ -257,10 +263,11 @@ function rateAround(date: string, model: Pick<Model, 'rates' | 'paidWeekend'>, k
   const distance = (paid: LastYear[]) => mean(paid.map((p) => p.distance));
   for (const around of AROUND.filter((days) => days <= within)) {
     const alike = nights(near(around).filter((d) => isWeekend(d) === weekend));
-    const rate = weekend ? weekendRate(alike) : alike.length >= MIN_AROUND ? trimmedMean(alike.map((p) => p.paid)) : null;
+    const counted = perStay(alike);
+    const rate = weekend ? weekendRate(alike) : counted.length >= MIN_AROUND ? trimmedMean(counted.map((p) => p.paid)) : null;
     if (rate !== null) return { rate, distance: distance(alike), around };
   }
-  const all = nights(near(within));
+  const all = perStay(nights(near(within)));
   return all.length < MIN_AROUND ? null : { rate: trimmedMean(all.map((p) => p.rate)) * (weekend ? model.paidWeekend : 1), distance: distance(all), around: within };
 }
 
@@ -469,7 +476,9 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     const parts: Array<[StepKey, number]> = [];
     const weekend = isWeekend(night.date);
     const around = lastYearRate(night.date, model), christmasRate = yearEndRate(night.date, model);
-    const usual = christmasRate ?? around;
+    // What the month sold for over two years, when hardly anything sold around the night last year.
+    const month = glide(night.date, base) * (weekend ? model.weekend : 1);
+    const usual = christmasRate ?? around ?? (model.base && { rate: month });
     // What the holiday rule adds further down to a price without the holiday in it: both are compared as they will come out.
     const feast = holidayFactor(night.date) > 1 ? 1 + rules.holiday / 100 : 1;
     const worth = (paid: { rate: number; holiday: number }) => (paid.holiday > 1 ? paid.rate : paid.rate * feast);
@@ -481,7 +490,7 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     const most = usual ? usual.rate * ODD * (kept && kept.holiday > 1 ? kept.holiday : 1) : Infinity;
     const same = kept && { ...kept, rate: Math.min(kept.rate, most) };
     const christmas = same ? null : christmasRate, before = same ?? christmas ?? around;
-    const start = before?.rate ?? glide(night.date, base) * (weekend ? model.weekend : 1);
+    const start = before?.rate ?? month;
     // Dearer than the Wednesday before, last year; without last year, by the weekend lift.
     const midweek = weekend && around ? lastYearRate(shift(night.date, -((new Date(at(night.date)).getUTCDay() + 4) % 7)), model) : null;
     const lift = christmas ? 1 : before && midweek ? before.rate / midweek.rate : model.weekend;
