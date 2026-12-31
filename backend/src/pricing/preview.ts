@@ -9,7 +9,7 @@ import { buildShadow, loadShadow, savedSettings, storedInputs, type SavedSetting
  * One night under one set of settings: base plus the steps is the price. The base is last year's price where there is one.
  * `min_stay` null = Kozy sets none, Smoobu keeps its own.
  */
-export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; steps: PricedNight['steps'] }
+export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; from_year_end: boolean; steps: PricedNight['steps'] }
 export interface PreviewNight {
   date: string; free: boolean;
   /** Taken by a guest, or closed by the owner (a block, a long let). */
@@ -61,7 +61,7 @@ export async function previewPrices(userId: string, home: { id: number; smoobu_a
   const wanted = withChanges(saved, changes);
   const next = versionOf(wanted) === versionOf(saved) ? now : priceWith(inputs, wanted, shadow);
   const priced = (n: (typeof now.nights)[number]): Priced => ({
-    price: n.price, min_stay: n.min_stay, base: n.base, from_last_year: n.from_last_year, steps: n.steps });
+    price: n.price, min_stay: n.min_stay, base: n.base, from_last_year: n.from_last_year, from_year_end: n.from_year_end, steps: n.steps });
   const percent = (share: number) => Math.round(share * 100);
   return {
     snapshot_date: today, version: versionOf(saved), settings: publicSettings(saved, now.rails), range: next.rails,

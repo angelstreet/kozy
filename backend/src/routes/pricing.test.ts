@@ -398,7 +398,9 @@ test('an old block, or a stay outside the period looked at, does not put the hom
   assert.equal(plain.history_nights, 150);
   assert.ok(!plain.nights.some((n: any) => n.reasons.includes('quiet_month')));
   assert.deepEqual(await prices(line(901, plus(-600), 1, 0, plus(-610), { 'is-blocked-booking': true })), plain);
-  assert.deepEqual(await prices(line(902, plus(-740), 3, 300, plus(-760)), line(903, plus(370), 3, 300, plus(-1))), plain);
+  // The Christmas weeks are looked at over three years: a stay outside the period is taken away from them.
+  const old = [-740, -780].find((d) => !span(plus(d), plus(d + 3)).some((x) => x.slice(5) >= '12-20' || x.slice(5) <= '01-02'))!;
+  assert.deepEqual(await prices(line(902, plus(old), 3, 300, plus(old - 20)), line(903, plus(370), 3, 300, plus(-1))), plain);
   // Inside the period, a guest's stay does: the empty months after it were for sale.
   assert.ok((await prices(line(904, plus(-600), 1, 100, plus(-610)))).nights.some((n: any) => n.reasons.includes('quiet_month')));
 });
