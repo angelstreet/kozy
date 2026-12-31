@@ -2,7 +2,7 @@ import db from '../db.js';
 import { loadCredentials } from '../messaging/access.js';
 import { addDays, parisToUtc } from '../messaging/schedule.js';
 import { stillBooked } from './pay.js';
-import { APP_URL, requestById, requestPath, sendDue } from './requests.js';
+import { requestById, requestUrl, sendDue } from './requests.js';
 import { stripe, StripeError } from './stripe.js';
 
 const HOUR = 3_600_000;
@@ -271,7 +271,7 @@ export async function depositPage(r: any, home: string): Promise<string | null> 
     if (old.status === 'open') return old.url;
     if (old.status === 'complete') return null;
   }
-  const back = APP_URL + requestPath(r, 'guest'), fr = r.lang === 'fr';
+  const back = requestUrl(r, 'guest'), fr = r.lang === 'fr';
   const page = await stripe(test, 'POST', '/checkout/sessions', {
     mode: 'payment', locale: r.lang, customer: r.customer_id, allowed_payment_method_types: ['card'],
     line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: r.deposit * 100, product_data: { name: `${fr ? 'Caution' : 'Deposit'}, ${home}` } } }],

@@ -61,7 +61,8 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/{assistant,cleaning,messaging,pricing}/`: the logic behind those routes. The assistant only proposes
   changes: the owner confirms, and the app calls the normal edit route.
 - `backend/src/sites/`, `routes/sites.ts` and `frontend/site.html` + `frontend/src/site/`: the public booking website of each home (`/site/<name>`).
-  A second page, without Clerk or the app's styles. `/api/site/*` is public: never return an address, a door code or another guest's data. See
+  A second page, without Clerk or the app's styles. `/api/site/*` is public: never return an address (only the contract of an
+  approved guest has it), a door code or another guest's data. See
   [the plan](docs/DIRECT-BOOKING-SITES.md).
 - `backend/src/law/` and `backend/data/law/`: French housing and labour law for the assistant, copied from the official texts by a
   weekly job. Do not edit them here: the next copy replaces them.

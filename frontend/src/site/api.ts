@@ -18,6 +18,8 @@ export interface SiteContent {
   arrival: Text; rules: Text[]; safety: Text;
   host: { name: string; photo: string | null; reviews: number; rating: number; years: number };
   professional: boolean;
+  contact?: string;
+  pool?: 'none' | 'barrier' | 'cover' | 'shelter' | 'alarm';
   registration: string | null;
 }
 export interface Site { slug: string; live: boolean; content: SiteContent; deposit: number; cleaning_fee: number; min_nights: number }

@@ -77,7 +77,7 @@ longer stays, make a new block before the old one ends, or ask Stripe for 30-day
 - **Private or professional owner:** the offer must say which, under the tax definition (L324-2). Ask the accountant.
 - **Tourist tax:** Kozy must add the town's rate, and the owner pays it to the town.
 - **Town and building rules** for the flat: change of use, co-ownership rules.
-- **Legal notice, privacy and cancellation pages** on each site.
+- **Legal notice, privacy and cancellation:** built, one window at the bottom of each site. A professional host must add more (company, address).
 
 ## Leboncoin
 
@@ -116,7 +116,9 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
    made again in its last 24 hours; for a short time both blocks are on the card. If the card refuses, the guest can use another card, and the
    owner can send the door code without a deposit. A message with the door code waits, then goes out late. A kept part is taken once; Stripe frees the rest.
    Not built: a booking cancelled or moved in Smoobu after the block is only seen when the block is renewed (release it by hand), and paying back a kept part (by hand in Stripe).
-6. **Go live.** Real Stripe account and `STRIPE_OWNERS`, the pool's safety text and the home's address in the contract, guest messages
+6. **Go live.** Built: the home's address and the pool's safety device in the contract, a contact email, the legal notice, and a home's own web
+   address (`KOZY_SITE_HOSTS`, `middleware.ts`; each name also needs a domain in Vercel and a CNAME at the registrar). A site stays off until the
+   address, pool answer, contact and registration number are filled in. To do: real Stripe account and `STRIPE_OWNERS`, guest messages
    for Smoobu's "Direct booking" channel (the door code now waits for the deposit), one real booking by the owner, then refund it. Then Leboncoin, the flat first.
 7. **Later, other Kozy owners.** Stripe Connect, so each owner is paid directly. Kozy then has the legal duties of a platform (L324-2-1).
 

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { photoUrl, type Lang, type Site, type Text } from './api';
+import { legal } from './legal';
 import DatePicker, { DateFields } from './DatePicker';
 import Icon from './icons';
 import Sheet from './Sheet';
 import { bill, day, euros, type Nights, type Stay } from './stay';
 
-type Panel = 'dates' | 'text' | 'topics' | 'amenities' | 'rules' | 'photos';
+type Panel = 'dates' | 'text' | 'topics' | 'amenities' | 'rules' | 'photos' | 'legal';
 const THUMBS = 8;
 
 /** Adds `wait` until the block is first seen, for the bars and the map pin. */
@@ -153,7 +154,7 @@ export default function Home({ site, nights, stay, setStay, lang, onRequest }: {
         {know('cancel', T('Annulation', 'Cancellation'), T('Remboursé jusqu’à 1 mois avant', 'Full refund until 1 month before'))}
         {site.deposit > 0 && know('card', T('Caution', 'Deposit'), `${euros(site.deposit, lang)}, ${T('rendue le lendemain du départ', 'released the day after departure')}`)}
         {know('file', T('Enregistrement', 'Registration'), c.registration ?? T('Numéro à renseigner', 'Number to be entered'))}
-      </ul></div></section>
+      </ul><button className="link legal" onClick={() => setPanel('legal')}>{T('Mentions légales et données personnelles', 'Legal notice and privacy')}</button></div></section>
     </div>
     <div className="bar">{chosen
       ? <button className="when" onClick={() => openDates('from')} aria-label={T('Changer les dates', 'Change dates')}>
@@ -168,6 +169,8 @@ export default function Home({ site, nights, stay, setStay, lang, onRequest }: {
     {panel === 'amenities' && <Sheet kind="am" title={T('Équipements', 'Features')} closeLabel={close} onClose={() => setPanel(null)}>
       {c.amenities.map((g) => <div key={g.group.en}><h3>{tx(g.group)}</h3>{list(g.items.map(tx))}</div>)}</Sheet>}
     {panel === 'rules' && <Sheet kind="rules" title={T('Règlement', 'House rules')} closeLabel={close} onClose={() => setPanel(null)}>{list(c.rules.map(tx))}</Sheet>}
+    {panel === 'legal' && <Sheet kind="text" title={T('Mentions légales', 'Legal notice')} closeLabel={close} onClose={() => setPanel(null)}>
+      {legal(site, lang).map(([title, lines]) => <div key={title}><h3>{title}</h3>{list(lines)}</div>)}</Sheet>}
     {panel === 'photos' && <Sheet kind="photos" title="Photos" closeLabel={close} onClose={() => setPanel(null)}>
       <div className="allph">{c.photos.map((p, i) => <img key={p} src={src(p)} alt={`${c.name}, photo ${i + 1}`} loading="lazy" />)}</div></Sheet>}
   </>;

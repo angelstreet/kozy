@@ -19,8 +19,15 @@ export interface SiteContent {
   arrival: Text; rules: Text[]; safety: Text;
   host: { name: string; photo: string | null; reviews: number; rating: number; years: number };
   professional: boolean;
+  /** Where guests write to the host, about their stay or their data. Shown on the page. Absent: not answered yet. */
+  contact?: string;
+  /** What keeps small children out of the pool: the law wants one of the four (Code de la construction, L134-10 and D134-52). Absent: not answered yet. */
+  pool?: Pool;
   registration: string | null;
 }
+
+export const POOLS = ['none', 'barrier', 'cover', 'shelter', 'alarm'] as const;
+export type Pool = typeof POOLS[number];
 
 type Check = (v: unknown) => boolean;
 const text = (max: number, min = 1): Check => (v) => typeof v === 'string' && v.trim().length >= min && v.length <= max;
@@ -52,6 +59,8 @@ const FIELDS: Record<keyof SiteContent, Check> = {
   arrival: both(120), rules: list(both(80), 20), safety: both(160),
   host: shape({ name: text(40), photo: maybe(isPhotoId), reviews: int(0, 100_000), rating: num(0, 5), years: int(0, 80) }),
   professional: bool,
+  contact: (v) => v === undefined || (text(120)(v) && /^[^\s@<>,;"]+@([^\s@<>,;".]+\.)+[^\s@<>,;".]{2,}$/.test(v as string)),
+  pool: (v) => v === undefined || POOLS.includes(v as Pool),
   registration: maybe(text(40)),
 };
 

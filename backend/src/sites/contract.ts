@@ -1,4 +1,4 @@
-import type { SiteContent } from './content.js';
+import type { Pool, SiteContent } from './content.js';
 import { pdf } from './pdf.js';
 import { plusDays } from './price.js';
 
@@ -14,6 +14,12 @@ export function freeUntil(checkin: string, today: string): string | null {
   return day >= today ? day : null;
 }
 
+const POOL: Record<Exclude<Pool, 'none'>, [string, string]> = {
+  barrier: ['barrière de protection', 'safety barrier'], cover: ['couverture de sécurité', 'safety cover'],
+  shelter: ['abri fermé', 'closed shelter'], alarm: ['alarme', 'alarm'],
+};
+
+/** `r.home_address` is private: it goes in the contract of an approved guest, never on the public pages. */
 export function contractOf(r: any, content: SiteContent, lang: Lang, today: string): Contract {
   const T = (fr: string, en: string) => (lang === 'fr' ? fr : en);
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -28,7 +34,7 @@ export function contractOf(r: any, content: SiteContent, lang: Lang, today: stri
     rows: [
       [T('Bailleur', 'Host'), `${content.host.name}, ${content.professional ? T('professionnel', 'professional') : T('particulier', 'individual')}`],
       [T('Locataire', 'Guest'), `${r.first_name} ${r.last_name}, ${r.address}`],
-      [T('Logement', 'Home'), `${content.name}, ${content.town}. ${n(content.bedrooms, ['chambre', 'bedroom'], ['chambres', 'bedrooms'])}, ${n(content.beds, ['lit', 'bed'], ['lits', 'beds'])}`],
+      [T('Logement', 'Home'), `${content.name}, ${r.home_address?.trim() || content.town}. ${n(content.bedrooms, ['chambre', 'bedroom'], ['chambres', 'bedrooms'])}, ${n(content.beds, ['lit', 'bed'], ['lits', 'beds'])}`],
       ...(content.registration ? [[T('Enregistrement', 'Registration'), content.registration] as [string, string]] : []),
       [T('Dates', 'Dates'), `${T(`Du ${day(r.checkin)} au`, `${day(r.checkin)} to`)} ${day(r.checkout)}, ${n(nights, ['nuit', 'night'], ['nuits', 'nights'])}`],
       [T('Horaires', 'Times'), T(`Arrivée dès ${r.checkin_time || '16:00'}, départ avant ${r.checkout_time || '12:00'}`, `Arrival from ${r.checkin_time || '16:00'}, departure before ${r.checkout_time || '12:00'}`)],
@@ -41,6 +47,8 @@ export function contractOf(r: any, content: SiteContent, lang: Lang, today: stri
         [T('Dégâts', 'Damage'), T('Retenus sur la caution, avec photos', 'Taken from the deposit, with photos')]] as [string, string][] : []),
       [T('Annulation', 'Cancellation'), free ? T(`Remboursement total jusqu’au ${day(free)}, aucun ensuite`, `Full refund until ${day(free)}, none after`)
         : T('Arrivée dans moins d’un mois : aucun remboursement', 'Arrival within a month: no refund')],
+      ...(content.pool && content.pool !== 'none' ? [[T('Piscine', 'Pool'), T(`Sécurité : ${POOL[content.pool][0]}, à remettre en service après chaque baignade. Un adulte surveille les enfants en permanence.`,
+        `Safety: ${POOL[content.pool][1]}, to be put back in use after each swim. An adult watches children at all times.`)] as [string, string]] : []),
       ...(content.rules.length ? [[T('Règlement', 'House rules'), content.rules.map((x) => x[lang]).join(', ')] as [string, string]] : []),
     ],
   };
