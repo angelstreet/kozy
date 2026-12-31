@@ -8,6 +8,8 @@
   "crons": [{ "path": "/api/pricing/daily", "schedule": "20 4,10,16 * * *" }],
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api" },
+    { "source": "/site/:slug/", "destination": "/site.html" },
+    { "source": "/site/:slug", "destination": "/site.html" },
     {
       "source": "/kozy/manifest.webmanifest",
       "destination": "/manifest.webmanifest"

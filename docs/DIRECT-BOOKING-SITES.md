@@ -97,8 +97,10 @@ longer stays, make a new block before the old one ends, or ask Stripe for 30-day
 
 Each step is its own pull request. Steps 4 and 5 touch payments: independent review first.
 
-1. **Site content.** Tables for the site, photos and rules; Airbnb import; "Website" page in Kozy to edit, preview and turn on.
-2. **Public site.** Address to home, listing page, live prices and free dates. Read only: guests can look, not book. Light by default; the guest can switch to dark and the choice is kept.
+1. **Site content.** Tables for the site, photos and rules; "Booking websites" page in Kozy to edit, preview and turn on. **Built.** Not built: the Airbnb import (the first two
+   homes are filled in by hand).
+2. **Public site.** Address to home, listing page, live prices and free dates. Read only: guests can look, not book. Light by default; the guest can switch to dark and the choice is kept. **Built**,
+   at `/site/<name>`; the names on `mykozy.online` come with step 6.
 3. **Requests.** Request form, email to the owner, approve or decline page, answer to the guest, 24-hour limit. No payment yet.
 4. **Contract and payment (Stripe test mode).** Sign, block the card, check the dates again, create the Smoobu booking, then take
    the money. If the dates are gone, the card is released: nobody pays for a taken home. Contract PDF and receipt.
@@ -115,7 +117,7 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
   never approve or decline. Links are single use, tied to one request and expire.
 - The server calculates the price; the browser's amount is never trusted. Stripe events are verified and safe to receive twice.
 - If the payment fails after Smoobu accepted, cancel that booking and alert the owner.
-- Photos: file storage, not the database (cleaning photos are in it today and are much smaller in number).
+- Photos are in the database, at most 80 per home and 1.5 MB each, like the cleaning photos. Move them to file storage if many owners join.
 - Refuse a second booking of the same nights in Kozy itself, for two guests paying at the same moment.
 
 ## Owner decisions

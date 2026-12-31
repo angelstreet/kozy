@@ -18,6 +18,7 @@ import pushRoutes from './routes/push.js';
 import { taskStatus } from './cleaning/visit.js';
 import bookingRoutes from './routes/bookings.js';
 import calendarRoutes from './routes/calendar.js';
+import siteRoutes from './routes/sites.js';
 import pricingRoutes from './routes/pricing.js';
 import pricingPushRoutes from './routes/pricing-push.js';
 import pricingDailyRoutes from './routes/pricing-daily.js';
@@ -44,7 +45,7 @@ app.use('/api/*', async (c, next) => {
       path === '/api/seed' || path === '/api/reset' || path === '/api/dev/seed' ||
       path === '/api/messaging/run' || path === '/api/messaging/webhook' || path === '/api/pricing/run' || path === '/api/pricing/push' ||
       path === '/api/pricing/daily' || path === '/api/pricing/status' ||
-      path.startsWith('/api/cleaning/cron/') || path === '/api/whatsapp/cron/sync' || path === '/api/whatsapp/cron/alert' || path.startsWith('/api/s/')) {
+      path.startsWith('/api/cleaning/cron/') || path === '/api/whatsapp/cron/sync' || path === '/api/whatsapp/cron/alert' || path.startsWith('/api/s/') || path.startsWith('/api/site/')) {
     return next();
   }
   return clerkAuth(c, next);
@@ -71,6 +72,7 @@ app.route('', whatsappRoutes);
 app.route('', pushRoutes);
 app.route('', bookingRoutes);
 app.route('', calendarRoutes);
+app.route('', siteRoutes);
 app.route('', pricingRoutes);
 app.route('', pricingPushRoutes);
 app.route('', pricingDailyRoutes);
@@ -405,6 +407,8 @@ app.delete('/api/properties/:id', async (c) => {
   await db.execute({ sql: 'DELETE FROM booking WHERE property_id = ?', args: [id] });
   const { dropPricing } = await import('./pricing/shadow.js');
   await dropPricing(id);
+  await db.execute({ sql: 'DELETE FROM booking_site_photo WHERE property_id = ?', args: [id] });
+  await db.execute({ sql: 'DELETE FROM booking_site WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM property WHERE id = ?', args: [id] });
   return c.json({ ok: true });
 });

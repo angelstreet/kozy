@@ -60,6 +60,9 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `backend/src/routes/`: the newer routes, one file per subject. Put new ones here and register them in `index.ts`.
 - `backend/src/{assistant,cleaning,messaging,pricing}/`: the logic behind those routes. The assistant only proposes
   changes: the owner confirms, and the app calls the normal edit route.
+- `backend/src/sites/`, `routes/sites.ts` and `frontend/site.html` + `frontend/src/site/`: the public booking website of each home (`/site/<name>`).
+  A second page, without Clerk or the app's styles. `/api/site/*` is public: never return an address, a door code or another guest's data. See
+  [the plan](docs/DIRECT-BOOKING-SITES.md).
 - `backend/src/law/` and `backend/data/law/`: French housing and labour law for the assistant, copied from the official texts by a
   weekly job. Do not edit them here: the next copy replaces them.
 - `backend/src/db.ts` and `migrations/`: schema. Migrations run at startup, so each must be safe to run again.
@@ -87,4 +90,4 @@ Settings are described in `backend/.env.example` and `frontend/.env.example`.
 ## More
 
 [Product](docs/PRD.md) (the original plan, partly outdated) · [Goals](docs/goals/README.md) · [Leaving Smoobu](docs/SMOOBU-MIGRATION.md) and [the Repull plan](docs/REPULL-PLAN.md) (proposed) ·
-[Booking sites](docs/DIRECT-BOOKING-SITES.md) (proposed) · [More platforms](docs/MORE-PLATFORMS.md) (proposed) · [Sign-in](docs/AUTHENTICATION.md) · [Integration API](docs/api.md) · [Demo](docs/DEMO.md) · [ClawBox](docs/CLAWBOX-INTEGRATION.md)
+[Booking sites](docs/DIRECT-BOOKING-SITES.md) (being built) · [More platforms](docs/MORE-PLATFORMS.md) (proposed) · [Sign-in](docs/AUTHENTICATION.md) · [Integration API](docs/api.md) · [Demo](docs/DEMO.md) · [ClawBox](docs/CLAWBOX-INTEGRATION.md)

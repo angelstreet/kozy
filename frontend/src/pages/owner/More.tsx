@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Building2, Check, ChevronDown, ChevronRight, ClipboardList, Github, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { Building2, Check, ChevronDown, ChevronRight, ClipboardList, Github, Globe, Key, Loader2, RefreshCw, Tag, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
@@ -118,6 +118,7 @@ export default function More() {
   const links = [
     { to: '/properties', icon: Building2, tone: '', title: t('properties', lang), detail: fr ? 'Vos logements et leurs réglages' : 'Your homes and their settings' },
     { to: '/pricing', icon: Tag, tone: '', title: fr ? 'Prix' : 'Prices', detail: fr ? 'Les prix Kozy, à côté des prix du jour' : 'Kozy’s prices, next to today’s' },
+    ...(isDemo() ? [] : [{ to: '/website', icon: Globe, tone: '', title: fr ? 'Sites de réservation' : 'Booking websites', detail: fr ? 'Un site par logement, pour réserver en direct' : 'One website per home, to book direct' }]),
     { to: '/cleaners', icon: Users, tone: 'bg-info-tint text-info', title: fr ? 'Équipe de ménage' : 'Cleaners', detail: fr ? 'Votre équipe et ses messages' : 'Your team and their messages' },
     { to: '/checklist', icon: ClipboardList, tone: 'bg-info-tint text-info', title: fr ? 'Liste de ménage' : 'Checklist', detail: fr ? 'Étapes, photos et stock' : 'Steps, photos and stock' },
     { to: '/payments', icon: Wallet, tone: 'bg-warn-tint text-warn', title: t('payments', lang), detail: fr ? 'Ce que vous devez pour les ménages' : 'What you owe for cleanings' },
