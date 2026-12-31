@@ -38,16 +38,16 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
       note: T('Votre contrat signé est joint à cet e-mail.', 'Your signed contract is attached to this email.'), buttons: [{ label: T('Voir la réservation', 'See the booking'), url: link }],
     },
     gone: { title: T('Ces dates ne sont plus libres', 'These dates are no longer free'), rows: dates, note: free, buttons: other },
-    failed: { title: T('Le paiement n’a pas abouti', 'The payment did not go through'), rows: dates, note: `${T('La réservation est annulée.', 'The booking is cancelled.')} ${free}`, buttons: other },
+    failed: { title: T('La réservation n’a pas abouti', 'The booking did not go through'), rows: dates, note: T('Vous ne payez rien.', 'You pay nothing.'), buttons: other },
     // The owner's.
     booked: {
       title: T(`${guest} a payé`, `${guest} has paid`), rows: [...dates, [T('Voyageurs', 'Guests'), people], [T('Payé', 'Paid'), euros(r.total, lang)], [T('Téléphone', 'Phone'), r.phone]],
       note: r.test ? T('Un test : rien n’est réservé dans Smoobu.', 'A test: nothing is booked in Smoobu.') : T('La réservation est dans Smoobu.', 'The booking is in Smoobu.'), buttons: see,
     },
-    unpaid: { title: T(`Paiement échoué, ${guest}`, `Payment failed, ${guest}`), rows: [...dates, total], note: T('La réservation est annulée, les dates sont libres.', 'The booking is cancelled, the dates are free.'), buttons: see },
+    unpaid: { title: T(`Réservation non aboutie, ${guest}`, `Booking failed, ${guest}`), rows: [...dates, total], note: T('Smoobu ou la carte l’a refusée, ou elle a été annulée dans Smoobu. Le voyageur ne paie rien.', 'Smoobu or the card refused it, or it was cancelled in Smoobu. The guest pays nothing.'), buttons: see },
     stuck: {
       title: T(`Réservation à vérifier, ${guest}`, `Booking to check, ${guest}`), rows: [...dates, total],
-      note: T('La carte est bloquée, mais la réservation n’aboutit pas. Kozy réessaie. Regardez dans Smoobu et Stripe.', 'The card is blocked, but the booking does not go through. Kozy keeps trying. Look in Smoobu and Stripe.'), buttons: see,
+      note: T('La carte est bloquée, mais la réservation n’aboutit pas. Kozy réessaie. Pour tout arrêter, annulez-la dans Smoobu : le voyageur ne paiera rien.', 'The card is blocked, but the booking does not go through. Kozy keeps trying. To stop it, cancel it in Smoobu: the guest will pay nothing.'), buttons: see,
     },
   };
   const { title, rows, note, buttons } = parts[kind];

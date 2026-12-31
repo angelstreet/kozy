@@ -138,7 +138,7 @@ app.post('/api/site/:slug/requests/:token/answer', async (c) => {
   const to = approve ? 'approved' : 'declined';
   // One statement decides: two answers at once, or two requests for the same nights, cannot both win.
   const done = await db.execute({
-    sql: `UPDATE booking_request SET status = ?, mail_due = ?, answered_at = ?, pay_by = ? WHERE id = ? AND status = 'pending' AND answer_by > ?
+    sql: `UPDATE booking_request SET status = ?, mail_due = ?, mail_tried = NULL, answered_at = ?, pay_by = ? WHERE id = ? AND status = 'pending' AND answer_by > ?
           ${approve ? `AND NOT EXISTS (SELECT 1 FROM booking_request o WHERE o.property_id = booking_request.property_id AND o.id != booking_request.id
             AND o.test <= booking_request.test AND ${holding('o')} AND o.checkin < booking_request.checkout AND o.checkout > booking_request.checkin)` : ''}`,
     args: [to, to, now, approve ? deadline(r.checkin) : null, r.id, now],

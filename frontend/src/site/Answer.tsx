@@ -25,7 +25,7 @@ export default function Answer({ slug, request, onChange, lang }: { slug: string
     pending: owner ? `${T('Demande de', 'Request from')} ${r.first_name} ${r.last_name}` : T('Votre demande est chez l’hôte', 'Your request is with the host'),
     approved: T('Demande acceptée', 'Request approved'), // the guest has another page from here: Pay
     booking: T('Paiement en cours', 'Payment in progress'), confirmed: T('Réservation payée', 'Booking paid'),
-    gone: T('Ces dates ne sont plus libres', 'These dates are no longer free'), failed: T('Le paiement n’a pas abouti', 'The payment did not go through'),
+    gone: T('Ces dates ne sont plus libres', 'These dates are no longer free'), failed: T('La réservation n’a pas abouti', 'The booking did not go through'),
     declined: owner ? T('Demande refusée', 'Request declined') : T('Votre demande est refusée', 'Your request is declined'),
     expired: T('Demande restée sans réponse', 'Request not answered in time'),
     lapsed: T('Le délai de paiement est passé', 'The time to pay is over'),

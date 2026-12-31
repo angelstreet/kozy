@@ -3,7 +3,11 @@ const W = 595, H = 842, LEFT = 56, TEXT = 190, WIDTH = W - LEFT - TEXT, SIZE = 1
 
 // Where the font's own code differs from Unicode; the rest of Latin-1 is the same.
 const CODES: Record<string, number> = { '€': 0x80, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, 'Œ': 0x8c, 'œ': 0x9c, 'Š': 0x8a, 'š': 0x9a, 'Ž': 0x8e, 'ž': 0x9e, 'Ÿ': 0x9f };
-const bytes = (s: string) => [...s.normalize('NFC').replace(/[\u202f\u2009]/g, '\u00a0')].flatMap((ch) => {
+// Names in letters the font does not have, written in Latin ones.
+const LATIN: Record<string, string> = { Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i', ħ: 'h' };
+'а:a б:b в:v г:g д:d е:e ж:zh з:z и:i й:y к:k л:l м:m н:n о:o п:p р:r с:s т:t у:u ф:f х:kh ц:ts ч:ch ш:sh щ:shch ъ: ы:y ь: э:e ю:yu я:ya і:i ї:yi є:ye ґ:g α:a β:v γ:g δ:d ε:e ζ:z η:i θ:th ι:i κ:k λ:l μ:m ν:n ξ:x ο:o π:p ρ:r σ:s ς:s τ:t υ:y φ:f χ:ch ψ:ps ω:o'
+  .split(' ').forEach((pair) => { const [from, to] = pair.split(':'); LATIN[from] = to; LATIN[from.toUpperCase()] ??= to.charAt(0).toUpperCase() + to.slice(1); });
+const bytes = (s: string) => [...[...s.normalize('NFC')].map((ch) => LATIN[ch] ?? LATIN[ch.normalize('NFD')[0]] ?? ch).join('').normalize('NFC').replace(/[\u202f\u2009]/g, '\u00a0')].flatMap((ch) => {
   const code = CODES[ch] ?? ch.codePointAt(0)!;
   if (code < 256) return [code];
   const plain = ch.normalize('NFD').charCodeAt(0); // a letter the font does not have, without its accent

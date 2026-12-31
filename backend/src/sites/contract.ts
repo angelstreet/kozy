@@ -31,8 +31,10 @@ export function contractOf(r: any, content: SiteContent, lang: Lang, today: stri
       [T('Logement', 'Home'), `${content.name}, ${content.town}. ${n(content.bedrooms, ['chambre', 'bedroom'], ['chambres', 'bedrooms'])}, ${n(content.beds, ['lit', 'bed'], ['lits', 'beds'])}`],
       ...(content.registration ? [[T('Enregistrement', 'Registration'), content.registration] as [string, string]] : []),
       [T('Dates', 'Dates'), `${T(`Du ${day(r.checkin)} au`, `${day(r.checkin)} to`)} ${day(r.checkout)}, ${n(nights, ['nuit', 'night'], ['nuits', 'nights'])}`],
+      [T('Horaires', 'Times'), T(`Arrivée dès ${r.checkin_time || '16:00'}, départ avant ${r.checkout_time || '12:00'}`, `Arrival from ${r.checkin_time || '16:00'}, departure before ${r.checkout_time || '12:00'}`)],
       [T('Occupants', 'Guests'), `${n(r.adults, ['adulte', 'adult'], ['adultes', 'adults'])}${children}, ${T('pas plus', 'no more')}`],
       [T('Prix', 'Price'), T(`${euros(r.total)}, dont ménage ${euros(r.cleaning)}. Taxe de séjour en plus.`, `${euros(r.total)}, of which cleaning ${euros(r.cleaning)}. Tourist tax not included.`)],
+      [T('Paiement', 'Payment'), T('En une fois, par carte, à la réservation', 'In full, by card, when booking')],
       ...(r.deposit ? [
         [T('Caution', 'Deposit'), T(`${euros(r.deposit)}, bloqués sur la carte le ${day(plusDays(r.checkin, -1))}, libérés le ${day(plusDays(r.checkout, 1))}`,
           `${euros(r.deposit)}, held on the card on ${day(plusDays(r.checkin, -1))}, released on ${day(plusDays(r.checkout, 1))}`)],

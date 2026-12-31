@@ -66,7 +66,7 @@ const STATES = {
   pending: { fr: 'À répondre', en: 'To answer', icon: Clock }, approved: { fr: 'Acceptée', en: 'Approved', icon: Check },
   declined: { fr: 'Refusée', en: 'Declined', icon: X }, expired: { fr: 'Sans réponse', en: 'Not answered', icon: X }, lapsed: { fr: 'Non payée', en: 'Not paid', icon: X },
   booking: { fr: 'Paiement', en: 'Paying', icon: Clock }, confirmed: { fr: 'Payée', en: 'Paid', icon: Check },
-  gone: { fr: 'Dates prises', en: 'Dates taken', icon: X }, failed: { fr: 'Non payée', en: 'Not paid', icon: X },
+  gone: { fr: 'Dates prises', en: 'Dates taken', icon: X }, failed: { fr: 'Non aboutie', en: 'Failed', icon: X },
 };
 
 /** Who asked to stay; a row opens the same page as the email. */

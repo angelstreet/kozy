@@ -402,6 +402,8 @@ app.patch('/api/properties/:id', async (c) => {
 
 app.delete('/api/properties/:id', async (c) => {
   const id = Number(c.req.param('id'));
+  const { owesGuests } = await import('./sites/requests.js');
+  if (await owesGuests(id)) return c.json({ error: 'guest_paid' }, 409);
   await db.execute({ sql: 'DELETE FROM property_cleaner WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM shopping_request WHERE property_id = ?', args: [id] });
   await db.execute({ sql: 'DELETE FROM payment WHERE task_id IN (SELECT id FROM cleaning_task WHERE property_id = ?)', args: [id] });

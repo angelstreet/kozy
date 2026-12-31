@@ -11,12 +11,12 @@ delete process.env.TURSO_AUTH_TOKEN;
 delete process.env.CLERK_SECRET_KEY;
 process.env.VERCEL = '1';
 process.env.ENCRYPTION_KEY ??= '0'.repeat(64);
-process.env.STRIPE_SECRET_KEY = 'sk_live_fake'; process.env.STRIPE_TEST_SECRET_KEY = 'sk_test_fake';
+process.env.STRIPE_SECRET_KEY = 'sk_live_fake'; process.env.STRIPE_TEST_SECRET_KEY = 'sk_test_fake'; process.env.STRIPE_OWNERS = 'other, owner-a';
 const { default: app } = await import('../index.js');
 const { default: db } = await import('../db.js');
 const { forgetNights } = await import('./sites.js');
 const { directory } = await import('../alerts/email.js');
-const { runRequests, tokenFor } = await import('../sites/requests.js');
+const { owesGuests, runRequests, tokenFor } = await import('../sites/requests.js');
 const { runPayments } = await import('../sites/pay.js');
 const { freeUntil } = await import('../sites/contract.js');
 const { plusDays } = await import('../sites/price.js');
@@ -40,6 +40,11 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
       }
       if (action === 'expire') sessions[id].status = 'expired';
       return Response.json({ ...sessions[id], payment_intent: payments[sessions[id].payment] ?? null });
+    }
+    if (p === '/v1/refunds') {
+      const of = u.searchParams.get('payment_intent');
+      if (method === 'GET') return Response.json({ data: log.includes('refund') && of ? [{ status: 'succeeded' }] : [] });
+      log.push('refund'); return Response.json({ status: 'succeeded' });
     }
     const pay = payments[id];
     if (action === 'capture') {
@@ -66,6 +71,7 @@ globalThis.fetch = (async (url: any, init: any = {}) => {
     if (smoobu === 'lost') { smoobu = 'ok'; throw new Error('timeout'); }
     return Response.json({ id: reservations.at(-1).id });
   }
+  if (method === 'GET' && p.startsWith('/api/reservations/')) { const x = reservations.find((y) => String(y.id) === p.split('/').pop()); return x ? Response.json(x) : Response.json({}, { status: 404 }); }
   if (method === 'DELETE') { log.push('cancel'); reservations = []; return Response.json({ success: true }); }
   throw new Error(`unexpected ${method} ${u}`);
 }) as typeof fetch;
@@ -102,7 +108,7 @@ process.env.CLERK_SECRET_KEY = 'test'; process.env.RESEND_API_KEY = 'test'; proc
 beforeEach(async () => {
   taken = []; mails = []; log = []; keys = new Set(); sessions = {}; payments = {}; reservations = []; smoobu = 'ok'; capture = 'ok'; forgetNights();
   for (const t of ['booking_request', 'booking_site', 'property', 'user']) await db.execute(`DELETE FROM ${t}`);
-  await db.execute("INSERT INTO property (id, name, user_id, smoobu_apartment_id, address) VALUES (1, 'A', 'owner-a', 77, '1 secret street')");
+  await db.execute("INSERT INTO property (id, name, user_id, smoobu_apartment_id, address, checkin_time, checkout_time) VALUES (1, 'A', 'owner-a', 77, '1 secret street', '18:00', '10:00')");
   await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: ['owner-a', encryptApiKey(serializeSmoobuCredentials({ keyId: 'k', secret: 's' } as any))] });
   await db.execute({ sql: "INSERT INTO booking_site (property_id, slug, enabled, content, discount, cleaning_fee, deposit, min_nights, preview_token) VALUES (1, 'villa-test', 1, ?, 10, 40, 500, 3, 'peek')", args: [JSON.stringify(content)] });
 });
@@ -116,8 +122,10 @@ test('sign, block the card, book, then take the money, and both are told', async
   assert.equal(body.request.status, 'confirmed');
   assert.deepEqual(log, ['book', 'capture'], 'the nights first, the money after');
   const r = reservations[0];
+  assert.deepEqual([r.arrivalTime, r.departureTime], ['18:00', '10:00']);
   assert.deepEqual([r.apartmentId, r.arrivalDate, r.departureDate, r.price, r.adults, r.children], [77, day(40), day(43), 580, 2, 1]);
-  assert.deepEqual(mails.map((m) => m.to[0]), ['claire@example.com', 'owner-a@example.com']);
+  assert.deepEqual(mails.map((m) => m.to[0]).sort(), ['claire@example.com', 'owner-a@example.com']);
+  mails.sort((a) => (a.attachments ? -1 : 1));
   assert.ok(Buffer.from(mails[0].attachments[0].content, 'base64').toString('latin1').startsWith('%PDF-1.4'));
   assert.ok(!JSON.stringify(mails[0]).includes('secret street'));
   assert.deepEqual([...keys], ['sk_live']);
@@ -147,8 +155,9 @@ test('dates sold meanwhile, or refused by Smoobu: the card is released', async (
   taken = []; log = []; smoobu = 'refused';
   await approved(B);
   await pay(B);
-  assert.equal((await post(B, 'check')).body.request.status, 'gone');
+  assert.equal((await post(B, 'check')).body.request.status, 'failed');
   assert.deepEqual(log, ['book', 'release']);
+  assert.match(mails.at(-1).subject + mails.at(-2).subject, /Booking failed, Claire Martin/, 'the owner hears that Smoobu refused');
 });
 
 test('the money cannot be taken: the booking is cancelled and the owner told', async () => {
@@ -156,8 +165,8 @@ test('the money cannot be taken: the booking is cancelled and the owner told', a
   await pay(A);
   capture = 'refused';
   assert.equal((await post(A, 'check')).body.request.status, 'failed');
-  assert.deepEqual(log, ['book', 'capture', 'cancel', 'release']);
-  assert.deepEqual(mails.map((m) => m.to[0]), ['claire@example.com', 'owner-a@example.com']);
+  assert.deepEqual(log, ['book', 'capture', 'release', 'cancel']);
+  assert.deepEqual(mails.map((m) => m.to[0]).sort(), ['claire@example.com', 'owner-a@example.com']);
 });
 
 test('an answer that got lost never books or charges twice', async () => {
@@ -184,6 +193,55 @@ test('a booking stuck for an hour is told to the owner once', async () => {
   await db.execute("UPDATE booking_request SET began_at = '2020-01-01T00:00:00.000Z'");
   for (let i = 0; i < 3; i++) { await runPayments(); await runRequests(); }
   assert.deepEqual(mails.map((m) => m.subject), ['Booking to check, Claire Martin']);
+});
+
+test('the owner cancels a stuck booking in Smoobu: the guest never pays', async () => {
+  for (const taken of [false, true]) {
+    log = []; await db.execute('DELETE FROM booking_request');
+    await approved(A);
+    await pay(A);
+    capture = 'down';
+    await post(A, 'check');
+    reservations = []; capture = 'ok';
+    if (taken) payments[(await row(A)).payment_id].status = 'succeeded'; // the answer was an error, the money was taken
+    await later();
+    await runPayments();
+    assert.equal((await row(A)).status, 'failed');
+    assert.deepEqual(log, ['book', 'capture', taken ? 'refund' : 'release']);
+  }
+});
+
+test('a test that stopped after the payment is still confirmed when the nights are sold', async () => {
+  await approved(A, 1);
+  await pay(A);
+  capture = 'lost';
+  await post(A, 'check');
+  taken = [day(41)]; await later();
+  await runPayments();
+  assert.equal((await row(A)).status, 'confirmed');
+});
+
+test('an address that fails keeps no email from the owner, and nothing is lost', async () => {
+  await approved(A);
+  await pay(A);
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: any, init: any) => (String(url).includes('resend') && String(init.body).includes('claire@') ? new Response('{}', { status: 500 }) : real(url, init))) as typeof fetch;
+  await post(A, 'check');
+  globalThis.fetch = real;
+  assert.deepEqual(mails.map((m) => m.to[0]), ['owner-a@example.com']);
+  assert.equal((await row(A)).mail_due, 'confirmed');
+  await runRequests();
+  assert.deepEqual(mails.map((m) => m.to[0]), ['owner-a@example.com', 'claire@example.com']);
+});
+
+test('real money only for the owners named in the settings', async () => {
+  process.env.STRIPE_OWNERS = 'other';
+  await approved(A);
+  await sign(A);
+  assert.equal((await post(A, 'pay')).status, 503);
+  process.env.STRIPE_OWNERS = 'other, owner-a';
+  assert.equal((await post(A, 'pay')).status, 200);
+  assert.equal(await owesGuests(1), true, 'the home cannot be deleted meanwhile');
 });
 
 test('several servers at once settle a payment once', async () => {

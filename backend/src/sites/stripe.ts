@@ -10,6 +10,13 @@ export const stripeKey = (test: boolean): string | null => {
   return (test ? /^(sk|rk)_test_/ : /^(sk|rk)_live_/).test(key) ? key : null;
 };
 
+/**
+ * May guests of this owner pay with real money? It all goes to the one Stripe account of this installation, so only the owners
+ * named in STRIPE_OWNERS (user ids, with commas) get it. Others wait for their own accounts (step 7 of the plan).
+ */
+export const canBePaid = (userId: unknown) =>
+  Boolean(stripeKey(false) && (process.env.STRIPE_OWNERS ?? '').split(',').map((x) => x.trim()).filter(Boolean).includes(String(userId)));
+
 /** `status` 0: no answer, so nobody knows whether Stripe did it. */
 export class StripeError extends Error {
   constructor(public status: number, public code: string, field = '') { super(`Stripe ${status} ${code} ${field}`.trim()); }

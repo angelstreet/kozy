@@ -108,9 +108,12 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
    the money. **Built** (`backend/src/sites/pay.ts`). If the dates are gone or Smoobu refuses, the card is released and nothing is charged.
    A request made from the preview of a site that is off uses Stripe's test key and books nothing in Smoobu.
    Kozy asks Stripe for the result when the guest comes back and every ten minutes, so there is no webhook to set up.
-   Not built: refunds and cancellations. For now the owner does them in Stripe and in Smoobu.
+   Real payments need the owner's user id in `STRIPE_OWNERS`: all the money goes to one Stripe account until step 7.
+   A booking that stays stuck can be stopped by cancelling it in Smoobu: the card is released, or the money paid back.
+   Not built: refunds and cancellations of a confirmed booking. For now the owner does them in Stripe and in Smoobu.
 5. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner.
-6. **Go live.** Real Stripe account, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
+6. **Go live.** Real Stripe account and `STRIPE_OWNERS`, the pool's safety text and the home's address in the contract, guest messages
+   for Smoobu's "Direct booking" channel only once the door code waits for the deposit, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
 7. **Later, other Kozy owners.** Stripe Connect, so each owner is paid directly. Kozy then has the legal duties of a platform (L324-2-1).
 
 ### Technical notes
