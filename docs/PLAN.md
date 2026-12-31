@@ -116,10 +116,12 @@ PriceLabs today: base/min/max per listing, pushes daily prices to Smoobu.
       property (the owner's, else PriceLabs', else from the prices in Smoobu).
 - [ ] Inputs still missing: school holidays (zones A/C), events
       (Disneyland, Marseille / Aix).
-- [x] Last year first (owner, 2026-12-30): each night starts from exactly what a guest paid for the same weekday 364 days
-      earlier. A night not sold then, or sold for under half of its neighbours, starts from the nights around it (a week each side, wider when little was sold,
-      weekends from weekends, token prices left out). All the steps together move it by 20 % at most. A quiet month never
-      lowers a night that did sell, and slow bookings lower a price only in the last 90 days. The monthly two-year price only serves where last year sold nothing. Without a range of the owner's own, the
+- [x] Last year first (owner, 2026-12-30; "higher, not lower", 2026-12-31): each night starts from what a guest paid for the same
+      weekday 364 days earlier, or on the same Easter, Ascension or Whitsun weekend when that is worth more. If the nights around it made
+      more, it starts from them instead (a week each side, wider when little was sold, weekends from weekends, token prices left out):
+      one guest's stay never sets a price alone, and an odd dear one counts for 1.5 times its neighbours at most. All the steps together
+      move it by 20 % at most, but never under what Smoobu showed before Kozy: that floor is full until 30 days before the night and
+      gone at 14. A quiet month never lowers a night that did sell, and slow bookings lower a price only in the last 90 days. The monthly two-year price only serves where last year sold nothing. Without a range of the owner's own, the
       range comes from last year too, not from PriceLabs. The Prices page opens on a calendar: Kozy's price, last year's
       under it, and the year month by month.
 - [x] History for the comparison: a daily snapshot per home (`pricing_snapshot`, `pricing_run`) stored by
