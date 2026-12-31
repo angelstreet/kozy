@@ -5,7 +5,7 @@ import db from '../db.js';
 const senderOn = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 export const emailOn = () => Boolean(senderOn() && process.env.CLERK_SECRET_KEY);
 
-export interface Mail { subject: string; text: string; html?: string; attachments?: { filename: string; content: string }[] }
+export interface Mail { subject: string; text: string; html?: string; reply_to?: string; attachments?: { filename: string; content: string }[] }
 
 /** Replaced in the tests. The address the owner signs in with. */
 export const directory = {

@@ -37,7 +37,7 @@ const content = (more: object = {}) => ({
   name: 'Villa Test', title: T('A villa'), town: 'Town', region: 'Region', adults: 9, children: 3, bedrooms: 4, beds: 5, baths: 1,
   airbnb: { rating: 4.7, reviews: 12 }, photos: [] as string[], highlights: [], intro: T('Quiet.'), more: [], topics: [], sleeping: [], features: [],
   amenities: [{ group: T('Kitchen'), items: [T('Oven')] }], map: null, arrival: T('From 4 pm'), rules: [T('No parties')], safety: T('Smoke alarm'),
-  host: { name: 'Host', photo: null, reviews: 0, rating: 0, years: 1 }, professional: false, registration: null as string | null, ...more,
+  host: { name: 'Host', photo: null, reviews: 0, rating: 0, years: 1 }, professional: false, registration: null as string | null, pool: 'none', contact: 'host@example.com', ...more,
 });
 const site = (more: object = {}, c: object = {}) => ({ slug: 'villa-test', discount: 10, cleaning_fee: 40, deposit: 500, min_nights: 3, content: content(c), ...more });
 const req = async (user: string | null, method: string, url: string, body?: unknown) => {
@@ -87,6 +87,14 @@ test('a site is hidden until it is on, except with its preview link', async () =
   const seen = await req(null, 'GET', `/api/site/villa-test?preview=${saved.preview_token}`);
   assert.equal(seen.body.live, false);
   assert.equal(reads, 0);
+});
+
+test('it goes on only with an address, an answer about the pool and a contact', async () => {
+  await live();
+  await db.execute('UPDATE property SET address = NULL WHERE id = 1');
+  const res = await req('owner-a', 'PUT', '/api/properties/1/site', site({}, { registration: '1', photos: [], pool: undefined, contact: undefined }));
+  assert.deepEqual([res.status, res.body.fields], [409, ['home_address', 'pool', 'contact', 'photos']]);
+  assert.deepEqual((await req('owner-a', 'PUT', '/api/properties/1/site', site({}, { pool: 'moat', contact: 'nobody' }))).body.fields, ['contact', 'pool']);
 });
 
 test('it goes on only with a registration number and a photo', async () => {

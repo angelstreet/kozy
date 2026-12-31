@@ -49,7 +49,7 @@ export const day = (date: string, lang: Lang, o: Intl.DateTimeFormatOptions = { 
 export const moment = (iso: string, lang: Lang) =>
   new Intl.DateTimeFormat(LOCALE[lang], { timeZone: 'Europe/Paris', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
-/** villa-miami.mykozy.online, or /site/villa-miami on any other address. */
+/** villa-miami.mykozy.online, or /site/villa-miami on the main address. */
 export function slugOf({ hostname, pathname }: { hostname: string; pathname: string }): string {
-  return pathname.match(/\/site\/([a-z0-9-]+)/)?.[1] ?? hostname.match(/^([a-z0-9-]+)\.mykozy\.online$/)?.[1] ?? '';
+  return pathname.match(/\/site\/([a-z0-9-]+)/)?.[1] ?? hostname.split('.')[0];
 }

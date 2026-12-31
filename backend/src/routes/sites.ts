@@ -6,7 +6,7 @@ import { loadCredentials } from '../messaging/access.js';
 import { badContent, isPhotoId, isSlug, photosOf, type SiteContent } from '../sites/content.js';
 import { plusDays, quote, siteNights, type SiteNight } from '../sites/price.js';
 import { canBePaid } from '../sites/stripe.js';
-import { heldStays } from '../sites/requests.js';
+import { heldStays, ownAddress } from '../sites/requests.js';
 import { ownedProperty, readNights } from './calendar.js';
 
 // The booking website of each home. /api/properties/:id/site is the owner's side; /api/site/:slug is public, read only.
@@ -23,7 +23,7 @@ const siteOf = async (propertyId: number) =>
 
 const ownerView = (s: any) => ({
   slug: s.slug, enabled: !!s.enabled, content: JSON.parse(s.content), discount: s.discount, cleaning_fee: s.cleaning_fee,
-  deposit: s.deposit, min_nights: s.min_nights, preview_token: s.preview_token,
+  deposit: s.deposit, min_nights: s.min_nights, preview_token: s.preview_token, own_address: ownAddress(s.slug),
 });
 
 app.get('/api/properties/:id/site', async (c) => {
@@ -33,9 +33,9 @@ app.get('/api/properties/:id/site', async (c) => {
   return c.json({ site: site ? ownerView(site) : null });
 });
 
-/** What a public offer needs: the law wants the registration number in it, and an offer needs a photo. */
+/** What a public offer needs: the law wants the registration number in it, and an offer needs a photo. The contract needs the address and the pool's safety. */
 const missingFrom = (content: SiteContent, property: any) =>
-  [!content.registration && 'registration', !content.photos.length && 'photos', !property.smoobu_apartment_id && 'smoobu', !canBePaid(property.user_id) && 'payment'].filter(Boolean);
+  [!content.registration && 'registration', !property.address?.trim() && 'home_address', !content.pool && 'pool', !content.contact && 'contact', !content.photos.length && 'photos', !property.smoobu_apartment_id && 'smoobu', !canBePaid(property.user_id) && 'payment'].filter(Boolean);
 
 const count = (min: number, max: number) => (v: unknown) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const SETTINGS: Record<string, (v: unknown) => boolean> = {

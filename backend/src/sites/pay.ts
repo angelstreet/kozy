@@ -2,7 +2,7 @@ import db from '../db.js';
 import { loadCredentials } from '../messaging/access.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { nightsFor } from '../routes/sites.js';
-import { APP_URL, holding, requestById, requestPath, sendDue } from './requests.js';
+import { holding, requestById, requestUrl, sendDue } from './requests.js';
 import { canBePaid, stripe, StripeError } from './stripe.js';
 
 const DIRECT = 13; // Smoobu's channel id for a direct booking
@@ -177,7 +177,7 @@ export async function payPage(r: any, home: string): Promise<string | null> {
     if (old.status === 'open') return old.url;
     if (old.status === 'complete') return null;
   }
-  const back = APP_URL + requestPath(r, 'guest');
+  const back = requestUrl(r, 'guest');
   const session = await stripe(test, 'POST', '/checkout/sessions', {
     mode: 'payment', locale: r.lang, customer_email: r.email, customer_creation: 'always', allowed_payment_method_types: ['card'],
     line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: r.total * 100, product_data: { name: `${home}, ${r.checkin} → ${r.checkout}` } } }],

@@ -19,7 +19,7 @@ const TIMEOUT_MS = 20_000;
 export async function ownedProperty(userId: string, id: string): Promise<any | null> {
   if (!/^\d+$/.test(id)) return null;
   return (await db.execute({
-    sql: `SELECT id, name, user_id, smoobu_apartment_id, checkin_time, checkout_time FROM property WHERE id = ? AND (? OR user_id = ?)`,
+    sql: `SELECT id, name, address, user_id, smoobu_apartment_id, checkin_time, checkout_time FROM property WHERE id = ? AND (? OR user_id = ?)`,
     args: [Number(id), userId === 'dev-user' ? 1 : 0, userId],
   })).rows[0] ?? null;
 }

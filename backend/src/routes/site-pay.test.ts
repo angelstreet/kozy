@@ -12,11 +12,12 @@ delete process.env.CLERK_SECRET_KEY;
 process.env.VERCEL = '1';
 process.env.ENCRYPTION_KEY ??= '0'.repeat(64);
 process.env.STRIPE_SECRET_KEY = 'sk_live_fake'; process.env.STRIPE_TEST_SECRET_KEY = 'sk_test_fake'; process.env.STRIPE_OWNERS = 'other, owner-a';
+process.env.KOZY_SITE_HOSTS = 'villa-test.example.com, other.example.com';
 const { default: app } = await import('../index.js');
 const { default: db } = await import('../db.js');
 const { forgetNights } = await import('./sites.js');
 const { directory } = await import('../alerts/email.js');
-const { owesGuests, runRequests, tokenFor } = await import('../sites/requests.js');
+const { owesGuests, ownAddress, requestUrl, runRequests, tokenFor } = await import('../sites/requests.js');
 const { runPayments } = await import('../sites/pay.js');
 const { freeUntil } = await import('../sites/contract.js');
 const { plusDays } = await import('../sites/price.js');
@@ -132,6 +133,30 @@ test('sign, block the card, book, then take the money, and both are told', async
   // Coming back again changes nothing.
   await post(A, 'check'); await runPayments(); await runRequests();
   assert.deepEqual([log.length, mails.length], [2, 2]);
+});
+
+test('the contract names the full address and the pool safety, in both languages; nothing else gives the address', async () => {
+  await approved(A);
+  const rows = async () => Object.fromEntries((await (await get(A, '/contract')).json() as any).rows);
+  let c = await rows();
+  assert.match(c.Home, /^Villa Test, 1 secret street\. 4 bedrooms/);
+  assert.equal(c.Pool, undefined);
+  await db.execute({ sql: 'UPDATE booking_site SET content = ?', args: [JSON.stringify({ ...content, pool: 'alarm' })] });
+  assert.match((await rows()).Pool, /^Safety: alarm,/);
+  await db.execute("UPDATE booking_request SET lang = 'fr'");
+  c = await rows();
+  assert.match(c.Piscine, /^Sécurité : alarme,/);
+  await db.execute("UPDATE booking_request SET status = 'pending'");
+  assert.equal((await get(A, '/contract')).status, 404, 'not before the owner approves');
+  for (const path of ['/api/site/villa-test', `/api/site/villa-test/requests/${tokenFor(A, 'guest')}`]) assert.ok(!(await (await app.request(path)).text()).includes('secret street'));
+});
+
+test('a home with its own web address is linked there, any other on the main one', () => {
+  const r = { id: A, slug: 'villa-test', enabled: 1 };
+  assert.equal(ownAddress('villa-test'), 'https://villa-test.example.com/');
+  assert.equal(requestUrl(r, 'guest'), `https://villa-test.example.com/?request=${tokenFor(A, 'guest')}`);
+  assert.equal(ownAddress('villa'), null);
+  assert.match(requestUrl({ ...r, slug: 'villa' }, 'guest'), /^https:\/\/[^/]+\/site\/villa\?request=/);
 });
 
 test('a test pays with the test key and books nothing', async () => {
@@ -290,7 +315,6 @@ test('two clicks on Pay open one page', async () => {
 test('only the guest signs, and only the text they saw', async () => {
   await approved(A);
   const contract = await (await get(A, '/contract')).json() as any;
-  assert.ok(!JSON.stringify(contract).includes('secret street'));
   assert.equal((await post(A, 'sign', contract, 'owner')).status, 404);
   assert.equal((await post(A, 'pay', {}, 'owner')).status, 404);
   assert.equal((await get(A, '/contract?pdf')).status, 404, 'nothing to download before signing');

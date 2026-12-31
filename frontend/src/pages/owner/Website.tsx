@@ -111,7 +111,7 @@ function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
   const file = useRef<HTMLInputElement>(null);
 
   const show = useCallback((site: Website | null) => {
-    const { enabled: _on, preview_token: _token, ...rest } = site ?? { ...newWebsite(name), enabled: false, preview_token: '' };
+    const { enabled: _on, preview_token: _token, own_address: _own, ...rest } = site ?? { ...newWebsite(name), enabled: false, preview_token: '', own_address: null };
     setSaved(site);
     setDraft(rest);
     const r = { fr: linesOf(rest.content.rules, 'fr'), en: linesOf(rest.content.rules, 'en') };
@@ -148,6 +148,7 @@ function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
   const LABELS: Record<string, string> = {
     slug: T('adresse', 'address'), title: T('titre', 'title'), name: T('nom', 'name'), town: T('ville', 'town'), region: T('région', 'region'), intro: T('présentation', 'introduction'),
     more: T('description', 'description'), rules: T('règlement', 'house rules'), arrival: T('arrivée', 'arrival'), safety: T('sécurité', 'safety'), host: T('hôte', 'host'),
+    home_address: T('adresse du logement (page du logement)', 'home address (the home’s page)'), pool: T('piscine', 'pool'), contact: T('e-mail de contact', 'contact email'),
     registration: T('numéro d’enregistrement', 'registration number'), photos: 'photos', smoobu: 'Smoobu', payment: T('compte Stripe', 'Stripe account'), discount: T('remise', 'discount'), cleaning_fee: T('ménage', 'cleaning fee'),
     deposit: T('caution', 'deposit'), min_nights: T('nuits minimum', 'minimum nights'), adults: T('adultes', 'adults'), children: T('enfants', 'children'),
   };
@@ -223,7 +224,7 @@ function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
       ))}
     </div>
   );
-  const address = saved && `${API_BASE.replace(/\/api$/, '')}/site/${saved.slug}`;
+  const address = saved && (saved.own_address ?? `${API_BASE.replace(/\/api$/, '')}/site/${saved.slug}`);
   const photo = (p: string) => fresh[p] ?? `${API_BASE}/site/${saved?.slug}/photo/${p}?preview=${saved?.preview_token}`;
 
   return <>
@@ -281,9 +282,20 @@ function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
       {both(T('Arrivée', 'Arrival'), 'arrival')}
       {lines(T('Règlement', 'House rules'), rules, setRules)}
       {both(T('Sécurité', 'Safety'), 'safety')}
+      <label className="block text-sm font-medium" title={T('Écrit dans le contrat', 'Written in the contract')}>{T('Protection de la piscine', 'Pool protection')}
+        <select className={`${AREA} mt-1 font-normal min-h-[44px]`} value={c.pool ?? ''} onChange={(e) => setC({ pool: (e.target.value || undefined) as SiteContent['pool'] })}>
+          <option value="">{T('À choisir', 'To choose')}</option>
+          <option value="none">{T('Pas de piscine', 'No pool')}</option>
+          <option value="barrier">{T('Barrière', 'Barrier')}</option>
+          <option value="cover">{T('Couverture', 'Cover')}</option>
+          <option value="shelter">{T('Abri', 'Shelter')}</option>
+          <option value="alarm">{T('Alarme', 'Alarm')}</option>
+        </select></label>
     </Section>
     <Section title={T('Hôte', 'Host')}>
       <FormField label={T('Nom affiché', 'Name shown')} value={c.host.name} maxLength={40} onValue={(v) => setC({ host: { ...c.host, name: v } })} />
+      <FormField label={T('E-mail de contact', 'Contact email')} type="email" value={c.contact ?? ''} maxLength={120}
+        hint={T('Visible sur le site, obligatoire', 'Shown on the site, needed to go online')} onValue={(v) => setC({ contact: v.trim() || undefined })} />
       <FormField label={T('Numéro d’enregistrement', 'Registration number')} value={c.registration ?? ''} maxLength={40}
         hint={T('Obligatoire pour mettre en ligne', 'Needed to go online')} onValue={(v) => setC({ registration: v.trim() ? v : null })} />
       <label className="flex items-center gap-3 min-h-[44px] text-sm"><input type="checkbox" className="w-5 h-5" checked={c.professional} onChange={(e) => setC({ professional: e.target.checked })} />

@@ -1,7 +1,7 @@
 import type { SiteContent, Text } from '@/site/api';
 
 export interface WebsiteDraft { slug: string; discount: number; cleaning_fee: number; deposit: number; min_nights: number; content: SiteContent }
-export interface Website extends WebsiteDraft { enabled: boolean; preview_token: string }
+export interface Website extends WebsiteDraft { enabled: boolean; preview_token: string; own_address: string | null }
 
 const same = (s: string): Text => ({ fr: s, en: s });
 export const slugFrom = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '');

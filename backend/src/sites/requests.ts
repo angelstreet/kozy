@@ -1,11 +1,19 @@
 import crypto from 'crypto';
 import db from '../db.js';
 import { emailTo, ownerLanguage, sendEmail, type Sent } from '../alerts/email.js';
+import type { SiteContent } from './content.js';
 import { contractPdf } from './contract.js';
 import { requestMail, type MailKind } from './request-mail.js';
 
 const HOUR = 3_600_000;
 export const APP_URL = (process.env.KOZY_APP_URL || 'https://kozy-steel.vercel.app').replace(/\/$/, '');
+/** Homes that have their own web address, such as villa-miami.mykozy.online. Each one is also set up in Vercel and at the domain's registrar. */
+const HOSTS = (process.env.KOZY_SITE_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
+export const ownAddress = (slug: string): string | null => {
+  const host = HOSTS.find((h) => h.split('.')[0] === slug);
+  return host ? `https://${host}/` : null;
+};
+const siteUrl = (slug: string) => ownAddress(slug) ?? `${APP_URL}/site/${slug}`;
 const KEEP_DAYS = 30;
 const RUN_MS = 30_000; // the same run also sends the guest messages
 
@@ -24,7 +32,7 @@ export function readToken(token: string): { id: string; role: Role } | null {
 }
 
 export const requestById = async (id: string) => (await db.execute({
-  sql: `SELECT r.*, p.user_id, p.smoobu_apartment_id, p.checkin_time, p.checkout_time, s.slug, s.enabled, s.preview_token, s.content FROM booking_request r
+  sql: `SELECT r.*, p.address AS home_address, p.user_id, p.smoobu_apartment_id, p.checkin_time, p.checkout_time, s.slug, s.enabled, s.preview_token, s.content FROM booking_request r
         JOIN property p ON p.id = r.property_id JOIN booking_site s ON s.property_id = r.property_id WHERE r.id = ?`,
   args: [id],
 })).rows[0] as any;
@@ -46,8 +54,11 @@ export async function owesGuests(propertyId: number): Promise<boolean> {
 }
 
 /** Path of the page of a request, for the owner or the guest. */
-export const requestPath = (r: any, role: Role) =>
-  `/site/${r.slug}?request=${tokenFor(r.id, role)}${r.test && !r.enabled ? `&preview=${r.preview_token}` : ''}`;
+export const requestPath = (r: any, role: Role) => `/site/${r.slug}${requestQuery(r, role)}`;
+/** The same page with its full address, for emails and for the way back from Stripe. */
+export const requestUrl = (r: any, role: Role) => siteUrl(r.slug) + requestQuery(r, role);
+const requestQuery = (r: any, role: Role) =>
+  `?request=${tokenFor(r.id, role)}${r.test && !r.enabled ? `&preview=${r.preview_token}` : ''}`;
 
 /** SQL: this request keeps its nights: about to pay, being booked, or just booked while Smoobu's calendar catches up (a test books nothing). */
 export const holding = (o: string) => {
@@ -81,17 +92,17 @@ async function sendOne(id: string, [due, tried]: readonly [string, string]): Pro
     sql: `UPDATE booking_request SET ${tried} = ? WHERE id = ? AND ${due} = ? AND (${tried} IS NULL OR ${tried} <= ?)`, args: [new Date(now).toISOString(), id, kind, before],
   });
   if (!claimed.rowsAffected) return false;
-  const home = JSON.parse(r.content).name as string;
+  const { name: home, contact } = JSON.parse(r.content) as SiteContent;
   const once = `${id}-${kind}`;
   let sent: Sent = 'failed';
   try {
     if (FOR_OWNER.has(kind)) {
-      sent = await emailTo(r.user_id, requestMail(kind, r, home, APP_URL + requestPath(r, 'owner'), await ownerLanguage(r.user_id)), once);
+      sent = await emailTo(r.user_id, requestMail(kind, r, home, requestUrl(r, 'owner'), await ownerLanguage(r.user_id)), once);
     } else {
       // After a refusal the guest goes back to the home page of the site, to look at other dates.
-      const link = APP_URL + (HAS_PAGE.has(kind) ? requestPath(r, 'guest') : `/site/${r.slug}${r.test && !r.enabled ? `?preview=${r.preview_token}` : ''}`);
+      const link = HAS_PAGE.has(kind) ? requestUrl(r, 'guest') : `${siteUrl(r.slug)}${r.test && !r.enabled ? `?preview=${r.preview_token}` : ''}`;
       sent = await sendEmail(r.email, {
-        ...requestMail(kind, r, home, link, r.lang),
+        ...requestMail(kind, r, home, link, r.lang), ...(contact && { reply_to: contact }),
         ...(kind === 'confirmed' && { attachments: [{ filename: `${r.lang === 'fr' ? 'contrat' : 'contract'}.pdf`, content: Buffer.from(contractPdf(r)).toString('base64') }] }),
       }, once);
     }
