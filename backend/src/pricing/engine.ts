@@ -231,7 +231,7 @@ const AROUND = [7, 14, 21];
 const MIN_AROUND = 5;
 /** One guest's nights, however many, say what that guest paid: past the second they do not weigh more. */
 const NIGHTS_PER_STAY = 2;
-function perStay(nights: LastYear[]): LastYear[] {
+function perStay<T extends { stay: string }>(nights: T[]): T[] {
   const seen = new Map<string, number>();
   return nights.filter((n) => { const count = (seen.get(n.stay) ?? 0) + 1; seen.set(n.stay, count); return count <= NIGHTS_PER_STAY; });
 }
@@ -298,9 +298,9 @@ export function yearEndRate(date: string, model: Pick<Model, 'yearEnd'>): { rate
   const winters = [...model.yearEnd].filter(([d]) => winterOf(d) < winterOf(date) && winterOf(d) >= winterOf(date) - WINTERS);
   for (const around of [3, 14]) {
     const paid = winters.filter(([d]) => Math.abs(yearEndDay(d) - yearEndDay(date)) <= around).map(([, p]) => p);
-    if (paid.length < MIN_YEAR_END) continue;
+    if (perStay(paid).length < MIN_YEAR_END) continue;
     const of = (nights: LastYear[]) => ({ rate: trimmedMean(nights.map((p) => p.paid)), distance: mean(nights.map((p) => p.distance)) });
-    const all = of(paid), short = paid.filter((p) => !p.long);
+    const all = of(perStay(paid)), short = perStay(paid.filter((p) => !p.long));
     return short.length >= MIN_YEAR_END && of(short).rate > all.rate ? of(short) : all;
   }
   return null;
@@ -334,7 +334,8 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
   const near = without(sold, (n) => (n.days === null ? 1 : distanceFactor(n.days, distance)));
   const paidLift = weekendLift(near);
   const plain = without(near, onWeekend(paidLift));
-  const known = byMonth(plain).map((ns) => (ns.length >= MIN_NIGHTS ? trimmedMean(ns.map((n) => n.rate)) : null));
+  // One guest alone does not make a month's price either.
+  const known = byMonth(plain).map((ns) => (ns.length >= MIN_NIGHTS && new Set(ns.map((n) => n.stay)).size > 1 ? trimmedMean(perStay(ns).map((n) => n.rate)) : null));
   const usual = trimmedMean(plain.map((n) => n.rate));
   const base = known.some((k) => k !== null) ? fillMonths(known).map((p) => clamp(p, usual * 0.5, usual * 2.5)) : null;
 
@@ -476,9 +477,9 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     const parts: Array<[StepKey, number]> = [];
     const weekend = isWeekend(night.date);
     const around = lastYearRate(night.date, model), christmasRate = yearEndRate(night.date, model);
-    // What the month sold for over two years, when hardly anything sold around the night last year.
+    // What the month sold for over two years, else the owner's usual price, when hardly anything sold around the night last year.
     const month = glide(night.date, base) * (weekend ? model.weekend : 1);
-    const usual = christmasRate ?? around ?? (model.base && { rate: month });
+    const usual = christmasRate ?? around ?? { rate: month };
     // What the holiday rule adds further down to a price without the holiday in it: both are compared as they will come out.
     const feast = holidayFactor(night.date) > 1 ? 1 + rules.holiday / 100 : 1;
     const worth = (paid: { rate: number; holiday: number }) => (paid.holiday > 1 ? paid.rate : paid.rate * feast);

@@ -728,3 +728,13 @@ test('one stay alone in its weeks does not set their price, cheap or dear, short
   // Five weekday nights of one guest: the weeks before and after count.
   near(at('2026-05-24', '2026-06-13', { checkin: '2026-05-31', nights: 5, price: 40 }, '2027-06-01'), 95, 8);
 });
+
+test('one cheap guest alone sets neither the Christmas weeks, nor an empty month, nor a new home', () => {
+  const base = (stays: Stay[], date: string) => priceNights({ today: '2026-12-31', calendar: open(date, 1), model: learn({ today: '2026-12-31', stays }), rails: { base: 100, min: 1, max: 999 } })[0].base;
+  const cheap = (checkin: string, nights: number): Stay => ({ checkin, checkout: plus(checkin, nights), price: nights * 40, bookedOn: null });
+  const others = nightly('2025-01-02', 728, (d) => (d.slice(5) >= '12-20' || d.slice(5) <= '01-02' || d.slice(5, 7) === '06' ? null : 100));
+  for (const date of ['2027-12-22', '2027-12-25', '2027-12-29']) near(base([...others, cheap('2026-12-22', 4)], date), 100, 8);
+  near(base([...others, cheap('2026-06-10', 14)], '2027-06-20'), 100, 15);
+  // A weekday, so a little under the usual price of the whole week, as for a home that never sold.
+  near(base([cheap('2026-06-10', 2)], '2027-06-10'), base([], '2027-06-10'), 1);
+});
