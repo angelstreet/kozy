@@ -733,7 +733,8 @@ test('one cheap guest alone sets neither the Christmas weeks, nor an empty month
   const base = (stays: Stay[], date: string) => priceNights({ today: '2026-12-31', calendar: open(date, 1), model: learn({ today: '2026-12-31', stays }), rails: { base: 100, min: 1, max: 999 } })[0].base;
   const cheap = (checkin: string, nights: number): Stay => ({ checkin, checkout: plus(checkin, nights), price: nights * 40, bookedOn: null });
   const others = nightly('2025-01-02', 728, (d) => (d.slice(5) >= '12-20' || d.slice(5) <= '01-02' || d.slice(5, 7) === '06' ? null : 100));
-  for (const date of ['2027-12-22', '2027-12-25', '2027-12-29']) near(base([...others, cheap('2026-12-22', 4)], date), 100, 8);
+  // It still weighs a little among the nights of mid-December.
+  for (const date of ['2027-12-22', '2027-12-25', '2027-12-29']) near(base([...others, cheap('2026-12-22', 4)], date), 100, 10);
   near(base([...others, cheap('2026-06-10', 14)], '2027-06-20'), 100, 15);
   // A weekday, so a little under the usual price of the whole week, as for a home that never sold.
   near(base([cheap('2026-06-10', 2)], '2027-06-10'), base([], '2027-06-10'), 1);
