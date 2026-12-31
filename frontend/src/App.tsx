@@ -10,6 +10,8 @@ import More from '@/pages/owner/More';
 import Cleaners from '@/pages/owner/Cleaners';
 import Payments from '@/pages/owner/Payments';
 import Pricing from '@/pages/owner/Pricing';
+import { isDemo } from './demo/mode';
+import Website from './pages/owner/Website';
 import { OpenAssistant } from '@/components/assistant/AssistantChat';
 import Messages from '@/pages/owner/Messages';
 import AddProperty from '@/pages/owner/AddProperty';
@@ -53,6 +55,7 @@ function AppRoutes() {
           <Route path="/cleaners" element={<Cleaners />} />
           <Route path="/payments" element={<Payments />} />
           <Route path="/pricing" element={<Pricing />} />
+          {!isDemo() && <Route path="/website" element={<Website />} />}
           <Route path="/cleaning/:id" element={<CleaningReport />} />
           <Route path="/checklist" element={<ChecklistEditor />} />
           <Route path="/add-property" element={<AddProperty />} />

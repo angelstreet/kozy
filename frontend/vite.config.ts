@@ -14,8 +14,30 @@ const localOnlyWithoutClerk = (): Plugin => ({
   },
 });
 
+// Booking websites are a second page (site.html). vercel.json does the same online.
+const sitePages = (): Plugin => {
+  const toSite = (req: { url?: string }, _res: unknown, next: () => void) => {
+    req.url = req.url?.replace(/^(\/kozy)?\/site\/[a-z0-9-]+\/?(?=\?|$)/, (_all, base = '') => `${base}/site.html`);
+    next();
+  };
+  return {
+    name: 'kozy-site-pages',
+    configureServer: (server) => { server.middlewares.use(toSite); },
+    configurePreviewServer: (server) => { server.middlewares.use(toSite); },
+  };
+};
+
+/** The app's manifest and service worker are for owners and cleaners, not for a guest who opens a booking website. After VitePWA. */
+const siteWithoutPwa = (): Plugin => ({
+  name: 'kozy-site-without-pwa',
+  enforce: 'post',
+  transformIndexHtml: { order: 'post', handler: (html, ctx) => (
+    ctx.path.endsWith('/site.html') ? html.replace(/<link rel="manifest"[^>]*>|<script id="vite-plugin-pwa:[^>]*><\/script>/g, '') : html) },
+});
+
 export default defineConfig({
   plugins: [
+    sitePages(),
     localOnlyWithoutClerk(),
     demoBackend(),
     react(),
@@ -40,15 +62,17 @@ export default defineConfig({
       workbox: {
         importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        globIgnores: ['**/demo-*'], // the demo is only downloaded by those who open it
+        globIgnores: ['**/demo-*', '**/site-*', 'site.html'], // only downloaded by those who open them
+        navigateFallbackDenylist: [/\/site\//, /\/api\//], // a booking website is not a page of the app
         // No API answers here: this cache does not know who is signed in. See src/lib/dataCache.ts.
       }
-    })
+    }),
+    siteWithoutPwa(),
   ],
   build: {
     target: 'esnext',
     cssTarget: ['chrome100', 'safari15'], // keeps min-width media queries, which older browsers need
-    rolldownOptions: { output: { chunkFileNames: (chunk) => (
+    rolldownOptions: { input: { index: path.resolve(import.meta.dirname, 'index.html'), site: path.resolve(import.meta.dirname, 'site.html') }, output: { chunkFileNames: (chunk) => (
       chunk.moduleIds.some((id) => /\/(backend\/src|demo\/(server|node))/.test(id)) ? 'assets/demo-[name]-[hash].js' : 'assets/[name]-[hash].js') } },
   },
   resolve: {
