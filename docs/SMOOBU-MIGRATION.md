@@ -1,10 +1,45 @@
 # Leaving Smoobu: review and choice of partner (2026-12-30)
 
 **Goal (owner, 2026-12-30):** free tools that we control.
-**Status: closed, we stay on Smoobu (owner, 2026-12-31).** The saving (about 20 euros a month with Beds24) is not worth the move.
-Nobeds was tried on 2026-12-31: reading its public demo works, but creating a sandbox failed twice (error 500), so writes were not
-tested, and free API or MCP access was not proven. Reopen only if Smoobu's price or API access changes.
+**Status: we stay on Smoobu until we find a really free solution (owner, 2026-12-31).** None exists today. The cheapest one that
+works, Beds24, saves about 20 euros a month: not worth the move.
 **Question:** can Kozy replace Smoobu, and how do we prove Airbnb and Booking.com sync before relying on it?
+
+## Decision: Smoobu stays until something is really free
+
+**Why Smoobu stays.** Its API already covers almost all the daily work, and Kozy is built on it. Read in its documentation [16] on 2026-12-31:
+
+| | Smoobu API | Nobeds API, per its documentation [17] |
+|---|---|---|
+| Bookings | Read, add, edit, cancel | Read, add, cancel |
+| Prices, minimum stay | Read and change | Read and change |
+| Block or free dates | Yes, with a "blocked" booking | Yes |
+| Guest messages | Read and send | Read and send |
+| Extra charges on a booking | Read and change | Not listed |
+| Guest list, online check-in | Read guests; read and send check-in | Not listed |
+| Home details | Read only | Read only |
+| Guest reviews | **No** | Read only |
+| Cleaning tasks, accounting | No: Kozy has its own cleaning and payments | Read only |
+| Alerts to Kozy (webhooks) | Yes | Yes |
+
+**What the Smoobu API cannot do:** change the dates or the home of a booking, edit a listing (photos, texts, house rules), read or
+answer reviews, create automatic messages (Kozy has its own), set a maximum stay. Use the Airbnb and Booking.com sites for listings,
+reviews and date changes. Also cancel a channel's booking there: the documentation does not say that a cancellation made in
+Smoobu reaches the channel.
+
+**What "really free" means.** Reopen this only for a solution that passes all of these:
+
+1. 0 euros a month for 2 homes, for real rentals and not only for tests, with **API access included**.
+2. A live connection to both Airbnb and Booking.com, not iCal.
+3. Kozy can read bookings, change prices and minimum stays, block dates, and read and send messages.
+4. Those changes are proven on a test home first, before any real listing is connected.
+
+**Closest so far, and what is missing:**
+
+- **Nobeds:** has a free plan, but its API is sold at 99 euros a month, and its pages disagree on whether the free plan includes MCP
+  access. Tried on 2026-12-31: reading the public demo works; creating a test home failed twice (error 500), so changes were never tested.
+- **Repull:** real homes on the free plan can be blocked until paid [15].
+- **Hospitable Essentials:** free, but no API [11].
 
 ## Review of what was planned
 
@@ -58,16 +93,16 @@ rules, prices, messages, history. The partner is then only a pipe, and can be ch
 
 | | Cost, 2 homes | Kozy can connect to it | Verdict |
 |---|---|---|---|
-| Smoobu | About 44 to 47 euros a month: check the invoice | Already done | **Stay for now** |
-| **Beds24** | **About 23.50 euros a month**: 14.90 + 3 per home + 0.65 per link [7] | Yes, on every account: bookings, calendar, prices, messages, webhooks [14] | **Best one to move to** |
+| Smoobu | About 44 to 47 euros a month: check the invoice | Already done | **Stays, until something is really free** |
+| **Beds24** | **About 23.50 euros a month**: 14.90 + 3 per home + 0.65 per link [7] | Yes, on every account: bookings, calendar, prices, messages, webhooks [14] | Best paid one, but the saving is too small |
 | Repull | Free up to 3 listings [10], but real homes on Free can be blocked until paid [15]. Then $99 a month | Yes: made for this | Only with a written yes |
 | iCal in Kozy | Free, fully ours | Already in it, to be repaired | Emergency backup only: hours late, no prices, no messages |
 | Hospitable Essentials | Free, no limit on homes | **No**: the API needs a paid plan [11] | Another Smoobu, without Kozy |
 | Zugrow Solo | Free for 1 home, by invitation [12] | No API found | Too small |
-| Nobeds | Free, or 15 euros a month | API at 99 euros a month [13] | No |
+| Nobeds | Free, or 15 euros a month | API at 99 euros a month [13]; free access not proven | Not proven |
 | Channex | About $131 a month, test server free [4] | Yes, after their certification | Dear for 2 homes |
 
-**Recommendation:** keep Smoobu while Kozy is made independent of it (step 1 of the plan). Then move to Beds24 if the saving is worth it.
+**Recommendation:** keep Smoobu. Look again when a solution seems to pass the four conditions above.
 
 **The limit to accept:** Booking.com can be tested without risk on a test hotel (Channex provides some [5]). Airbnb cannot: it has no test listings and fake ones can
 get the account blocked [6], so the last proof always needs one real listing.
@@ -95,3 +130,5 @@ Read on 2026-12-30. Pages 4, 10, 14 and 15, and the prices of 7, 12 and 13, were
 13. [Nobeds free version](https://nobeds.com/help/free-version-limitations/), [prices](https://nobeds.com/prices/)
 14. [Beds24 API](https://wiki.beds24.com/index.php/Category:API_V2), [channel manager](https://beds24.com/channel-manager.html)
 15. [Repull: billing_required](https://repull.dev/docs/errors/billing_required)
+16. [Smoobu API](https://docs.smoobu.com/), read on 2026-12-31
+17. [Nobeds API](https://nobeds.com/api/openapi.json), read on 2026-12-31

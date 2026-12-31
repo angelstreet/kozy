@@ -1,6 +1,7 @@
 # Moving from Smoobu to Repull: plan (2026-12-30)
 
-**Status: closed, not started. The owner stays on Smoobu (2026-12-31).** Kept for reference.
+**Status: on hold, not started.** Smoobu stays until we find a really free solution (owner, 2026-12-31): see
+[the decision](SMOOBU-MIGRATION.md#decision-smoobu-stays-until-something-is-really-free).
 **Goal:** Kozy holds the calendar, prices, messages and history. Repull only carries them to Airbnb and Booking.com, and can be
 replaced. Why Repull, and the other choices: [SMOOBU-MIGRATION.md](SMOOBU-MIGRATION.md).
 
