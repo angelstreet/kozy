@@ -5,6 +5,7 @@ import { parisClock } from '../cleaning/engine.js';
 import { loadCredentials } from '../messaging/access.js';
 import { badContent, isPhotoId, isSlug, photosOf, type SiteContent } from '../sites/content.js';
 import { plusDays, quote, siteNights, type SiteNight } from '../sites/price.js';
+import { heldStays } from '../sites/requests.js';
 import { ownedProperty, readNights } from './calendar.js';
 
 // The booking website of each home. /api/properties/:id/site is the owner's side; /api/site/:slug is public, read only.
@@ -119,7 +120,7 @@ app.delete('/api/properties/:id/site/photos/:photo', async (c) => {
 // ---- Public ----
 
 /** A site that is on, or one its owner previews. Anything else is "not found": an address that exists reveals nothing. */
-async function publicSite(c: any): Promise<any | null> {
+export async function publicSite(c: any): Promise<any | null> {
   const slug = c.req.param('slug');
   if (!isSlug(slug)) return null;
   const site = (await db.execute({
@@ -170,8 +171,16 @@ async function readSiteNights(site: any): Promise<SiteNight[] | null> {
   return siteNights(nights, site);
 }
 
-/** `fresh` asks Smoobu again: for a request or a payment, never for a page view. */
-export async function nightsFor(site: any, fresh = false): Promise<SiteNight[] | null> {
+/**
+ * The nights guests can ask for. `fresh` asks Smoobu again: for a request or a payment, never for a page view.
+ * `mine`: the request being paid, whose own nights are not in its way.
+ */
+export async function nightsFor(site: any, fresh = false, mine = '', test = !site.enabled): Promise<SiteNight[] | null> {
+  const [nights, held] = await Promise.all([smoobuNights(site, fresh), heldStays(Number(site.property_id), test, mine)]);
+  return nights && nights.map((n) => (held.some((h) => n.date >= h.checkin && n.date < h.checkout) ? { ...n, free: false } : n));
+}
+
+async function smoobuNights(site: any, fresh: boolean): Promise<SiteNight[] | null> {
   const id = Number(site.property_id);
   const old = kept.get(id);
   const terms = `${site.discount}/${site.min_nights}/${site.floor}/${site.season_list}/${site.smoobu_apartment_id}`;

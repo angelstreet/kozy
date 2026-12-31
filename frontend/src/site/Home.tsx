@@ -20,13 +20,13 @@ function useSeen<E extends HTMLElement>() {
   return { ref, className: seen ? '' : 'wait' };
 }
 
-export function Bill({ nights, stay, cleaning, lang }: { nights: Nights; stay: Stay; cleaning: number; lang: Lang }) {
-  const fr = lang === 'fr', b = bill(nights, stay, cleaning);
+export function Bill({ nights, rent, cleaning, total, lang }: { nights: number; rent: number; cleaning: number; total: number; lang: Lang }) {
+  const fr = lang === 'fr';
   return (
     <dl className="sum">
-      <div><dt>{b.nights} {fr ? 'nuits' : 'nights'}</dt><dd>{euros(b.rent, lang)}</dd></div>
+      <div><dt>{nights} {fr ? (nights > 1 ? 'nuits' : 'nuit') : nights > 1 ? 'nights' : 'night'}</dt><dd>{euros(rent, lang)}</dd></div>
       <div><dt>{fr ? 'Ménage' : 'Cleaning'}</dt><dd>{euros(cleaning, lang)}</dd></div>
-      <div className="tot"><dt>Total</dt><dd>{euros(b.total, lang)}</dd></div>
+      <div className="tot"><dt>Total</dt><dd>{euros(total, lang)}</dd></div>
       <div className="mut"><dt>{fr ? 'Taxe de séjour' : 'Tourist tax'}</dt><dd>{fr ? 'en plus' : 'not included'}</dd></div>
     </dl>
   );
@@ -62,8 +62,8 @@ function Hero({ name, photos, src, lang, onAll }: { name: string; photos: string
   );
 }
 
-export default function Home({ site, nights, stay, setStay, lang }: {
-  site: Site; nights: Nights | null | 'none'; stay: Stay; setStay: (s: Stay) => void; lang: Lang;
+export default function Home({ site, nights, stay, setStay, lang, onRequest }: {
+  site: Site; nights: Nights | null | 'none'; stay: Stay; setStay: (s: Stay) => void; lang: Lang; onRequest: () => void;
 }) {
   const fr = lang === 'fr';
   const T = (f: string, e: string) => (fr ? f : e);
@@ -85,7 +85,8 @@ export default function Home({ site, nights, stay, setStay, lang }: {
   const all = T('Tout afficher', 'Show all');
   const list = (items: ReactNode[]) => <ul className="plain">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>;
   const close = T('Fermer', 'Close');
-  const datesButton = <button className="btn" disabled={!ready} onClick={() => openDates('from')}>{chosen ? T('Changer les dates', 'Change dates') : T('Choisir les dates', 'Select dates')}</button>;
+  const next = chosen ? <button className="btn" onClick={onRequest}>{T('Demander', 'Request to book')}</button>
+    : <button className="btn" disabled={!ready} onClick={() => openDates('from')}>{T('Choisir les dates', 'Select dates')}</button>;
   const noDates = nights === 'none' && <p className="sm mut" style={{ marginTop: 8 }}>{T('Dates indisponibles, réessayez plus tard', 'Dates unavailable, try again later')}</p>;
   const know = (icon: string, title: string, text: string, open?: Panel) => (
     <li key={title}><Icon name={icon} /><div><b>{title}</b><p className="mut">{text}</p></div>
@@ -140,8 +141,9 @@ export default function Home({ site, nights, stay, setStay, lang }: {
         {chosen ? <p><span className="big">{euros(Math.round(sum!.rent / sum!.nights), lang)}</span> <span className="mut">{T('par nuit', 'per night')}</span></p>
           : <p className="big">{T('Ajoutez vos dates pour voir le prix', 'Add dates for prices')}</p>}
         <div ref={fields}><DateFields stay={stay} lang={lang} active={panel === 'dates' ? end : undefined} onPick={openDates} /></div>
-        {chosen && <Bill nights={ready!} stay={stay} cleaning={site.cleaning_fee} lang={lang} />}
-        {datesButton}{noDates}
+        {chosen && <Bill {...sum!} cleaning={site.cleaning_fee} lang={lang} />}
+        {next}{noDates}
+        {chosen && <p className="sm mut" style={{ marginTop: 8 }}>{T('Rien à payer maintenant', 'No payment now')}</p>}
       </aside></div></div>
       <section className="band"><div className="wrap"><h2>{T('À savoir', 'Things to know')}</h2><ul className="know">
         {know('clock', 'Confirmation', T('L’hôte répond sous 24 heures', 'Host answers within 24 hours'))}
@@ -153,9 +155,10 @@ export default function Home({ site, nights, stay, setStay, lang }: {
         {know('file', T('Enregistrement', 'Registration'), c.registration ?? T('Numéro à renseigner', 'Number to be entered'))}
       </ul></div></section>
     </div>
-    <div className="bar"><div>{chosen
-      ? <><b>{euros(sum!.total, lang)}</b><div className="sm mut">{day(stay.from!, lang)} – {day(stay.to!, lang)}</div></>
-      : <span>{T('Dates pour voir le prix', 'Add dates for prices')}</span>}</div>{datesButton}</div>
+    <div className="bar">{chosen
+      ? <button className="when" onClick={() => openDates('from')} aria-label={T('Changer les dates', 'Change dates')}>
+        <b>{euros(sum!.total, lang)}</b><span className="sm mut">{day(stay.from!, lang)} – {day(stay.to!, lang)}</span></button>
+      : <div>{T('Dates pour voir le prix', 'Add dates for prices')}</div>}{next}</div>
 
     {panel === 'dates' && ready && <DatePicker nights={ready} stay={stay} onChange={setStay} cleaning={site.cleaning_fee} minNights={site.min_nights} lang={lang}
       start={end} beside={fields} onClose={() => setPanel(null)} />}

@@ -193,6 +193,8 @@ export async function migrate() {
 
   const { migrateBookingSite } = await import('./migrations/add_booking_site.js');
   await migrateBookingSite();
+  const { migrateBookingRequest } = await import('./migrations/add_booking_request.js');
+  await migrateBookingRequest();
 
   // Each API token belongs to one owner
   const tokenCols = (await db.execute('PRAGMA table_info(api_token)')).rows.map((c: any) => c.name ?? c[1]);
@@ -233,6 +235,7 @@ export async function seedTestData() {
     DELETE FROM property_cleaner;
     DELETE FROM notification;
     DELETE FROM cleaner;
+    DELETE FROM booking_request;
     DELETE FROM booking_site_photo;
     DELETE FROM booking_site;
     DELETE FROM property;
@@ -272,6 +275,7 @@ export async function clearAll() {
     DELETE FROM property_cleaner;
     DELETE FROM notification;
     DELETE FROM cleaner;
+    DELETE FROM booking_request;
     DELETE FROM booking_site_photo;
     DELETE FROM booking_site;
     DELETE FROM property;

@@ -26,7 +26,7 @@ export async function migrateBookingSite() {
       property_id INTEGER NOT NULL REFERENCES property(id),
       mime TEXT NOT NULL,
       data BLOB NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_booking_site_photo_property ON booking_site_photo(property_id);
   `);

@@ -1,0 +1,47 @@
+import type { Mail } from '../alerts/email.js';
+
+export type MailKind = 'asked' | 'approved' | 'declined' | 'expired' | 'lapsed';
+type Lang = 'fr' | 'en';
+
+const day = (date: string, lang: Lang) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const moment = (iso: string, lang: Lang) =>
+  new Date(iso).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+const euros = (n: number, lang: Lang) => new Intl.NumberFormat(lang === 'fr' ? 'fr-FR' : 'en-GB', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+/** What an email says. `link` opens the page of this request, for the one it is sent to. */
+export function requestMail(kind: MailKind, r: any, home: string, link: string, lang: Lang): Mail {
+  const T = (fr: string, en: string) => (lang === 'fr' ? fr : en);
+  const guest = `${r.first_name} ${r.last_name}`;
+  const dates: [string, string][] = [[T('Logement', 'Home'), home], [T('Arrivée', 'Check in'), day(r.checkin, lang)], [T('Départ', 'Check out'), day(r.checkout, lang)]];
+  const total: [string, string] = ['Total', euros(r.total, lang)];
+  const people = `${r.adults} ${T(r.adults > 1 ? 'adultes' : 'adulte', r.adults > 1 ? 'adults' : 'adult')}${r.children ? ` + ${r.children} ${T(r.children > 1 ? 'enfants' : 'enfant', r.children > 1 ? 'children' : 'child')}` : ''}`;
+  const free = T('Rien n’a été débité.', 'Nothing was charged.');
+  const other = [{ label: T('Choisir d’autres dates', 'Choose other dates'), url: link }];
+  const parts: Record<MailKind, { title: string; rows: [string, string][]; note?: string; buttons: { label: string; url: string }[] }> = {
+    asked: {
+      title: T(`Nouvelle demande de ${guest}`, `New request from ${guest}`),
+      rows: [...dates, [T('Voyageurs', 'Guests'), people], total, ...(r.message ? [['Message', r.message] as [string, string]] : []), [T('Répondre avant', 'Answer before'), moment(r.answer_by, lang)]],
+      buttons: [{ label: T('Accepter', 'Approve'), url: `${link}&do=approve` }, { label: T('Refuser', 'Decline'), url: `${link}&do=decline` }],
+    },
+    approved: {
+      title: T('Votre demande est acceptée', 'Your request is approved'), rows: [...dates, total, [T('Signer et payer avant', 'Sign and pay before'), moment(r.pay_by ?? r.answer_by, lang)]],
+      buttons: [{ label: T('Signer et payer', 'Sign and pay'), url: link }],
+    },
+    declined: { title: T('Votre demande est refusée', 'Your request is declined'), rows: dates, note: free, buttons: other },
+    expired: { title: T('Votre demande est restée sans réponse', 'Your request was not answered in time'), rows: dates, note: free, buttons: other },
+    lapsed: { title: T('Le délai de paiement est passé', 'The time to pay is over'), rows: dates, note: `${T('Les dates sont de nouveau libres.', 'The dates are free again.')} ${free}`, buttons: other },
+  };
+  const { title, rows, note, buttons } = parts[kind];
+  const subject = `${r.test ? 'TEST · ' : ''}${kind === 'asked' ? title : `${title} · ${home}`}`;
+  return {
+    subject,
+    text: `${title}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n${note ? `\n${note}\n` : ''}\n${buttons.map((b) => `${b.label}: ${b.url}`).join('\n')}\n`,
+    html: `<div style="background:#f5f3ed;padding:24px 12px;font-family:Arial,sans-serif;color:#1c1608"><div style="max-width:520px;margin:0 auto;background:#fff;border-radius:14px;padding:28px">
+<h1 style="font-size:22px;margin:0 0 16px">${esc(title)}</h1><table style="width:100%;border-collapse:collapse;font-size:16px">${rows.map(([k, v]) =>
+  `<tr><td style="padding:9px 12px 9px 0;border-bottom:1px solid #e5e0d3;color:#6b6455;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:9px 0;border-bottom:1px solid #e5e0d3">${esc(v).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
+${note ? `<p style="margin:16px 0 0">${esc(note)}</p>` : ''}<p style="margin:24px 0 0">${buttons.map((b, i) =>
+  `<a href="${esc(b.url)}" style="display:inline-block;padding:13px 24px;margin:0 8px 8px 0;border-radius:8px;text-decoration:none;font-weight:bold;border:1px solid ${i ? '#8a8272' : '#d4aa3c'};background:${i ? '#fff' : '#d4aa3c'};color:#1c1608">${esc(b.label)}</a>`).join('')}</p></div></div>`,
+  };
+}

@@ -101,7 +101,9 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
    homes are filled in by hand).
 2. **Public site.** Address to home, listing page, live prices and free dates. Read only: guests can look, not book. Light by default; the guest can switch to dark and the choice is kept. **Built**,
    at `/site/<name>`; the names on `mykozy.online` come with step 6.
-3. **Requests.** Request form, email to the owner, approve or decline page, answer to the guest, 24-hour limit. No payment yet.
+3. **Requests.** Request form, email to the owner, approve or decline page, answer to the guest, 24-hour limit. No payment yet. **Built.** The email buttons open a page that asks
+   to confirm, so a mail program that opens links answers nothing. Approved nights are held in Kozy for 24 hours (less when arrival is near). The ten-minute
+   messaging run closes late requests and sends again an email that failed. Requests that led to nothing are deleted after 30 days.
 4. **Contract and payment (Stripe test mode).** Sign, block the card, check the dates again, create the Smoobu booking, then take
    the money. If the dates are gone, the card is released: nobody pays for a taken home. Contract PDF and receipt.
 5. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner.

@@ -23,7 +23,17 @@ export interface SiteContent {
 export interface Site { slug: string; live: boolean; content: SiteContent; deposit: number; cleaning_fee: number; min_nights: number }
 export interface Night { date: string; price: number; min: number; free: boolean }
 
-const preview = new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('preview');
+/** The page of one request, opened from an email. `token` is its key; the owner's differs from the guest's. */
+export interface StayRequest {
+  role: 'owner' | 'guest'; status: 'pending' | 'approved' | 'declined' | 'expired' | 'lapsed'; test: boolean;
+  home: string; photo: string | null; from: string; to: string; adults: number; children: number;
+  rent: number; cleaning: number; total: number; deposit: number; first_name: string; answer_by: string; pay_by: string | null;
+  last_name?: string; email?: string; phone?: string; message?: string;
+}
+
+const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+const preview = params.get('preview');
+export const link = { token: params.get('request'), asks: params.get('do') };
 const query = preview ? `?preview=${encodeURIComponent(preview)}` : '';
 const base = (slug: string) => `${API_BASE}/site/${slug}`;
 
@@ -33,4 +43,15 @@ export async function load<T>(slug: string, path = ''): Promise<T> {
   const res = await fetch(`${base(slug)}${path}${query}`);
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
+}
+
+/** The answer, also when it is a refusal: `error` then says why. */
+export async function send(slug: string, path: string, body: unknown): Promise<any> {
+  try {
+    const res = await fetch(`${base(slug)}${path}${query}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const answer = await res.json();
+    return res.ok || answer.error ? answer : { error: 'failed' };
+  } catch {
+    return { error: 'failed' };
+  }
 }

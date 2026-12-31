@@ -4,6 +4,10 @@ import type { Night } from '../routes/calendar.js';
 const DAY = 86_400_000;
 export const plusDays = (date: string, n: number) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 
+/** A real calendar day, written 2027-05-01. */
+export const isDay = (v: unknown): v is string =>
+  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && plusDays(v, 0) === v;
+
 export interface SitePrices { discount: number; cleaning_fee: number; min_nights: number; floor?: number | null; seasons?: Season[] }
 /** A night as guests see it. A night without a price cannot be sold, so it is closed. */
 export interface SiteNight { date: string; price: number; min: number; free: boolean }
@@ -30,7 +34,7 @@ export type NoQuote = { error: 'dates' | 'taken' | 'too_short'; min?: number };
 export function quote(nights: SiteNight[], from: string, to: string, site: SitePrices): Quote | NoQuote {
   const byDate = new Map(nights.map((n) => [n.date, n]));
   const stay: SiteNight[] = [];
-  if (!(from < to)) return { error: 'dates' };
+  if (!isDay(from) || !isDay(to) || from >= to) return { error: 'dates' };
   for (let d = from; d < to; d = plusDays(d, 1)) {
     const night = byDate.get(d);
     if (!night) return { error: 'dates' };
