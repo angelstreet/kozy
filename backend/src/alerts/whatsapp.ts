@@ -25,7 +25,7 @@ export async function alertLink(userId: string, kind: LinkAlert, appUrl: string)
   const note = (lang: Lang): Note => ({ title: TEXTS[kind][lang][0], body: TEXTS[kind][lang][1], page: PAGE });
   const [push, email] = await Promise.all([
     pushTo(userId, note).catch((e) => { console.error(`push failed: ${e.message}`); return 0; }),
-    emailTo(userId, { subject: `Kozy : ${fr[0]}`, text: `${fr[0]}. ${fr[1]}\n\n${en[0]}. ${en[1]}\n\n${appUrl}/${PAGE}\n` }),
+    emailTo(userId, { subject: `Kozy : ${fr[0]}`, text: `${fr[0]}. ${fr[1]}\n\n${en[0]}. ${en[1]}\n\n${appUrl}/${PAGE}\n` }).then((r) => r === 'sent'),
   ]);
   return { push, email };
 }

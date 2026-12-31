@@ -21,13 +21,16 @@ const { plusDays } = await import('../sites/price.js');
 const { encryptApiKey } = await import('../encryption.js');
 const { serializeSmoobuCredentials } = await import('../smoobu-client.js');
 
-let taken: string[] = [], price = 200, mailDown = false;
+let taken: string[] = [], price = 200, mailDown = false, badAddress = '';
 let mails: { to: string[]; subject: string; text: string; html: string }[] = [];
 globalThis.fetch = (async (url: any, init: any = {}) => {
   const u = new URL(String(url));
   if (u.host === 'api.resend.com') {
     if (mailDown) return new Response('no', { status: 500 });
-    mails.push(JSON.parse(init.body));
+    const mail = JSON.parse(init.body);
+    assert.ok(init.headers['Idempotency-Key'], 'a second try is not delivered twice');
+    if (mail.to[0] === badAddress) return new Response('no', { status: 422 });
+    mails.push(mail);
     return Response.json({ id: 'x' });
   }
   assert.equal(`${init.method || 'GET'} ${u.pathname}`, 'GET /api/rates', 'a request only reads prices');
@@ -55,7 +58,7 @@ const answer = (id: string, approve: boolean, role: 'owner' | 'guest' = 'owner')
 await app.request('/api/bookings'); // creates the tables
 process.env.CLERK_SECRET_KEY = 'test'; process.env.RESEND_API_KEY = 'test'; process.env.EMAIL_FROM = 'Kozy <k@example.com>'; // email on
 beforeEach(async () => {
-  taken = []; price = 200; mailDown = false; mails = []; forgetNights(); forgetTries();
+  taken = []; price = 200; mailDown = false; badAddress = ''; mails = []; forgetNights(); forgetTries();
   for (const t of ['booking_request', 'booking_site', 'property', 'user']) await db.execute(`DELETE FROM ${t}`);
   await db.execute("INSERT INTO property (id, name, user_id, smoobu_apartment_id, address) VALUES (1, 'A', 'owner-a', 77, '1 secret street')");
   await db.execute({ sql: 'INSERT INTO user (id, smoobu_api_key_encrypted) VALUES (?, ?)', args: ['owner-a', encryptApiKey(serializeSmoobuCredentials({ keyId: 'k', secret: 's' } as any))] });
@@ -82,7 +85,8 @@ test('a wrong price, taken dates or bad details are refused', async () => {
   assert.equal((await ask()).status, 409);
   taken = [];
   assert.equal((await ask({ from: day(0), to: day(4) })).body.error, 'dates');
-  assert.equal((await ask({ from: 'x', to: 'y' })).status, 409);
+  for (const to of ['y', `${day(43)} hello <x>`, '2027-02-30']) assert.deepEqual((await ask({ to })).body.fields, ['dates'], to);
+  assert.deepEqual((await ask({ email: 'a@b..com' })).body.fields, ['email']);
   const bad = await ask({ email: 'a@b', phone: 'call me', adults: 10, children: -1, first_name: 'A\r\nBcc: x', message: 5 });
   assert.deepEqual(bad.body.fields.sort(), ['adults', 'children', 'email', 'first_name', 'message', 'phone']);
   assert.equal(await last(), undefined);
@@ -94,6 +98,43 @@ test('tries and waiting requests are limited', async () => {
   assert.equal((await ask({ from: day(90), to: day(93) })).status, 429);
   for (let i = 0; i < 6; i++) await ask({ total: 1 });
   assert.equal((await ask({ email: 'other@example.com', from: day(100), to: day(103) })).status, 429);
+});
+
+test('requests sent at the same moment keep to the limits', async () => {
+  await Promise.all(Array.from({ length: 5 }, () => ask()));
+  const count = async () => Number((await db.execute('SELECT COUNT(*) AS n FROM booking_request')).rows[0].n);
+  assert.equal(await count(), 1);
+  assert.equal(mails.length, 1);
+  await Promise.all([50, 55, 60, 65].map((n) => ask({ from: day(n), to: day(n + 3) })));
+  assert.equal(await count(), 3);
+});
+
+test('a test request never closes nights for real guests', async () => {
+  await ask();
+  const { id } = await last();
+  await db.execute({ sql: "UPDATE booking_request SET test = 1, status = 'approved', pay_by = ?", args: [`${day(1)}T00:00:00.000Z`] });
+  assert.equal((await ask({ email: 'real@example.com' })).status, 201);
+  const real = await last();
+  assert.notEqual(real.id, id);
+  assert.equal((await answer(real.id, true)).body.request.status, 'approved');
+});
+
+test('an address that is refused is dropped, and failing emails hold up nobody', async () => {
+  await ask();
+  const { id } = await last();
+  badAddress = 'claire@example.com';
+  await answer(id, false);
+  assert.equal((await last()).mail_due, null);
+  // Twenty that failed before, older than the one that was never tried.
+  await db.execute("UPDATE booking_request SET mail_due = 'declined', mail_tried = NULL");
+  const columns = 'property_id, status, checkin, checkout, adults, first_name, last_name, email, phone, address, lang, rent, cleaning, total, deposit, answer_by';
+  for (let i = 0; i < 20; i++) await db.execute({
+    sql: `INSERT INTO booking_request (id, created_at, mail_due, mail_tried, ${columns}) SELECT ?, ?, 'declined', ?, ${columns} FROM booking_request WHERE id = ?`,
+    args: [String(i).padStart(24, '0'), new Date(Date.now() - 3_600_000).toISOString(), new Date().toISOString(), id],
+  });
+  badAddress = ''; mails = [];
+  await runRequests();
+  assert.equal((await db.execute({ sql: 'SELECT mail_due FROM booking_request WHERE id = ?', args: [id] })).rows[0].mail_due, null);
 });
 
 test('only the owner link answers, and looking at it changes nothing', async () => {

@@ -175,8 +175,8 @@ async function readSiteNights(site: any): Promise<SiteNight[] | null> {
  * The nights guests can ask for. `fresh` asks Smoobu again: for a request or a payment, never for a page view.
  * `mine`: the request being paid, whose own nights are not in its way.
  */
-export async function nightsFor(site: any, fresh = false, mine = ''): Promise<SiteNight[] | null> {
-  const [nights, held] = await Promise.all([smoobuNights(site, fresh), heldStays(Number(site.property_id), mine)]);
+export async function nightsFor(site: any, fresh = false, mine = '', test = !site.enabled): Promise<SiteNight[] | null> {
+  const [nights, held] = await Promise.all([smoobuNights(site, fresh), heldStays(Number(site.property_id), test, mine)]);
   return nights && nights.map((n) => (held.some((h) => n.date >= h.checkin && n.date < h.checkout) ? { ...n, free: false } : n));
 }
 

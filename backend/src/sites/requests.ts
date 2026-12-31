@@ -1,14 +1,14 @@
 import crypto from 'crypto';
 import db from '../db.js';
-import { emailTo, ownerLanguage, sendEmail } from '../alerts/email.js';
-import { pushTo } from '../alerts/push.js';
+import { emailTo, ownerLanguage, sendEmail, type Sent } from '../alerts/email.js';
 import { requestMail, type MailKind } from './request-mail.js';
 
 const HOUR = 3_600_000;
 const APP_URL = (process.env.KOZY_APP_URL || 'https://kozy-steel.vercel.app').replace(/\/$/, '');
 const KEEP_DAYS = 30;
+const RUN_MS = 30_000; // the same run also sends the guest messages
 
-/** 24 hours to answer or to pay, but never past noon on the day of arrival. */
+/** 24 hours to answer or to pay, but never past late morning (10:00 UTC) on the day of arrival. */
 export const deadline = (checkin: string, now = Date.now()) => new Date(Math.min(now + 24 * HOUR, Date.parse(`${checkin}T10:00:00Z`))).toISOString();
 
 export type Role = 'owner' | 'guest';
@@ -38,11 +38,11 @@ export function statusOf(r: any, now = new Date().toISOString()): string {
 export const requestPath = (r: any, role: Role) =>
   `/site/${r.slug}?request=${tokenFor(r.id, role)}${r.test && !r.enabled ? `&preview=${r.preview_token}` : ''}`;
 
-/** Nights promised to a guest who is about to pay. */
-export async function heldStays(propertyId: number, except = ''): Promise<{ checkin: string; checkout: string }[]> {
+/** Nights promised to a guest who is about to pay. A test request never closes nights for real guests. */
+export async function heldStays(propertyId: number, test: boolean, except = ''): Promise<{ checkin: string; checkout: string }[]> {
   return (await db.execute({
-    sql: "SELECT checkin, checkout FROM booking_request WHERE property_id = ? AND id != ? AND status = 'approved' AND pay_by > ?",
-    args: [propertyId, except, new Date().toISOString()],
+    sql: "SELECT checkin, checkout FROM booking_request WHERE property_id = ? AND id != ? AND test <= ? AND status = 'approved' AND pay_by > ?",
+    args: [propertyId, except, test ? 1 : 0, new Date().toISOString()],
   })).rows as any[];
 }
 
@@ -51,27 +51,24 @@ export async function sendDue(id: string): Promise<boolean> {
   const r = await requestById(id);
   const kind = r?.mail_due as MailKind | null;
   if (!kind) return false;
-  const claimed = await db.execute({ sql: 'UPDATE booking_request SET mail_due = NULL WHERE id = ? AND mail_due = ?', args: [id, kind] });
+  const claimed = await db.execute({ sql: 'UPDATE booking_request SET mail_due = NULL, mail_tried = ? WHERE id = ? AND mail_due = ?', args: [new Date().toISOString(), id, kind] });
   if (!claimed.rowsAffected) return false;
   const home = JSON.parse(r.content).name as string;
-  let sent = false;
+  const once = `${id}-${kind}`;
+  let sent: Sent = 'failed';
   try {
     if (kind === 'asked') {
       const link = APP_URL + requestPath(r, 'owner');
-      sent = await emailTo(r.user_id, requestMail(kind, r, home, link, await ownerLanguage(r.user_id)));
-      await pushTo(r.user_id, (lang) => ({
-        title: lang === 'fr' ? `Demande de réservation, ${home}` : `Booking request, ${home}`,
-        body: `${r.first_name} ${r.last_name}, ${r.checkin} → ${r.checkout}`, page: 'website',
-      })).catch((e) => console.error(`push failed: ${e?.name}`));
+      sent = await emailTo(r.user_id, requestMail(kind, r, home, link, await ownerLanguage(r.user_id)), once);
     } else {
       // After a refusal the guest goes back to the home page of the site, to look at other dates.
       const link = APP_URL + (kind === 'approved' ? requestPath(r, 'guest') : `/site/${r.slug}${r.test && !r.enabled ? `?preview=${r.preview_token}` : ''}`);
-      sent = await sendEmail(r.email, requestMail(kind, r, home, link, r.lang));
+      sent = await sendEmail(r.email, requestMail(kind, r, home, link, r.lang), once);
     }
   } finally {
-    if (!sent) await db.execute({ sql: 'UPDATE booking_request SET mail_due = ? WHERE id = ? AND mail_due IS NULL AND status = ?', args: [kind, id, r.status] });
+    if (sent === 'failed') await db.execute({ sql: 'UPDATE booking_request SET mail_due = ? WHERE id = ? AND mail_due IS NULL AND status = ?', args: [kind, id, r.status] });
   }
-  return sent;
+  return sent === 'sent';
 }
 
 /** Every ten minutes: closes what ran out of time, sends the emails still due, forgets old refused guests. */
@@ -84,12 +81,16 @@ export async function runRequests(): Promise<{ closed: number; sent: number }> {
     sql: "DELETE FROM booking_request WHERE status IN ('declined', 'expired', 'lapsed') AND created_at < ?",
     args: [new Date(Date.now() - KEEP_DAYS * 24 * HOUR).toISOString()],
   });
-  // An email that failed for four days would only confuse whoever gets it.
+  // An email that failed for four days would only confuse whoever gets it. Those never tried go first: a few that keep failing hold up nobody.
   const due = (await db.execute({
-    sql: 'SELECT id FROM booking_request WHERE mail_due IS NOT NULL AND created_at > ? ORDER BY created_at LIMIT 20',
+    sql: 'SELECT id FROM booking_request WHERE mail_due IS NOT NULL AND created_at > ? ORDER BY mail_tried, created_at LIMIT 20',
     args: [new Date(Date.now() - 96 * HOUR).toISOString()],
   })).rows;
   let sent = 0;
-  for (const { id } of due) if (await sendDue(String(id))) sent++;
+  const stop = Date.now() + RUN_MS;
+  for (const { id } of due) {
+    if (Date.now() > stop) break;
+    if (await sendDue(String(id)).catch((e) => { console.error(`request email: ${e?.name}`); return false; })) sent++;
+  }
   return { closed, sent };
 }

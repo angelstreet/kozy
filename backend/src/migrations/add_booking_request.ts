@@ -4,7 +4,7 @@ import db from '../db.js';
  * booking_request: a guest asks to stay (docs/DIRECT-BOOKING-SITES.md). Times are ISO texts in UTC, amounts whole euros.
  * - status: pending -> approved | declined | expired (no answer in time); approved -> lapsed (not paid in time).
  * - the prices are those the guest saw and agreed to; test: asked through the preview link of a site that is off.
- * - mail_due: the email this change still has to send, empty once it is gone.
+ * - mail_due: the email this change still has to send, empty once it is gone; mail_tried: the last try.
  */
 export async function migrateBookingRequest() {
   await db.executeMultiple(`
@@ -32,7 +32,8 @@ export async function migrateBookingRequest() {
       answer_by TEXT NOT NULL,
       answered_at TEXT,
       pay_by TEXT,
-      mail_due TEXT
+      mail_due TEXT,
+      mail_tried TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_booking_request_property ON booking_request(property_id, status);
   `);

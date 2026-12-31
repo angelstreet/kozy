@@ -15,33 +15,36 @@ export const directory = {
   },
 };
 
-/** To any address, such as a guest's. True when the email service took it. Never throws. */
-export async function sendEmail(to: string, mail: Mail): Promise<boolean> {
-  if (!senderOn()) return false;
+/** refused: this email will never be taken, such as a wrong address. failed: worth another try. */
+export type Sent = 'sent' | 'refused' | 'failed';
+
+/** To any address, such as a guest's. Never throws. `once`: the same name again within a day is not delivered twice. */
+export async function sendEmail(to: string, mail: Mail, once?: string): Promise<Sent> {
+  if (!senderOn()) return 'failed';
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST', signal: AbortSignal.timeout(10_000),
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', ...(once && { 'Idempotency-Key': once }) },
       body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [to], ...mail }),
     });
     if (!r.ok) console.error(`email failed: ${r.status}`);
-    return r.ok;
+    return r.ok ? 'sent' : r.status === 400 || r.status === 422 ? 'refused' : 'failed';
   } catch (e: any) {
     console.error(`email failed: ${e?.name}`);
-    return false;
+    return 'failed';
   }
 }
 
-/** To an owner. True when the email service took it. Never throws: another channel may still work. */
-export async function emailTo(userId: string, mail: Mail): Promise<boolean> {
-  if (!emailOn()) return false;
+/** To an owner. Never throws: another channel may still work. */
+export async function emailTo(userId: string, mail: Mail, once?: string): Promise<Sent> {
+  if (!emailOn()) return 'failed';
   try {
     const late = new Promise<never>((_, no) => { setTimeout(() => no(new Error('Clerk did not answer')), 8_000).unref?.(); });
     const to = await Promise.race([directory.addressOf(userId), late]);
-    return to ? await sendEmail(to, mail) : false;
+    return to ? await sendEmail(to, mail, once) : 'failed';
   } catch (e: any) {
     console.error(`email failed: ${e?.name}`);
-    return false;
+    return 'failed';
   }
 }
 

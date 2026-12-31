@@ -28,8 +28,11 @@ function hasCronSecret(provided: string | undefined): boolean {
 router.post('/api/messaging/run', async (c) => {
   if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
   // The scheduler's ten-minute tick also serves the requests of the booking websites; neither may stop the other.
+  // The guest messages go first: a slow email service must not use up their time.
+  const messages = await runMessagingForAll().then((results) => ({ results }), (error) => ({ error }));
   const requests = await runRequests().catch((e) => { console.error(`booking requests: ${e?.name}`); return null; });
-  return c.json({ results: await runMessagingForAll(), requests });
+  if ('error' in messages) throw messages.error;
+  return c.json({ results: messages.results, requests });
 });
 
 // Smoobu webhook (newReservation, updateReservation, cancelReservation, newMessage, ...).
