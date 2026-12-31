@@ -70,7 +70,7 @@ export async function previewPrices(userId: string, home: { id: number; smoobu_a
     nights: now.nights.map((a, i) => {
       const b = next.nights[i];
       return {
-        date: a.date, free: shadow.nights[i].available, sold: !shadow.nights[i].available && now.model.uses.get(a.date)?.kind === 'sold', shown_min_stay: shadow.nights[i].now_min_stay,
+        date: a.date, free: shadow.nights[i].available, sold: !shadow.nights[i].available && !inputs.stays.closed.has(a.date), shown_min_stay: shadow.nights[i].now_min_stay,
         last_year: b.last_year, now: priced(a),
         ...(a.price !== b.price || a.min_stay !== b.min_stay ? { next: priced(b) } : {}),
       };

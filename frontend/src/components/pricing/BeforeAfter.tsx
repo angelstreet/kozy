@@ -44,7 +44,7 @@ export default function BeforeAfter({ preview, live: sending, ownRange, onSave, 
                 </tr>))}</tbody>
             </table>
           </div>
-        ) : <p>{tr('No free night changes.', 'Aucune nuit libre ne change.')}</p>}
+        ) : <p>{tr('No night changes.', 'Aucune nuit ne change.')}</p>}
         <p className="text-[13px] text-muted">{sending && !ownRange ? tr('Without your own lowest and highest price, sending stops.', 'Sans vos propres prix minimum et maximum, l’envoi s’arrête.')
           : live ? tr('Smoobu passes new prices on to every channel at once.', 'Smoobu transmet les nouveaux prix à tous les canaux aussitôt.')
           : live === null ? tr('Saving sends nothing.', 'Enregistrer n’envoie rien.')

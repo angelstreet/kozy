@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { SavedSettings } from './shadow.js';
-import type { Rails, Season } from './engine.js';
+import { ENGINE, type Rails, type Season } from './engine.js';
 import { parisClock } from '../cleaning/engine.js';
 import { readDates, type DateRule } from './dates.js';
 import { DEFAULT_RULES, isRule, type Rules } from './rules.js';
@@ -66,5 +66,5 @@ export const withChanges = (s: SavedSettings, c: Changes): SavedSettings => ({
   dates: c.dates ?? s.dates, stays: { ...s.stays, ...c.stays },
 });
 
-/** Stands for the exact settings: tells whether they moved since someone looked. */
-export const versionOf = (s: SavedSettings) => crypto.createHash('sha256').update(JSON.stringify(s)).digest('hex').slice(0, 16);
+/** Stands for the exact settings, and the way Kozy calculates: tells whether prices moved since someone looked. */
+export const versionOf = (s: SavedSettings) => crypto.createHash('sha256').update(JSON.stringify([ENGINE, s])).digest('hex').slice(0, 16);

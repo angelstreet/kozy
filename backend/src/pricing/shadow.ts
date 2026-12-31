@@ -3,7 +3,7 @@ import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
-import { YEAR_END_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
+import { ENGINE, YEAR_END_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
 import type { DateRule } from './dates.js';
 import { readRules, type Rules } from './rules.js';
 import { readStays, type Stays } from './stays.js';
@@ -81,18 +81,21 @@ export async function settingsToChange(propertyId: number): Promise<{ saved: Sav
 /**
  * The switch, the settings saved and those the owner approved, all read at the same instant: read one after the other, a
  * change saved in between would pass for approved. `approved` is null unless the home is live and its settings changed since.
+ * `recalculated`: Kozy calculates in another way since the approval (ENGINE), so `approved` is given even with the same settings.
  * Dates gone by change nothing: saving the others drops them, and that alone is nothing to approve.
  */
-export async function sendingState(propertyId: number, today: string): Promise<{ mode: 'off' | 'dry_run' | 'live'; settings: SavedSettings; approved: SavedSettings | null }> {
+export async function sendingState(propertyId: number, today: string): Promise<{ mode: 'off' | 'dry_run' | 'live'; settings: SavedSettings; approved: SavedSettings | null; recalculated: boolean }> {
   const row = (await db.execute({
     sql: `SELECT p.mode, p.approved, ${SETTINGS} FROM (SELECT ? AS id) h
           LEFT JOIN pricing_push p ON p.property_id = h.id LEFT JOIN pricing_settings s ON s.property_id = h.id`, args: [propertyId],
   })).rows[0] as any;
   const mode = row.mode ?? 'off';
   const settings = settingsOf(row);
-  const approved = mode === 'live' && row.approved ? parseSettings(String(row.approved)) : null;
+  const approved = mode === 'live' ? (row.approved ? parseSettings(String(row.approved)) : settings) : null;
+  // Approvals from before engines had a number carry none.
+  const recalculated = mode === 'live' && (row.approved ? JSON.parse(String(row.approved)).engine : undefined) !== ENGINE;
   const ahead = (s: SavedSettings) => versionOf({ ...s, dates: s.dates.filter((d) => d.to >= today) });
-  return { mode, settings, approved: approved && ahead(approved) !== ahead(settings) ? approved : null };
+  return { mode, settings, approved: approved && (recalculated || ahead(approved) !== ahead(settings)) ? approved : null, recalculated };
 }
 
 /** Settings as stored whole (approved, or in the log of changes). A part added to Kozy since then takes its usual value, as it does in the settings saved. */
@@ -148,7 +151,7 @@ async function readPriceLabs(userId: string, apartment: number, today: string, u
  * The stays the prices are learnt from: the booking table and what Smoobu said. Future ones are read too: how far they are
  * ahead of last year's at the same distance is the pace.
  */
-async function staysOf(propertyId: number, today: string, history: BookingHistory | null): Promise<{ stays: Stay[]; cancelled?: CancelledStay[] }> {
+async function staysOf(propertyId: number, today: string, history: BookingHistory | null): Promise<{ stays: Stay[]; cancelled?: CancelledStay[]; closed: Set<string> }> {
   const from = addDays(today, -YEAR_END_DAYS), until = addDays(today, HORIZON_NIGHTS);
   const rows = (await db.execute({
     sql: `SELECT reference_id, checkin_date, checkout_date, price FROM booking
@@ -160,10 +163,21 @@ async function staysOf(propertyId: number, today: string, history: BookingHistor
   const calledOff = new Set(history?.calledOff);
   // Smoobu's own line stands for its reference: the table can hold older dates or prices, and never says what is a block.
   const liveRefs = new Set((history?.stays ?? []).map((s) => s.reference));
+  const ours = rows.filter((b) => !calledOff.has(String(b.reference_id)) && !liveRefs.has(String(b.reference_id)));
+  // Only what Smoobu says the owner closed, and no other line holds: a night nobody can explain is taken for a guest's.
+  const nightsOf = (lines: Array<{ checkin: string; checkout: string }>) => lines.flatMap((s) => {
+    const nights: string[] = [];
+    for (let d = s.checkin; d < s.checkout; d = addDays(d, 1)) nights.push(d);
+    return nights;
+  });
+  const lines = history?.stays ?? [];
+  const guests = new Set(nightsOf([...lines.filter((s) => !s.closed),
+    ...ours.map((b) => ({ checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10) }))]));
   return {
+    closed: new Set(nightsOf(lines.filter((s) => s.closed)).filter((d) => !guests.has(d))),
     cancelled: history?.cancelled,
     stays: [
-      ...rows.filter((b) => !calledOff.has(String(b.reference_id)) && !liveRefs.has(String(b.reference_id))).map((b) => ({
+      ...ours.map((b) => ({
         checkin: String(b.checkin_date).slice(0, 10), checkout: String(b.checkout_date).slice(0, 10),
         price: b.price === null ? null : Number(b.price), bookedOn: history?.days.get(String(b.reference_id)) ?? null,
       })),

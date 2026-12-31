@@ -1,3 +1,4 @@
+import { MAX_STAY } from './pricing/engine.js';
 import db from './db.js';
 import { smoobuFetch, type SmoobuCredentials } from './smoobu-client.js';
 
@@ -26,6 +27,7 @@ export interface SmoobuReservation {
   channel: {
     id: number;
     name: string; // "Airbnb", "Booking.com"
+    channel_id?: number; // the kind of channel, the same in every account; `id` is then this account's own number
   };
   'reference-id': string; // Airbnb/Booking.com booking ID
   'created-at'?: string; // "2026-02-01 14:30", Paris local
@@ -148,8 +150,10 @@ export const referenceOf = (r: Pick<SmoobuReservation, 'id' | 'reference-id'>) =
 
 /** A reservation that was called off: it held its nights from the day it was made until about its last change. */
 export interface CancelledStay { reference: string; checkin: string; checkout: string; bookedOn: string | null; cancelledOn: string | null }
-/** A reservation that stands: dates and money only, never who the guest is. `blocked` = an owner block. */
-export interface LiveStay { reference: string; checkin: string; checkout: string; price: number | null; blocked: boolean; bookedOn: string | null }
+/** A reservation that stands: dates and money only, never who the guest is. `blocked` = an owner block.
+ *  `closed` = the owner's own doing, not a guest from a booking site: a block, or a direct booking typed in to keep the
+ *  dates, without a price or over a month long. Missing on a reading kept by an older version. */
+export interface LiveStay { reference: string; checkin: string; checkout: string; price: number | null; blocked: boolean; closed?: boolean; bookedOn: string | null }
 /**
  * stays = every reservation that stands, future ones and owner blocks included; days = booking day by reference;
  * calledOff = every reference that no longer stands; cancelled = the guests' stays among them, without the owner blocks
@@ -158,6 +162,8 @@ export interface LiveStay { reference: string; checkin: string; checkout: string
 export interface BookingHistory { stays: LiveStay[]; days: Map<string, string>; calledOff: string[]; cancelled: CancelledStay[] }
 
 const MAX_PAGES = 30;
+/** Smoobu's own "Direct booking" channel, the same number in every account. */
+const DIRECT_CHANNEL = 13;
 /** For all the pages together: the caller has to answer within a minute, with or without these dates. */
 export const BOOKING_HISTORY_MS = 15_000;
 const dayOf = (stamp: string | undefined) => (stamp && /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null);
@@ -188,8 +194,9 @@ export async function fetchBookingHistory(creds: SmoobuCredentials, apartment: n
         calledOff.add(reference);
         if (!r['is-blocked-booking']) cancelled.push({ reference, checkin: r.arrival, checkout: r.departure, bookedOn, cancelledOn: dayOf(r['modified-at'] ?? r.modifiedAt) });
       } else {
-        live.set(reference, { reference, checkin: r.arrival, checkout: r.departure, price: Number(r.price) || null,
-          blocked: r['is-blocked-booking'] === true, bookedOn });
+        const blocked = r['is-blocked-booking'] === true, price = Number(r.price) || null;
+        const typedIn = (r.channel?.channel_id ?? r.channel?.id) === DIRECT_CHANNEL && (price === null || (Date.parse(r.departure) - Date.parse(r.arrival)) / 86_400_000 > MAX_STAY);
+        live.set(reference, { reference, checkin: r.arrival, checkout: r.departure, price, blocked, closed: blocked || typedIn, bookedOn });
         if (bookedOn) days.set(reference, bookedOn);
       }
     }

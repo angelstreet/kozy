@@ -4,14 +4,14 @@ import { loadCredentials } from '../messaging/access.js';
 import { refusal } from '../routes/bookings.js';
 import { readNights, type Night } from '../routes/calendar.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
-import { limitsOf } from './engine.js';
+import { ENGINE, limitsOf } from './engine.js';
 import { priceWith } from './preview.js';
 import { versionOf } from './settings.js';
 import { minStays } from './stays.js';
 import { findListing, listings } from './pricelabs.js';
 import { buildShadow, HORIZON_NIGHTS, loadPriceLabsKey, loadShadow, sendingState, ShadowError, storedInputs, type SavedSettings } from './shadow.js';
 
-// Kozy's prices to Smoobu, which passes them on to every channel. Only free nights whose price or minimum stay changes.
+// Kozy's prices to Smoobu, which passes them on to every channel. Free nights, and those the owner closed, whose price or minimum stay changes.
 // Per home: off, dry_run (the day's list is worked out and kept, nothing leaves) or live. A home becomes live only when
 // its owner has approved the exact list on screen. After that the daily run sends by itself, except the nights it holds
 // back for the owner: a jump of more than BIG_CHANGE, or a price someone changed since Kozy last sent one.
@@ -30,7 +30,7 @@ export interface Change {
  * `plan_id` stands for the exact list: approving it sends that list or nothing. `new_rules`: the settings changed since the owner
  * last approved a list, and the nights held for it go out together or not at all.
  */
-export interface Plan { plan_id: string; new_rules: boolean; free: number; blockers: Blocker[]; pricelabs_push: PriceLabsPush; changes: Change[] }
+export interface Plan { plan_id: string; new_rules: boolean; free: number; closed: number; blockers: Blocker[]; pricelabs_push: PriceLabsPush; changes: Change[] }
 /** `right`: nights that already show Kozy's price. Noted once, so that a later change by hand is seen there too. */
 type FullPlan = Plan & { right: Change[]; settings: SavedSettings };
 /** none = no key saved, or PriceLabs does not know the home. */
@@ -62,7 +62,7 @@ export const setMode = (propertyId: number, mode: 'off' | 'dry_run') => db.execu
 const setLive = (propertyId: number, approved: SavedSettings | null) => db.execute({
   sql: `INSERT INTO pricing_push (property_id, mode, approved) VALUES (?, 'live', ?)
         ON CONFLICT(property_id) DO UPDATE SET mode = 'live', approved = COALESCE(excluded.approved, approved), updated_at = datetime('now')`,
-  args: [propertyId, approved && JSON.stringify(approved)],
+  args: [propertyId, approved && JSON.stringify({ ...approved, engine: ENGINE })],
 });
 
 /** To run in the same batch as a change of settings, before it: a live home keeps `current` as the approved ones, unless it already has some. */
@@ -112,7 +112,7 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   const apartment = Number(home.smoobu_apartment_id);
   const creds = await credentials(userId);
   const shadow = await loadShadow(id, today) ?? await buildShadow(userId, home, today);
-  const [calendar, { mode, settings, approved }, push, logged] = await Promise.all([
+  const [calendar, { mode, settings, approved, recalculated }, push, logged] = await Promise.all([
     readCalendar(creds, apartment, today), sendingState(id, today), priceLabsPush(userId, apartment),
     db.execute({
       sql: `SELECT id, stay_date, old_price, old_min_stay, new_price, new_min_stay, result FROM pricing_send_log WHERE id IN (
@@ -126,28 +126,31 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   // The day's prices count only if they were made with these very settings: one saved while Smoobu was silent, or during a
   // reading, leaves others there. Then, and when the owner has yet to approve the settings, they are worked out here.
   const stale = shadow.settings_version !== null && shadow.settings_version !== versionOf(settings);
-  const inputs = approved || stale ? await storedInputs(id, shadow) : null;
-  const again = inputs && priceWith(inputs, settings, shadow);
+  const inputs = await storedInputs(id, shadow);
+  // A night a guest paid for keeps its price. One closed by the owner gets Kozy's: it is right the day it opens again.
+  // Taken, and Kozy does not know by whom: most likely a new booking, so it is left alone too.
+  const closedByOwner = inputs.stays.closed;
+  const again = approved || stale ? priceWith(inputs, settings, shadow) : null;
   const rails = again?.rails ?? settings.rails ?? shadow.rails;
   const priced = new Map(again ? again.nights.map((n) => [n.date, n])
     : shadow.nights.map((n) => [n.date, { price: n.kozy, reasons: n.reasons }]));
   // Minimum stays follow the bookings of this minute: a gap may have opened or closed since the morning.
   const stay = minStays(calendar, today, settings), agreedStay = approved && minStays(calendar, today, approved);
   // Night by night, what the approved settings would give today.
-  const agreed = inputs && approved && new Map(priceWith(inputs, approved, shadow).nights.map((n) => [n.date, n]));
+  const agreed = approved && new Map(priceWith(inputs, approved, shadow).nights.map((n) => [n.date, n]));
 
   const arrived: number[] = [];
   const changes: Change[] = [];
   const right: Change[] = [];
-  let free = 0;
+  let free = 0, closed = 0;
   for (const n of calendar) {
     const kozy = priced.get(n.date);
     // Only a live home has prices of its own to protect: before that, another tool set them, and the owner sees the whole list.
     const before = live ? last.get(n.date) : undefined;
     const kept = before && shows(n, Number(before.new_price), before.new_min_stay === null ? null : Number(before.new_min_stay));
     if (kept && before.result === 'unconfirmed') arrived.push(Number(before.id));
-    if (!n.available || !kozy) continue;
-    free++;
+    if (!kozy || (!n.available && !closedByOwner.has(n.date))) continue;
+    if (n.available) free++; else closed++;
     // The day's prices may be older than the limits, when Smoobu was silent as they were saved: the limits win.
     const { min, max } = limitsOf(n.date, rails, settings.seasons);
     const price = Math.min(max, Math.max(min, kozy.price));
@@ -163,7 +166,8 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
     const asAgreed = agreed?.get(n.date);
     const held: Held | null = before && !kept && !untouched ? 'changed_elsewhere'
       // Approved without a range of its own: what it gave then is not known any more, so every night waits.
-      : approved && !approved.rails ? 'new_rules'
+      // Kozy itself calculates in another way since then: what was approved is not what would go out.
+      : recalculated || (approved && !approved.rails) ? 'new_rules'
       : asAgreed && (asAgreed.price !== price || agreedStay!.get(n.date) !== minStay) ? 'new_rules'
       : n.price && Math.abs(price - n.price) / n.price > BIG_CHANGE ? 'big_change' : null;
     changes.push({ ...change, held });
@@ -179,7 +183,7 @@ export async function makePlan(userId: string, home: Home, today: string): Promi
   if (push === 'unknown') blockers.push('pricelabs_unknown');
   const plan_id = crypto.createHash('sha256').update(JSON.stringify([id, apartment, versionOf(settings), approved && versionOf(approved),
     changes.map((c) => [c.date, c.old_price, c.new_price, c.old_min_stay, c.new_min_stay])])).digest('hex').slice(0, 24);
-  return { plan_id, new_rules: approved !== null, free, blockers, pricelabs_push: push, changes, right, settings };
+  return { plan_id, new_rules: approved !== null, free, closed, blockers, pricelabs_push: push, changes, right, settings };
 }
 
 type Outcome = 'sent' | 'unconfirmed' | 'refused' | 'held' | 'dry_run' | 'right';

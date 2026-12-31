@@ -87,7 +87,7 @@ export default function Sending({ prices, saved, onReview }: { prices: Prices; s
         <div className={line}>
           <p className="flex-1 min-w-[13rem] tabular-nums">{!plan || !sum ? messageOf(push.error, fr)
             : !plan.changes.length ? tr('Smoobu already shows every Kozy price.', 'Smoobu affiche déjà tous les prix Kozy.')
-            : `${tr(`${sum.nights} of ${plan.free} free nights would change`, `${sum.nights} nuits libres sur ${plan.free} changeraient`)}${sum.before !== null && sum.after !== null ? `${colon}${euro(sum.before)} → ${euro(sum.after)}` : ''}`}</p>
+            : `${tr(`${sum.nights} of ${plan.free + plan.closed} nights would change`, `${sum.nights} nuits sur ${plan.free + plan.closed} changeraient`)}${sum.before !== null && sum.after !== null ? `${colon}${euro(sum.before)} → ${euro(sum.after)}` : ''}`}</p>
           {plan && (plan.changes.length > 0 || plan.new_rules || (!live && !plan.blockers.length)) && button('review', plan.changes.length ? tr('See the list', 'Voir la liste') : live ? tr('Confirm', 'Confirmer') : tr('Go live', 'Passer en direct'), onReview)}
         </div>
         <p className="text-[13px] text-danger empty:hidden" aria-live="polite">{note}</p>

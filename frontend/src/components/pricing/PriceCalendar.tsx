@@ -26,20 +26,20 @@ export default function PriceCalendar({ nights, settings, month, onMonth, pick, 
         {Array.from({ length: 7 }, (_, d) => <span key={`h${d}`} className="text-center text-xs text-muted" aria-hidden>{date(`2024-01-0${d + 1}`, { weekday: 'short' })}</span>)}
         {days.length > 0 && Array.from({ length: blanksBefore(days[0].date) }, (_, b) => <span key={`b${b}`} />)}
         {days.map((n) => {
-          const p = n.next ?? n.now, moved = n.free && Boolean(n.next), share = p.price / p.base - 1;
+          const p = n.next ?? n.now, open = !n.sold, moved = open && Boolean(n.next), share = p.price / p.base - 1;
           const stay = p.min_stay ?? n.shown_min_stay;
           const tint = !n.free ? 'bg-soft text-muted' : share >= 0.03 ? 'bg-tint' : share <= -0.03 ? 'bg-warn-tint' : '';
-          const state = n.sold ? tr('Sold', 'Vendu') : tr('Shut', 'Fermé');
+          const state = n.sold ? tr('Sold', 'Vendu') : n.free ? '' : tr('Shut', 'Fermé');
           return (
             <button key={n.date} type="button" aria-pressed={pick === n.date} onClick={() => onPick(n.date)}
-              aria-label={`${night(n.date)}, ${n.free ? `${euro(p.price)}${stay ? `, ${tr('minimum', 'minimum')} ${count(stay)}` : ''}` : state}${moved ? `, ${tr('changed', 'modifié')}` : ''}`}
+              aria-label={`${night(n.date)}, ${state}${state && open ? ', ' : ''}${open ? `${euro(p.price)}${stay ? `, ${tr('minimum', 'minimum')} ${count(stay)}` : ''}` : ''}${moved ? `, ${tr('changed', 'modifié')}` : ''}`}
               className={`relative min-w-0 min-h-[60px] lg:min-h-[68px] rounded-lg p-1 grid grid-rows-[auto_1fr] tabular-nums border hover:border-accent ${tint}
                 ${moved ? 'border-info ring-1 ring-inset ring-info' : 'border-line'} ${pick === n.date ? 'outline outline-2 -outline-offset-1 outline-accent' : ''}`}>
               <span className="text-left text-[11px] leading-tight text-muted">{Number(n.date.slice(8))}</span>
               {/* Beside the day where there is room, under the price on a phone. */}
-              {n.free && stay !== null && <span className="absolute inset-x-0 bottom-1 sm:inset-x-auto sm:bottom-auto sm:right-1 sm:top-1 inline-flex items-center justify-center gap-px text-[11px] leading-tight text-muted">{stay}<Moon size={9} aria-hidden /></span>}
-              <span className={`self-center text-center ${n.free ? 'font-semibold text-[14px] sm:text-[15px] pb-2.5 sm:pb-0' : 'text-[11px] sm:text-xs'}`}>{n.free ? p.price : state}</span>
-              {n.free && dateRuleOf(n.date, settings.dates) && <Pencil size={11} className="absolute right-1 bottom-1 text-accent" aria-hidden />}
+              {open && stay !== null && <span className="absolute inset-x-0 bottom-1 sm:inset-x-auto sm:bottom-auto sm:right-1 sm:top-1 inline-flex items-center justify-center gap-px text-[11px] leading-tight text-muted">{stay}<Moon size={9} aria-hidden /></span>}
+              <span className={`self-center text-center ${open ? 'font-semibold text-[14px] sm:text-[15px] pb-2.5 sm:pb-0' : 'text-[11px] sm:text-xs'}`}>{open ? p.price : state}{open && state && <span className="block font-normal text-[11px] leading-none">{state}</span>}</span>
+              {open && dateRuleOf(n.date, settings.dates) && <Pencil size={11} className="absolute right-1 bottom-1 text-accent" aria-hidden />}
             </button>
           );
         })}
