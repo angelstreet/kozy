@@ -30,7 +30,7 @@ test('a paid stay is spread over its nights; blocks and long lets hold their nig
     { checkin: '2026-05-01', checkout: '2026-08-31', price: 9000 },
     { checkin: '2026-06-05', checkout: '2026-06-05', price: 80 },
   ]);
-  assert.deepEqual(uses.get('2026-03-04'), { kind: 'sold', rate: 100, bookedOn: '2026-01-01', stay: '2026-03-02' });
+  assert.deepEqual(uses.get('2026-03-04'), { kind: 'sold', rate: 100, bookedOn: '2026-01-01', stay: '2026-03-02', nights: 3 });
   assert.deepEqual([uses.get('2026-03-05'), uses.get('2026-04-01'), uses.get('2026-06-05')], [{ kind: 'held' }, { kind: 'held' }, { kind: 'held' }]);
   assert.equal(uses.size, 3 + 1 + 1 + 122);
 });
@@ -38,7 +38,7 @@ test('a paid stay is spread over its nights; blocks and long lets hold their nig
 test('the cleaning fee comes off each stay before it is spread; a stay that leaves nothing after it has no price', () => {
   const stay = (checkin: string, nights: number, price: number): Stay => ({ checkin, checkout: plus(checkin, nights), price });
   const uses = usesOf([stay('2026-03-02', 4, 460), stay('2026-04-02', 1, 60), stay('2026-04-10', 1, 45), stay('2026-04-20', 1, 61)], 60);
-  assert.deepEqual(['2026-03-02', '2026-03-05', '2026-04-20'].map((d) => uses.get(d)), [[100, '2026-03-02'], [100, '2026-03-02'], [1, '2026-04-20']].map(([rate, stay]) => ({ kind: 'sold', rate, bookedOn: null, stay })));
+  assert.deepEqual(['2026-03-02', '2026-03-05', '2026-04-20'].map((d) => uses.get(d)), [[100, '2026-03-02'], [100, '2026-03-02'], [1, '2026-04-20']].map(([rate, stay]) => ({ kind: 'sold', rate, bookedOn: null, stay, nights: rate === 1 ? 1 : 4 })));
   assert.deepEqual(['2026-04-02', '2026-04-10'].map((d) => uses.get(d)), [{ kind: 'held' }, { kind: 'held' }]);
   // Three-night stays at 100 a night plus 60 of cleaning: the month is worth 100, not 120.
   const stays = Array.from({ length: 60 }, (_, i) => stay(plus('2025-03-01', i * 3), 3, 360));
@@ -648,4 +648,41 @@ test('Christmas weeks kept by the owner last year start from the Christmases tha
   // The same night sold last year still comes first.
   const again = priced([...nightly('2024-12-20', 14, () => 100), ...nightly('2026-12-29', 1, () => 80)]);
   assert.deepEqual([again('2027-12-28').base, again('2027-12-28').from_year_end], [80, false]);
+});
+
+test('a long stay sold at a long-stay price does not pull its nights down; a dear one still holds them up', () => {
+  const today = '2026-12-31';
+  // 24 April to 22 May sold at 80 a night, but for one stay from 1 to 9 May.
+  const priced = (nights: number, price: number) => {
+    const spring = nightly('2026-01-01', 364, (d) => (d >= '2026-05-01' && d < plus('2026-05-01', nights) ? null : 80));
+    const stay = { checkin: '2026-05-01', checkout: plus('2026-05-01', nights), price: nights * price, bookedOn: '2026-03-01' };
+    const out = priceNights({ today, calendar: open(today, 365), model: learn({ today, stays: [...spring, stay] }), rails });
+    return (d: string) => out.find((n) => n.date === d)!;
+  };
+  // Holiday nights around it count without their holiday effect: a little under 80.
+  const cheap = priced(8, 57);
+  for (const d of days('2027-04-30', 8)) near(cheap(d).base, 78, 4);
+  assert.equal(cheap('2027-05-03').last_year, 57);
+  // The nights beside it do not feel it either.
+  near(cheap('2027-05-10').base, 80, 3);
+  // A short stay is what one night was worth, and a long one that paid more stays the start.
+  near(priced(3, 57)('2027-05-01').base, 57, 1);
+  near(priced(8, 120)('2027-05-03').base, 120, 1);
+});
+
+test('long stays: no price is borrowed from another season, and Christmas is not pulled down either', () => {
+  const today = '2026-12-31';
+  const at = (stays: Stay[], d: string) => priceNights({ today, calendar: open(today, 365), model: learn({ today, stays }), rails: { base: 100, min: 20, max: 400 } }).find((n) => n.date === d)!;
+  // August sells at 200 by the night, then six weeks of long stays at 80.
+  const autumn = [...nightly('2026-07-01', 61, () => 200), ...['2026-08-31', '2026-09-14', '2026-09-28'].map((d) => ({ checkin: d, checkout: plus(d, 14), price: 14 * 80, bookedOn: '2026-06-01' }))];
+  near(at(autumn, '2027-09-20').base, 80, 3);
+  // Christmas 2024 sold at 100 by the night; that of 2026 went to one long stay.
+  const winters = (price: number) => [...nightly('2024-12-20', 14, () => 100), ...nightly('2026-01-10', 330, () => 60), { checkin: '2026-12-22', checkout: '2026-12-30', price: 8 * price, bookedOn: '2026-10-01' }];
+  for (const price of [45, 57]) assert.ok(at(winters(price), '2027-12-26').base > 90, `${at(winters(price), '2027-12-26').base}`);
+  near(at(winters(150), '2027-12-26').base, 150, 1);
+  // Everything at 80: 30 April costs the same whether last year's was a long stay or not.
+  const spring = (long: boolean) => long
+    ? [...nightly('2026-01-01', 364, (d) => (d >= '2026-04-28' && d < '2026-05-06' ? null : 80)), { checkin: '2026-04-28', checkout: '2026-05-06', price: 640, bookedOn: '2026-03-01' }]
+    : nightly('2026-01-01', 364, () => 80);
+  assert.ok(at(spring(true), '2027-04-30').price >= at(spring(false), '2027-04-30').price - 1);
 });

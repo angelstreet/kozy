@@ -74,8 +74,10 @@ export function withRail(s: Rails, key: keyof Rails, value: number): Rails {
   return { ...s, base: between(value, s.min, s.max) };
 }
 
-/** Free nights whose price or minimum stay changes. */
-export const changed = (nights: Night[]) => nights.filter((n): n is Night & { next: Priced } => n.free && Boolean(n.next));
+/** Nights no guest has booked: free, or closed by the owner. Kozy prices them all. */
+export const isPriced = (n: Night) => !n.sold;
+/** Nights whose price or minimum stay changes. */
+export const changed = (nights: Night[]) => nights.filter((n): n is Night & { next: Priced } => isPriced(n) && Boolean(n.next));
 export const isBig = (n: Night) => Boolean(n.next) && Math.abs(n.next!.price - n.now.price) / n.now.price > BIG_CHANGE;
 
 /** Prices moved, by how much on average, and nights where only the minimum stay changes. */
@@ -93,9 +95,9 @@ export const soldShare = (nights: Night[], days: number) => {
   return first.length ? Math.round(first.filter((n) => n.sold).length / first.length * 100) : 0;
 };
 
-/** What a rule does to the free nights: how many it moves, and by how much on average. */
+/** What a rule does to the nights Kozy prices: how many it moves, and by how much on average. */
 export function effectOf(nights: Night[], keys: StepKey[]) {
-  const moved = nights.filter((n) => n.free).map((n) => (n.next ?? n.now).steps.filter(([k]) => keys.includes(k)).reduce((t, [, by]) => t + by, 0)).filter((by) => by !== 0);
+  const moved = nights.filter(isPriced).map((n) => (n.next ?? n.now).steps.filter(([k]) => keys.includes(k)).reduce((t, [, by]) => t + by, 0)).filter((by) => by !== 0);
   return { nights: moved.length, average: moved.length ? Math.round(moved.reduce((t, by) => t + by, 0) / moved.length) : 0 };
 }
 

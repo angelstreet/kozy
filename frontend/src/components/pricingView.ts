@@ -22,7 +22,7 @@ export interface PushChange {
 export interface PushPlan {
   /** True: the settings changed since the owner last approved a list. The nights held for it go together or not at all. */
   new_rules: boolean;
-  plan_id: string; free: number; blockers: Array<'no_range' | 'incomplete_prices' | 'pricelabs_pushing' | 'pricelabs_unknown'>;
+  plan_id: string; free: number; closed: number; blockers: Array<'no_range' | 'incomplete_prices' | 'pricelabs_pushing' | 'pricelabs_unknown'>;
   pricelabs_push: 'on' | 'off' | 'none' | 'unknown'; changes: PushChange[];
 }
 export interface PushState {

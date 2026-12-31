@@ -24,6 +24,7 @@ const plus = (n: number) => new Date(Date.parse(today) + n * DAY).toISOString().
 type Shown = { price: number | null; min_length_of_stay: number | null; available: number };
 let shown: Map<string, Shown>;
 let writes: any[] = [];
+let bookings: any[] = [];
 let priceLabsWrites: any[] = [];
 let onWrite: 'ok' | 'refused' | 'ignored' | 'down' = 'ok';
 let priceLabs: { up: boolean; push: boolean } = { up: true, push: false };
@@ -57,7 +58,7 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
     const apartment = url.searchParams.get('apartments[]')!;
     return Response.json({ data: { [apartment]: Object.fromEntries(shown) } });
   }
-  if (url.pathname === '/api/reservations') return Response.json({ page_count: 1, bookings: [] });
+  if (url.pathname === '/api/reservations') return Response.json({ page_count: 1, bookings });
   throw new Error(`unexpected call ${url}`);
 }) as typeof fetch;
 
@@ -93,6 +94,7 @@ const nextRun = () => db.execute("DELETE FROM pricing_send_run WHERE started_by 
 await app.request('/api/bookings'); // creates the tables
 
 beforeEach(async () => {
+  bookings = [];
   writes = [];
   priceLabsWrites = [];
   onWrite = 'ok';
@@ -138,12 +140,25 @@ test('dry run: the list is kept, nothing leaves, and it runs once a day', async 
   assert.deepEqual((await req('GET', `${HOME}/push/log`)).body.rows, []);
 });
 
-test('approving the list sends exactly it: free nights that change, within the range, then the home is live', async () => {
+test('approving the list sends exactly it: every night no guest booked, closed ones too, within the range, then the home is live', async () => {
+  const line = (from: number, to: number, price: number | null, channel: number, more = {}) => {
+    for (let i = from; i < to; i++) Object.assign(shown.get(plus(i))!, { available: 0, price: 90 });
+    return { id: from, type: 'reservation', arrival: plus(from), departure: plus(to), price, channel: { id: 2950000 + channel, channel_id: channel, name: '' }, apartment: { id: 77 }, ...more };
+  };
+  const AIRBNB = 5, DIRECT = 13;
+  // Guests: a paid night, a stay of over a month, one whose price Smoobu does not know, one paid to the owner directly,
+  // one only Kozy's table has. The last night is taken by nobody Kozy knows.
+  bookings = [line(20, 21, 90, AIRBNB), line(100, 135, 3500, AIRBNB), line(22, 23, 0, AIRBNB), line(24, 25, 90, DIRECT),
+    // The owner: a block, a direct booking without a price, and a whole summer typed in as one.
+    line(30, 31, null, 11, { 'is-blocked-booking': true }), line(32, 33, 0, DIRECT), line(200, 240, 4000, DIRECT)];
+  line(26, 28, null, 0);
+  await db.execute({ sql: 'INSERT INTO booking (property_id, checkin_date, checkout_date, price) VALUES (1, ?, ?, NULL)', args: [plus(26), plus(27)] });
   await saveRange();
-  shown.get(plus(20))!.available = 0;
   const { plan } = (await req('GET', `${HOME}/push`)).body;
-  assert.ok(!plan.changes.some((c: any) => c.date === plus(20)));
-  assert.equal(plan.free, 364);
+  const listed = (n: number) => plan.changes.some((c: any) => c.date === plus(n));
+  assert.deepEqual([20, 100, 134, 22, 24, 26, 27].filter(listed), []);
+  assert.deepEqual([30, 32, 200, 239].filter((n) => !listed(n)), []);
+  assert.deepEqual([plan.free, plan.closed], [365 - 40 - 42, 42]);
   const sent = await req('POST', `${HOME}/push/send`, { plan_id: plan.plan_id });
   assert.deepEqual([sent.status, sent.body.status, sent.body.sent], [200, 'ok', plan.changes.length]);
   assert.equal(writes.length, 1);
@@ -403,6 +418,20 @@ const planNow = async () => (await req('GET', `${HOME}/push`)).body.plan;
 const send = (plan: any, dates?: string[]) => req('POST', `${HOME}/push/send`, { plan_id: plan.plan_id, ...(dates && { dates }) });
 const dates = (changes: any[]) => changes.map((c) => c.date);
 const sentDates = () => writes.flatMap((w) => w.operations.flatMap((o: any) => o.dates)).sort();
+
+test('live home, Kozy calculates in another way: every change waits until the owner approves the list', async () => {
+  await saveRange(60, 120);
+  await goLive();
+  const right = await drift(plus(40));
+  await db.execute("UPDATE pricing_push SET approved = json_remove(approved, '$.engine')");
+  assert.equal((await daily()).status, 'ok');
+  assert.equal(writes.length, 0);
+  const plan = await planNow();
+  assert.deepEqual([plan.new_rules, plan.changes.map((c: any) => [c.date, c.new_price, c.held])], [true, [[plus(40), right, 'new_rules']]]);
+  assert.equal((await send(plan)).body.status, 'ok');
+  const after = await planNow();
+  assert.deepEqual([after.new_rules, after.changes.length], [false, 0]);
+});
 
 test('live home, any setting changed: the nights it moves wait, day after day, until the owner approves that exact list', async () => {
   for (const change of [{ rules: { late: 0 } }, { base: 106, min: 104, max: 120 }, { base: 90, min: 80, max: 95 }, { min_stay: 4 }, { rules: { weekend: 10 } },

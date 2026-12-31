@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Panel } from '@/components/pricing/controls';
-import { limitsOf } from '@/components/pricing/draft';
+import { isPriced, limitsOf } from '@/components/pricing/draft';
 import { LateRow, RailRow, StayRow, type Editing } from '@/components/pricing/SettingRows';
 import { useText } from '@/components/pricing/text';
 
@@ -9,7 +9,7 @@ import { useText } from '@/components/pricing/text';
 export default function SimpleView({ e, calendar, why }: { e: Editing; calendar: ReactNode; why: ReactNode }) {
   const { tr, colon, nights: count } = useText();
   const { settings: s, nights } = e;
-  const at = (rail: 'min' | 'max') => nights.filter((n) => n.free && (n.next ?? n.now).price === limitsOf(n.date, s)[rail]).length;
+  const at = (rail: 'min' | 'max') => nights.filter((n) => isPriced(n) && (n.next ?? n.now).price === limitsOf(n.date, s)[rail]).length;
   return (
     <div className="grid gap-4 lg:grid-cols-[3fr_2fr] items-start">
       {calendar}

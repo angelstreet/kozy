@@ -143,7 +143,7 @@ async function proposal(userId: string, home: Home, given: PricePatch, stopped: 
   const said = stopped.map((s) => (s.field === 'season' ? `${s.asked} is not allowed in a season with limits of its own: its nights stay at ${s.limit}`
     : `${s.field}: ${s.asked} is not allowed, the nearest allowed value is ${s.limit}`));
   if ('fields' in changes || versionOf(withChanges(saved, changes)) === versionOf(saved)) throw new ToolError(['Nothing to change: it is already so.', ...said].join(' '));
-  const moved = p.nights.filter((n) => n.free && n.next), prices = moved.filter((n) => n.next!.price !== n.now.price);
+  const moved = p.nights.filter((n) => !n.sold && n.next), prices = moved.filter((n) => n.next!.price !== n.now.price);
   const average = prices.length ? Math.round(prices.reduce((t, n) => t + n.next!.price - n.now.price, 0) / prices.length) : 0;
   const live = await pushMode(home.id) === 'live';
   const shown = dates.length ? p.nights.filter((n) => dates.some((d) => { const [a, b] = d.split(' '); return n.date >= a && n.date <= b; })) : moved;

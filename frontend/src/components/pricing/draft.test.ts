@@ -27,7 +27,7 @@ test('steps land on round values inside their limits, and the usual price stays 
   assert.deepEqual(withRail(saved, 'max', 60), { ...saved, max: 80, base: 80 });
 });
 
-test('the sum of a change: free nights only, prices and minimum stays apart', () => {
+test('the sum of a change: no booked night, prices and minimum stays apart', () => {
   const nights = [night('2027-03-01', { next: to(110) }), night('2027-03-02', { next: to(130) }), night('2027-03-03', { next: to(100, 2) }),
     night('2027-03-04', { free: false, sold: true, next: to(500) }), night('2027-03-05')];
   assert.deepEqual(sumUp(nights), { nights: 3, prices: 2, stays: 1, big: 1, average: 20 });
@@ -35,9 +35,9 @@ test('the sum of a change: free nights only, prices and minimum stays apart', ()
   assert.deepEqual([soldShare(nights, 5), soldShare(nights, 2), soldShare([], 7)], [20, 0, 0]);
 });
 
-test('what a rule does to the free nights', () => {
+test('what a rule does to the nights no guest booked', () => {
   const steps = (by: number) => ({ now: { ...to(100), steps: [['busy', by], ['room', -3]] as Night['now']['steps'] } });
-  const nights = [night('2027-03-01', steps(8)), night('2027-03-02', steps(4)), night('2027-03-03', { ...steps(9), free: false }), night('2027-03-04')];
+  const nights = [night('2027-03-01', steps(8)), night('2027-03-02', steps(4)), night('2027-03-03', { ...steps(9), free: false, sold: true }), night('2027-03-04')];
   assert.deepEqual(effectOf(nights, ['busy']), { nights: 2, average: 6 });
   assert.deepEqual(effectOf(nights, ['holiday']), { nights: 0, average: 0 });
 });

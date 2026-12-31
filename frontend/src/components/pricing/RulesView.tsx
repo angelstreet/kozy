@@ -11,13 +11,13 @@ const STEPS_OF: Record<keyof Rules, StepKey[]> = {
   late: ['last_minute'], early: ['far_out'], gap: ['gap'],
 };
 
-/** Every rule Kozy follows, each with what it does to the free nights right now. */
+/** Every rule Kozy follows, each with what it does to the nights right now. */
 export default function RulesView({ e, today, seasons, sending, log }: { e: Editing; today: string; seasons: ReactNode; sending: ReactNode; log: ReactNode }) {
   const { tr, euro, signed, nights: count } = useText();
   const { settings: s, nights } = e;
   const rule = (key: keyof Rules) => {
     const does = effectOf(nights, STEPS_OF[key]);
-    const text = does.nights ? `${count(does.nights)}, ${signed(does.average)}` : s.rules[key] === 0 ? tr('Not used', 'Pas utilisé') : tr('Touches no free night now', 'Ne touche aucune nuit libre');
+    const text = does.nights ? `${count(does.nights)}, ${signed(does.average)}` : s.rules[key] === 0 ? tr('Not used', 'Pas utilisé') : tr('Touches no night now', 'Ne touche aucune nuit');
     return <RuleRow key={key} e={e} rule={key} detail={text} />;
   };
   // Free gaps too short for the minimum stay, and those Kozy opens.
