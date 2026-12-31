@@ -1,7 +1,9 @@
 # Leaving Smoobu: review and choice of partner (2026-12-30)
 
 **Goal (owner, 2026-12-30):** free tools that we control.
-**Status:** reviewed. No free partner fits: stay on Smoobu for now, Beds24 if we move. Nothing here is approved or started.
+**Status: closed, we stay on Smoobu (owner, 2026-12-31).** The saving (about 20 euros a month with Beds24) is not worth the move.
+Nobeds was tried on 2026-12-31: reading its public demo works, but creating a sandbox failed twice (error 500), so writes were not
+tested, and free API or MCP access was not proven. Reopen only if Smoobu's price or API access changes.
 **Question:** can Kozy replace Smoobu, and how do we prove Airbnb and Booking.com sync before relying on it?
 
 ## Review of what was planned
