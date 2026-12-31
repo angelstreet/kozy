@@ -2,21 +2,25 @@
 // Nothing here sends a price anywhere: see sender.ts. How far each step may go is the owner's choice: rules.ts.
 //
 // The chain, one small bounded step after the other:
-//   1. base      exactly what a guest paid for the same night last year (same weekday, 364 days earlier), cleaning fee out.
-//                Not sold then, or for under half of the nights around it: what the nights around it sold for, weekends from weekends and weekdays from weekdays.
+//   1. base      what a guest paid for the same night last year (same weekday, 364 days earlier), cleaning fee out, when that is
+//                at least what the nights around it sold for, weekends from weekends and weekdays from weekdays. One cheap stay never
+//                sets a price: under them, or not sold, the night starts from them. One odd dear stay counts for half more than them at most.
+//                Easter, Ascension and Whitsun weekends move: they start from the same weekend last year when it sold for more
 //                Hardly anything sold around it: what that month sold for over two years
 //                A stay of a week or more sold at a long-stay price: it never pulls a night under what shorter stays paid around it
 //                20 December to 2 January, not sold last year: what those two weeks sold for over three years, never ordinary December
 //   2. filling   last year the month was nearly full: dearer; half empty: cheaper
 //   3. pace      more nights sold than at the same distance last year: dearer; fewer: cheaper
 //   4. the night holiday, distance, short gap, busy fortnight
-//   5. limits    steps 2 to 4 together stay within 20 % of the base (`room`), then the owner's lowest and highest price
+//   5. limits    steps 2 to 4 together stay within 20 % of the base (`room`)
+//   6. shown     never under the price Smoobu showed before Kozy, even beyond the 20 %; this lets go over the last month, to sell the night.
+//                Then the owner's lowest and highest price
 
 import { dateRuleOf, type DateRule } from './dates.js';
 import { DEFAULT_RULES, type Rules } from './rules.js';
 
 /** Goes up by one each time this file gives other prices from the same bookings: a live home then waits for its owner (sender.ts). */
-export const ENGINE = 2;
+export const ENGINE = 3;
 
 /** One line of the booking table. A price of 0 or none is an owner block. `bookedOn` = the day it was booked, when known. */
 export interface Stay { checkin: string; checkout: string; price: number | null; bookedOn?: string | null }
@@ -31,7 +35,7 @@ export interface Rails { base: number; min: number; max: number }
  * What is null follows the home. When two seasons cover a night, the first one counts.
  */
 export interface Season { from: string; to: string; min_price: number | null; max_price: number | null; min_stay: number | null }
-export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling' | 'own_price' | 'own_percent';
+export type Reason = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'shown' | 'floor' | 'ceiling' | 'own_price' | 'own_percent';
 /** What moved a price, for the breakdown: the reasons, the owner's weekend extra, and the room that holds them all together. */
 export type StepKey = Reason | 'weekend_extra' | 'room';
 export interface PricedNight { date: string; price: number; raw: number; reasons: Reason[];
@@ -225,6 +229,12 @@ function weekendLift(nights: SoldNight[]): number {
 /** Nights looked at on each side of the same night last year: a week, more only while too few of them were sold. */
 const AROUND = [7, 14, 21];
 const MIN_AROUND = 5;
+/** One guest's nights, however many, say what that guest paid: past the second they do not weigh more. */
+const NIGHTS_PER_STAY = 2;
+function perStay<T extends { stay: string }>(nights: T[]): T[] {
+  const seen = new Map<string, number>();
+  return nights.filter((n) => { const count = (seen.get(n.stay) ?? 0) + 1; seen.set(n.stay, count); return count <= NIGHTS_PER_STAY; });
+}
 /** Fridays and Saturdays are few: each stay counts once, and it takes three, so that one odd stay never sets the price. */
 const MIN_WEEKEND_STAYS = 3;
 function weekendRate(nights: LastYear[]): number | null {
@@ -253,10 +263,11 @@ function rateAround(date: string, model: Pick<Model, 'rates' | 'paidWeekend'>, k
   const distance = (paid: LastYear[]) => mean(paid.map((p) => p.distance));
   for (const around of AROUND.filter((days) => days <= within)) {
     const alike = nights(near(around).filter((d) => isWeekend(d) === weekend));
-    const rate = weekend ? weekendRate(alike) : alike.length >= MIN_AROUND ? trimmedMean(alike.map((p) => p.paid)) : null;
+    const counted = perStay(alike);
+    const rate = weekend ? weekendRate(alike) : counted.length >= MIN_AROUND ? trimmedMean(counted.map((p) => p.paid)) : null;
     if (rate !== null) return { rate, distance: distance(alike), around };
   }
-  const all = nights(near(within));
+  const all = perStay(nights(near(within)));
   return all.length < MIN_AROUND ? null : { rate: trimmedMean(all.map((p) => p.rate)) * (weekend ? model.paidWeekend : 1), distance: distance(all), around: within };
 }
 
@@ -264,6 +275,14 @@ function rateAround(date: string, model: Pick<Model, 'rates' | 'paidWeekend'>, k
 function sameNight(date: string, model: Pick<Model, 'rates' | 'uses'>): { rate: number; distance: number; holiday: number; long: boolean } | null {
   const same = shift(date, -YEAR), paid = model.rates.get(same), use = model.uses.get(same);
   return paid && use?.kind === 'sold' ? { rate: use.rate, distance: paid.distance, holiday: holidayFactor(same), long: use.nights >= LONG_STAY } : null;
+}
+
+/** Nights of the three long weekends that move with Easter, from the day of Easter Sunday: Friday to Monday, Wednesday to Saturday for Ascension. */
+const MOVING: ReadonlyArray<readonly [number, number]> = [[-2, 1], [38, 41], [47, 50]];
+/** The same night of the same moving weekend last year, at the price paid; null outside them, not sold, or for a token price. */
+function sameFeast(date: string, model: Pick<Model, 'rates' | 'uses'>): ReturnType<typeof sameNight> {
+  const year = Number(date.slice(0, 4)), day = between(iso(easter(year)), date);
+  return MOVING.some(([from, to]) => day >= from && day <= to) ? sameNight(shift(iso(easter(year - 1)), day + YEAR), model) : null;
 }
 
 /** 20 December to 2 January: school holidays, sold at prices of their own. */
@@ -279,15 +298,18 @@ export function yearEndRate(date: string, model: Pick<Model, 'yearEnd'>): { rate
   const winters = [...model.yearEnd].filter(([d]) => winterOf(d) < winterOf(date) && winterOf(d) >= winterOf(date) - WINTERS);
   for (const around of [3, 14]) {
     const paid = winters.filter(([d]) => Math.abs(yearEndDay(d) - yearEndDay(date)) <= around).map(([, p]) => p);
-    if (paid.length < MIN_YEAR_END) continue;
+    if (perStay(paid).length < MIN_YEAR_END) continue;
     const of = (nights: LastYear[]) => ({ rate: trimmedMean(nights.map((p) => p.paid)), distance: mean(nights.map((p) => p.distance)) });
-    const all = of(paid), short = paid.filter((p) => !p.long);
+    const all = of(perStay(paid)), short = perStay(paid.filter((p) => !p.long));
     return short.length >= MIN_YEAR_END && of(short).rate > all.rate ? of(short) : all;
   }
   return null;
 }
 
-const ODD = 0.5;
+/** One stay counts for this many times what the nights around it sold for, at most. */
+const ODD = 1.5;
+/** The price Smoobu showed holds until this many days before the night, then lets go little by little until the last-minute cuts begin. */
+const SHOWN = { full: 30, none: 14 };
 /** Below this many days ahead a slow pace cuts the price; earlier, there is time left to sell at last year's price. */
 const CUT_FROM = 90;
 
@@ -312,7 +334,8 @@ export function learn(input: { today: string; stays: Stay[]; cleaningFee?: numbe
   const near = without(sold, (n) => (n.days === null ? 1 : distanceFactor(n.days, distance)));
   const paidLift = weekendLift(near);
   const plain = without(near, onWeekend(paidLift));
-  const known = byMonth(plain).map((ns) => (ns.length >= MIN_NIGHTS ? trimmedMean(ns.map((n) => n.rate)) : null));
+  // One guest alone does not make a month's price either.
+  const known = byMonth(plain).map((ns) => (ns.length >= MIN_NIGHTS && new Set(ns.map((n) => n.stay)).size > 1 ? trimmedMean(perStay(ns).map((n) => n.rate)) : null));
   const usual = trimmedMean(plain.map((n) => n.rate));
   const base = known.some((k) => k !== null) ? fillMonths(known).map((p) => clamp(p, usual * 0.5, usual * 2.5)) : null;
 
@@ -425,10 +448,10 @@ export function limitsOf(date: string, rails: Pick<Rails, 'min' | 'max'>, season
 const round = (v: number) => Math.round(v);
 
 /** The steps in euros, rounded one after the other so that they add up to the price; what does not show is left out. */
-function stepsOf(own: number, parts: Array<[StepKey, number]>, raw: number, price: number): Array<[StepKey, number]> {
+function stepsOf(own: number, parts: Array<[StepKey, number]>, worked: number, raw: number, price: number): Array<[StepKey, number]> {
   let run = own;
   const steps = parts.map(([key, by]): [StepKey, number] => { const before = round(run); run *= by; return [key, round(run) - before]; });
-  steps.push(['room', raw - round(run)], [price > raw ? 'floor' : 'ceiling', price - raw]);
+  steps.push(['room', worked - round(run)], ['shown', raw - worked], [price > raw ? 'floor' : 'ceiling', price - raw]);
   return steps.filter(([, euros]) => euros !== 0);
 }
 
@@ -436,7 +459,9 @@ function stepsOf(own: number, parts: Array<[StepKey, number]>, raw: number, pric
  * A price for each night of `calendar`. A date missing from it is unknown: neither free nor taken.
  * `raw` is what the rules give; `price` is the same, held between the property's lowest and highest price.
  */
-export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails; seasons?: Season[]; rules?: Rules; dates?: DateRule[] }): PricedNight[] {
+export function priceNights(input: { today: string; calendar: CalendarNight[]; model: Model; rails: Rails; seasons?: Season[]; rules?: Rules; dates?: DateRule[];
+  /** What Smoobu showed for each night before Kozy changed it: the owner does not sell under it. */
+  shown?: ReadonlyMap<string, number> }): PricedNight[] {
   const { today, calendar, model, rails, rules = DEFAULT_RULES } = input;
   const distances: Distance = { late: rules.late === null ? model.distance.late : rules.late / 100, early: rules.early === null ? model.distance.early : rules.early / 100 };
   const free = new Map(calendar.map((n) => [n.date, n.available]));
@@ -451,21 +476,29 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     const reasons: Reason[] = [];
     const parts: Array<[StepKey, number]> = [];
     const weekend = isWeekend(night.date);
-    const around = lastYearRate(night.date, model), sold = sameNight(night.date, model);
-    // One stay let go at under half of what the nights around it made is not a price to start from.
-    // Nor is a long stay's nightly price, when shorter stays around it paid more.
-    // The nights around count without their holiday effect, so a long stay is compared without it too.
-    const usual = sold?.long ? yearEndRate(night.date, model) ?? around : around;
-    const same = sold && usual && (sold.long ? sold.rate / sold.holiday < usual.rate : sold.rate < usual.rate * ODD) ? null : sold;
-    const christmas = same ? null : yearEndRate(night.date, model), before = same ?? christmas ?? around;
-    const start = before?.rate ?? glide(night.date, base) * (weekend ? model.weekend : 1);
+    const around = lastYearRate(night.date, model), christmasRate = yearEndRate(night.date, model);
+    // What the month sold for over two years, else the owner's usual price, when hardly anything sold around the night last year.
+    const month = glide(night.date, base) * (weekend ? model.weekend : 1);
+    const usual = christmasRate ?? around ?? { rate: month };
+    // What the holiday rule adds further down to a price without the holiday in it: both are compared as they will come out.
+    const feast = holidayFactor(night.date) > 1 ? 1 + rules.holiday / 100 : 1;
+    const worth = (paid: { rate: number; holiday: number }) => (paid.holiday > 1 ? paid.rate : paid.rate * feast);
+    const [night364, moving] = [sameNight(night.date, model), sameFeast(night.date, model)];
+    const sold = moving && (!night364 || worth(moving) > worth(night364)) ? moving : night364;
+    // One guest's cheap stay, short or long, is not a price to start from when the nights around it made more.
+    const kept = sold && usual && worth(sold) < usual.rate * feast ? null : sold;
+    // Nor is one odd dear stay, such as a single night with the cleaning in its price.
+    const most = usual ? usual.rate * ODD * (kept && kept.holiday > 1 ? kept.holiday : 1) : Infinity;
+    const same = kept && { ...kept, rate: Math.min(kept.rate, most) };
+    const christmas = same ? null : christmasRate, before = same ?? christmas ?? around;
+    const start = before?.rate ?? month;
     // Dearer than the Wednesday before, last year; without last year, by the weekend lift.
     const midweek = weekend && around ? lastYearRate(shift(night.date, -((new Date(at(night.date)).getUTCDay() + 4) % 7)), model) : null;
     const lift = christmas ? 1 : before && midweek ? before.rate / midweek.rate : model.weekend;
     if (weekend && lift >= 1.01) reasons.push('weekend');
 
     // A quiet month is no reason to go under a price that did sell.
-    let factor = Math.max(glide(night.date, filling), same || christmas ? 1 : 0);
+    let factor = Math.max(glide(night.date, filling), sold || christmas ? 1 : 0);
     if (factor >= 1.01) reasons.push('full_month');
     if (factor <= 0.99) reasons.push('quiet_month');
     parts.push([factor >= 1 ? 'full_month' : 'quiet_month', factor]);
@@ -520,20 +553,25 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
     // Whole euros inside the room, never rounded past it.
     const worked = clamp(round(own * factor), Math.ceil(own * (1 - rules.room / 100) - 1e-9), Math.floor(own * (1 + rules.room / 100) + 1e-9));
     // The owner's own price stands for everything above; only the lowest and highest price still hold.
-    const raw = mine?.price ?? worked;
+    // Beyond the room too: the owner sells no night under what Smoobu asked, but for the last weeks or a date set by hand.
+    const asked = mine ? 0 : input.shown?.get(night.date) ?? 0;
+    const hold = clamp((days - SHOWN.none) / (SHOWN.full - SHOWN.none), 0, 1);
+    const held = asked > worked ? round(worked + (asked - worked) * hold) : worked;
+    if (held > worked) reasons.push('shown');
+    const raw = mine?.price ?? held;
     if (mine?.price) { reasons.splice(0, Infinity, 'own_price'); parts.length = 0; }
     const limits = limitsOf(night.date, rails, input.seasons ?? []);
     const price = clamp(raw, limits.min, limits.max);
     if (price > raw) reasons.push('floor');
     if (price < raw) reasons.push('ceiling');
     const use = model.uses.get(shift(night.date, -YEAR));
-    return { date: night.date, price, raw, reasons, steps: mine?.price ? stepsOf(own, parts, raw, price).map(([k, e]): [StepKey, number] => [k === 'room' ? 'own_price' : k, e]) : stepsOf(own, parts, raw, price), base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null, from_year_end: christmas !== null };
+    return { date: night.date, price, raw, reasons, steps: mine?.price ? stepsOf(own, parts, raw, raw, price).map(([k, e]): [StepKey, number] => [k === 'room' ? 'own_price' : k, e]) : stepsOf(own, parts, worked, raw, price), base: own, last_year: use?.kind === 'sold' ? round(use.rate) : null, from_last_year: before !== null, from_year_end: christmas !== null };
   });
 }
 
-/** The range last year's prices give by themselves: nothing is held back beyond the 20 % steps. Null with under half a year sold. */
+/** The range last year's prices give by themselves: nothing is held back beyond the 20 % steps. Null with under half a year sold, or when no month had two guests: its price would then be one guest's. */
 export function railsFromLastYear(calendar: CalendarNight[], model: Model): Rails | null {
-  if (model.rates.size < 180) return null;
+  if (model.rates.size < 180 || !model.base) return null;
   const bases = priceNights({ today: calendar[0].date, calendar, model, rails: { base: 1, min: 1, max: 1 } }).map((n) => n.base);
   const room = DEFAULT_RULES.room / 100;
   return { base: round(median(bases)), min: Math.floor(Math.min(...bases) * (1 - room)), max: Math.ceil(Math.max(...bases) * (1 + room)) };

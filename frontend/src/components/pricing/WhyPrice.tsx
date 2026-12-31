@@ -19,7 +19,7 @@ export default function WhyPrice({ night: n, nights, settings, onDates }: { nigh
   const { min, max } = limitsOf(n.date, settings);
   const from = p.from_year_end ? tr('Christmas weeks of the last three years', 'Semaines de Noël des trois dernières années')
     : n.last_year !== null && n.last_year === p.base ? tr('Paid the same night last year', 'Payé la même nuit l’an dernier')
-    : p.from_last_year ? tr('Nights around it last year', 'Nuits voisines l’an dernier') : tr('Your usual price', 'Votre prix habituel');
+    : p.from_last_year ? tr('Around the same date last year', 'Autour de la même date l’an dernier') : tr('Your usual price', 'Votre prix habituel');
   const put = () => {
     const v = Number(typed);
     if (!/^\d+$/.test(typed.trim()) || v < min || v > max) return setError(tr(`Whole euros, from ${min} to ${max}.`, `En euros entiers, de ${min} à ${max}.`));

@@ -188,6 +188,32 @@ async function staysOf(propertyId: number, today: string, history: BookingHistor
   };
 }
 
+/**
+ * The price Smoobu showed for each night before Kozy first changed it: Kozy does not go under it. Where Smoobu shows something
+ * else than Kozy last sent, someone set it since then: that one counts.
+ */
+export async function shownBefore(propertyId: number, nights: Array<{ date: string; price: number | null }>): Promise<Map<string, number>> {
+  const rows = (await db.execute({
+    sql: `SELECT stay_date, old_price, new_price FROM pricing_send_log
+          WHERE property_id = ? AND apartment = (SELECT smoobu_apartment_id FROM property WHERE id = ?) AND result IN ('sent', 'unconfirmed') AND stay_date >= ?
+          ORDER BY id`,
+    args: [propertyId, propertyId, nights[0]?.date ?? ''],
+  })).rows as any[];
+  // Per night: the price before Kozy, and every price Kozy may have left there since. A send that never arrived, or a morning's
+  // price already replaced by a later send, is still one of them. Any other price was set by someone in between.
+  const nightsSent = new Map<string, { before: number | null; ours: Set<number | null> }>();
+  for (const r of rows) {
+    const date = String(r.stay_date), old = numberOrNull(r.old_price);
+    let sent = nightsSent.get(date);
+    if (!sent?.ours.has(old)) nightsSent.set(date, sent = { before: old, ours: new Set([old]) });
+    sent!.ours.add(Number(r.new_price));
+  }
+  return new Map(nights.flatMap(({ date, price }): Array<[string, number]> => {
+    const sent = nightsSent.get(date), shown = sent?.ours.has(price) ? sent.before : price;
+    return shown ? [[date, shown]] : [];
+  }));
+}
+
 /** What the day's prices were worked out from, as kept: enough to price again with other settings, without a call to Smoobu. */
 export async function storedInputs(propertyId: number, shadow: Shadow) {
   const calendar: CalendarNight[] = shadow.nights.map((n) => ({ date: n.date, available: n.available }));
@@ -196,7 +222,8 @@ export async function storedInputs(propertyId: number, shadow: Shadow) {
   const kept = ['connected', 'partial', 'stale', 'error'].includes(shadow.pricelabs)
     ? (await db.execute({ sql: 'SELECT base_price, min_price, max_price FROM pricelabs_rails WHERE property_id = ?', args: [propertyId] })).rows[0] as any : null;
   const starting = kept ? { base: Number(kept.base_price), min: Number(kept.min_price), max: Number(kept.max_price) } : railsFromPrices(shadow.nights.map((n) => n.now ?? 0));
-  return { today: shadow.snapshot_date, calendar, stays, starting };
+  const shown = await shownBefore(propertyId, shadow.nights.map((n) => ({ date: n.date, price: n.now })));
+  return { today: shadow.snapshot_date, calendar, stays, starting, shown };
 }
 
 /**
@@ -256,7 +283,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (!rails) throw new ShadowError('no_prices', 409);
   const railsSource: RailsSource = saved ? 'saved' : fromLastYear ? 'last_year' : theirRails ? 'pricelabs' : 'smoobu';
 
-  const priced = priceNights({ today, calendar, model, rails, seasons, rules, dates });
+  const priced = priceNights({ today, calendar, model, rails, seasons, rules, dates, shown: await shownBefore(propertyId, calendar) });
   const nights: ShadowNight[] = calendar.map((n, i) => {
     const pl = theirs.get(n.date);
     const mk = market.get(n.date);
