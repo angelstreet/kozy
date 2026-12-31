@@ -12,7 +12,7 @@ export type Patch = Partial<Omit<Settings, 'rules' | 'stays' | 'own_range'>> & {
 
 export type StepKey = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling'
   | 'own_price' | 'own_percent' | 'weekend_extra' | 'room';
-export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; steps: Array<[StepKey, number]> }
+export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; from_year_end: boolean; steps: Array<[StepKey, number]> }
 export interface Night { date: string; free: boolean; sold: boolean; shown_min_stay: number | null; last_year: number | null; now: Priced; next?: Priced }
 export interface Preview { snapshot_date: string; version: string; settings: Settings; range: Rails; learnt: { late: number; early: number }; complete: boolean; nights: Night[] }
 
