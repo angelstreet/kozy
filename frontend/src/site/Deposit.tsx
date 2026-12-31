@@ -91,7 +91,7 @@ export default function Deposit({ slug, request: r, onChange, lang }: { slug: st
       {held.release && <button className={held.keep ? 'btn' : 'btn sec'} onClick={() => show('release')}><Icon name="check" />{T('Libérer la caution', 'Release the deposit')}</button>}
       {held.keep && <button className="btn sec" onClick={() => show('keep')}><Icon name="shield" />{T('Garder une partie', 'Keep a part')}</button>}
     </div>}
-    {held.waive && held.status === 'refused' && <button className="btn sec" onClick={() => show('waive')}><Icon name="key" />{T('Accueillir sans caution', 'Let them in without it')}</button>}
+    {held.waive && <button className="btn sec" onClick={() => show('waive')}><Icon name="key" />{T('Accueillir sans caution', 'Let them in without it')}</button>}
 
     {(open === 'release' || open === 'waive') && (
       <Sheet kind="ask" title={open === 'release' ? T('Libérer la caution ?', 'Release the deposit?') : T('Accueillir sans caution ?', 'Let them in without a deposit?')} closeLabel={T('Fermer', 'Close')} onClose={close}>

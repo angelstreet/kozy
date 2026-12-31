@@ -30,11 +30,14 @@ const made = (id: string, amount: number) => ({ id, amount, status: 'requires_ca
 globalThis.fetch = (async (url: any, init: any = {}) => {
   const u = new URL(String(url)), method = init.method || 'GET', p = u.pathname, body = new URLSearchParams(typeof init.body === 'string' ? init.body : '');
   if (u.host === 'api.resend.com') { mails.push(JSON.parse(init.body)); return Response.json({ id: 'x' }); }
+  if (p === '/v1/payment_intents' && method === 'GET') return Response.json({ data: Object.values(payments).filter((x: any) => x.metadata) });
   if (p === '/v1/payment_intents') {
+    if (card === 'wrong') return no(400, 'parameter_unknown');
     if (card === 'refused') return no(402, 'authentication_required');
     if (card === 'down') return no(500, 'api_error');
     const key = init.headers['Idempotency-Key'];
     byKey[key] ??= made(`pi_${Object.keys(payments).length}`, Number(body.get('amount')));
+    byKey[key].metadata = { deposit: body.get('metadata[deposit]'), try: body.get('metadata[try]') };
     payments[byKey[key].id] ??= byKey[key];
     if (card === 'lost') { card = 'ok'; throw new Error('timeout'); }
     return Response.json(byKey[key]);
@@ -76,6 +79,9 @@ const call = async (what: string, body?: object, role: 'owner' | 'guest' = 'owne
 };
 const subjects = () => mails.map((m) => m.subject);
 const PHOTO = `data:image/jpeg;base64,${Buffer.from('damage').toString('base64')}`;
+const blocked = () => Object.values(payments).filter((x: any) => x.status === 'requires_capture');
+/** The last call to Stripe was a while ago. */
+const later = () => db.execute("UPDATE booking_request SET deposit_trying = '2020-01-01T00:00:00.000Z' WHERE deposit_trying IS NOT NULL");
 /** `canKeep` looks at the real clock: today is the day of arrival, so it may be too early in the day. */
 const arrived = () => db.execute({ sql: 'UPDATE booking_request SET checkin = ? WHERE id = ?', args: [plusDays(A_IN, -1), A] });
 
@@ -132,16 +138,45 @@ test('a block that ends before the stay is made again first, without an email', 
 test('an answer that got lost blocks the amount once', async () => {
   card = 'lost';
   assert.equal((await run(at.hold)).deposit_status, null);
+  assert.equal((await run(at.hold + HOUR)).deposit_status, null); // Stripe may still be busy with it
+  await later();
   assert.equal((await run(at.hold + HOUR)).deposit_status, 'held');
-  assert.equal(Object.values(payments).filter((x: any) => x.status === 'requires_capture').length, 1);
+  assert.equal(blocked().length, 1); assert.equal(Object.keys(payments).length, 2);
 });
 
-test('Stripe does not answer: told on the day of arrival', async () => {
-  card = 'down';
-  assert.equal((await run(at.hold)).deposit_status, null);
+test('a renewal whose answer got lost is freed with the rest', async () => {
+  const first = await run(at.hold);
+  card = 'lost'; await run(Date.parse(first.deposit_until) - 20 * HOUR);
+  assert.equal(blocked().length, 2);
+  assert.equal(await owesGuests(1), true);
+  assert.equal((await call('/deposit', { action: 'release' })).body.error, 'busy');
+  await later();
+  assert.equal((await call('/deposit', { action: 'release' })).body.request.held.status, 'released');
+  assert.equal(blocked().length, 0);
+});
+
+test('a renewal was refused: the block before it can still be kept, released and is announced', async () => {
+  const first = await run(at.hold); await arrived();
+  await db.execute("UPDATE booking_request SET deposit_status = 'refused'");
+  const held = (await call('')).body.held;
+  assert.deepEqual([held.keep, held.release, held.waive], [true, true, false]);
+  await db.execute({ sql: 'UPDATE booking_request SET deposit_until = ?', args: [new Date(at.release + HOUR).toISOString()] });
+  await run(at.remind);
+  assert.ok(subjects().some((s) => s.startsWith('Deposit released tomorrow')));
+  assert.equal((await run(at.release)).deposit_status, 'released');
+  assert.equal(payments[first.deposit_id].status, 'canceled');
+});
+
+for (const fault of ['down', 'wrong']) test(`a fault (${fault}) is not a refused card: tried again, the owner told once on the day of arrival`, async () => {
+  card = fault;
+  for (let i = 0; i < 7; i++) { await run(at.hold); await later(); }
   assert.equal(mails.length, 0);
-  assert.equal((await run(at.arrival)).deposit_status, 'refused');
-  assert.equal(mails.length, 2);
+  for (let i = 0; i < 3; i++) { assert.equal((await run(at.arrival)).deposit_status, null); await later(); }
+  assert.deepEqual(subjects(), ['Deposit not held yet, Claire Martin']);
+  assert.equal((await call('')).body.held.waive, true);
+  card = 'ok';
+  assert.equal((await run(at.arrival + HOUR)).deposit_status, 'held');
+  assert.equal(blocked().length, 1);
 });
 
 test('refused by the card: the guest uses another one', async () => {
@@ -159,6 +194,10 @@ test('refused by the card: the guest uses another one', async () => {
   assert.equal(back.body.request.held.status, 'held');
   assert.equal((await row()).deposit_id, 'pi_other');
   assert.ok(subjects().includes('Deposit held, Claire Martin'));
+  // A server that stopped just before it forgot the page: the block stays.
+  await db.execute({ sql: 'UPDATE booking_request SET deposit_session = ?', args: [s.id] });
+  assert.equal((await run(at.hold + HOUR)).deposit_session, null);
+  assert.equal(payments.pi_other.status, 'requires_capture');
 });
 
 test('the owner lets the guest in without: a card blocked meanwhile is freed', async () => {
@@ -229,6 +268,9 @@ test('the door code waits for the deposit, then goes out even if late', async ()
   await db.execute("UPDATE booking_request SET deposit_status = 'held'");
   assert.equal(await due(at.arrival - HOUR), 0);
   assert.equal(await due(at.arrival + 11 * HOUR), 1);
+  // Paid, and Smoobu's answer not read yet.
+  await db.execute("UPDATE booking_request SET status = 'booking', smoobu_id = NULL");
+  assert.equal(await due(at.arrival + HOUR), 0);
   await db.execute('DELETE FROM booking_request'); // a guest of another channel: as before
   assert.equal(await due(at.arrival + HOUR), 1);
   assert.equal(await due(at.arrival + 11 * HOUR), 0);

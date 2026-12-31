@@ -2,7 +2,7 @@ import type { Mail } from '../alerts/email.js';
 import { plusDays } from './price.js';
 
 export type MailKind = 'asked' | 'approved' | 'declined' | 'expired' | 'lapsed' | 'confirmed' | 'gone' | 'failed' | 'booked' | 'unpaid' | 'stuck'
-  | 'held' | 'refused' | 'released' | 'kept' | 'unheld' | 'fixed' | 'ending' | 'lost'; // about the deposit
+  | 'held' | 'refused' | 'released' | 'kept' | 'unheld' | 'waiting' | 'fixed' | 'ending' | 'lost'; // about the deposit
 type Lang = 'fr' | 'en';
 
 const day = (date: string, lang: Lang) =>
@@ -61,6 +61,10 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
     unheld: {
       title: T(`Caution refusée, ${guest}`, `Deposit refused, ${guest}`), rows: [...dates, deposit, [T('Téléphone', 'Phone'), r.phone]],
       note: `${T('Le voyageur peut utiliser une autre carte.', 'The guest can use another card.')}${inside ? '' : T(' Le code de la porte attend, sauf si vous l’envoyez sans caution.', ' The door code waits, unless you send it without a deposit.')}`, buttons: booking,
+    },
+    waiting: {
+      title: T(`Caution pas encore bloquée, ${guest}`, `Deposit not held yet, ${guest}`), rows: [...dates, deposit, [T('Téléphone', 'Phone'), r.phone]],
+      note: `${T('Stripe ou Smoobu ne répond pas. Kozy réessaie toutes les dix minutes.', 'Stripe or Smoobu does not answer. Kozy tries again every ten minutes.')}${inside ? '' : T(' Le code de la porte attend, sauf si vous l’envoyez sans caution.', ' The door code waits, unless you send it without a deposit.')}`, buttons: booking,
     },
     fixed: { title: T(`Caution bloquée, ${guest}`, `Deposit held, ${guest}`), rows: [...dates, deposit], note: T('Avec une autre carte. Rien à faire.', 'With another card. Nothing to do.'), buttons: booking },
     ending: {

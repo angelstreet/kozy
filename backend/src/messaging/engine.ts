@@ -2,6 +2,7 @@ import db from '../db.js';
 import { decryptApiKey, encryptApiKey } from '../encryption.js';
 import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { fetchSmoobuBookings, type SmoobuReservation } from '../smoobu-sync.js';
+import { live } from '../sites/deposit.js';
 import { loadCredentials, ownedReservation, requireCredentials, resolveBookingId } from './access.js';
 import {
   isDue, isDueLate, langFor, opensDoor, render, sendAtFor, skipReason,
@@ -102,12 +103,18 @@ export interface PlannedMessage {
 }
 
 /** Bookings paid on a home's own website with a deposit: true once the guest may get the door code. */
-async function depositsOf(userId: string): Promise<Map<number, boolean>> {
+async function depositsOf(userId: string, bookings: BookingForMessaging[]): Promise<Map<number, boolean>> {
   const { rows } = await db.execute({
-    sql: `SELECT r.smoobu_id, r.status, r.deposit_status FROM booking_request r JOIN property p ON p.id = r.property_id
-          WHERE p.user_id = ? AND r.smoobu_id IS NOT NULL AND r.deposit > 0 AND r.test = 0`, args: [userId],
+    sql: `SELECT r.*, p.smoobu_apartment_id FROM booking_request r JOIN property p ON p.id = r.property_id
+          WHERE p.user_id = ? AND r.deposit > 0 AND r.test = 0 AND (r.smoobu_id IS NOT NULL OR r.status = 'booking')`, args: [userId],
   });
-  return new Map((rows as any[]).map((r) => [Number(r.smoobu_id), r.status === 'confirmed' && r.deposit_status !== null && r.deposit_status !== 'refused']));
+  const out = new Map<number, boolean>();
+  for (const r of rows as any[]) {
+    if (r.smoobu_id) out.set(Number(r.smoobu_id), r.status === 'confirmed' && r.deposit_status !== null && (r.deposit_status !== 'refused' || live(r)));
+    // Smoobu has the booking, Kozy does not know its number yet: found by home and dates.
+    else for (const b of bookings) if (b.channel === 'Direct booking' && b.apartmentId === Number(r.smoobu_apartment_id) && b.arrival === r.checkin && b.departure === r.checkout) out.set(b.id, false);
+  }
+  return out;
 }
 
 /** Every message the templates produce for current bookings whose send time falls in [from, to]. `deposits`: see depositsOf. */
@@ -199,11 +206,10 @@ async function loggedMessages(userId: string, status: 'sent' | 'dry_run'): Promi
 export async function previewMessages(userId: string, days = 7, now = new Date()) {
   const creds = await loadCredentials(userId);
   if (!creds) throw new Error('Smoobu API key not configured');
-  const [deposits, bookings, templates, placeholders, settings] = await Promise.all([
-    depositsOf(userId),
+  const [bookings, templates, placeholders, settings] = await Promise.all([
     currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId), getSettings(userId),
   ]);
-  const planned = planMessages(bookings, templates, placeholders, now, now, new Date(now.getTime() + days * 86400000), deposits);
+  const planned = planMessages(bookings, templates, placeholders, now, now, new Date(now.getTime() + days * 86400000), await depositsOf(userId, bookings));
   const [sent, tested] = await Promise.all([loggedMessages(userId, 'sent'), loggedMessages(userId, 'dry_run')]);
   const messages = planned
     .filter((m) => !sent.has(messageKey(m.bookingId, m.templateKey)))
@@ -221,10 +227,10 @@ export async function runMessaging(userId: string, now = new Date()) {
   const creds = await loadCredentials(userId);
   if (!creds) return { userId, mode: settings.mode, error: 'no Smoobu key', due: 0, sent: 0, recorded: 0, failed: 0 };
 
-  const [deposits, bookings, templates, placeholders] = await Promise.all([
-    depositsOf(userId), currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId),
+  const [bookings, templates, placeholders] = await Promise.all([
+    currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId),
   ]);
-  const due = planMessages(bookings, templates, placeholders, now, now, now, deposits).filter((m) => m.due);
+  const due = planMessages(bookings, templates, placeholders, now, now, now, await depositsOf(userId, bookings)).filter((m) => m.due);
   const alreadySent = await loggedMessages(userId, 'sent');
 
   let sent = 0, recorded = 0, failed = 0;

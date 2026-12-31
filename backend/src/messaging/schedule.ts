@@ -133,12 +133,21 @@ export function formatTime(time: string, lang: Lang): string {
   return `${Number(h)}h${m && m !== '00' ? m : ''}`;
 }
 
-/** Does this message let the guest in? Then it waits for the deposit of a booking made on the home's own website. */
-export const opensDoor = (t: MessageTemplate) => t.anchor === 'arrival' || /\[k_access\]/.test(`${t.body.fr}${t.body.en}`);
+const hasCode = (t: MessageTemplate) => /\[k_access\]/.test(`${t.body.fr}${t.body.en}`);
+/**
+ * Does this message let the guest in? Then it waits for the deposit of a booking made on the home's own website.
+ * One from the day before arrival on counts too: the owner may have typed the code in it.
+ */
+export const opensDoor = (t: MessageTemplate) => hasCode(t) || (t.anchor === 'arrival' && t.offsetDays >= -1);
 
 /** Such a message once the deposit is there: however late, until the day of departure. */
-export const isDueLate = (t: MessageTemplate, b: BookingForMessaging, now: Date) =>
-  t.active && t.anchor !== 'manual' && !skipReason(b) && now >= sendAtFor(t, b) && now < parisToUtc(b.departure, '12:00');
+export function isDueLate(t: MessageTemplate, b: BookingForMessaging, now: Date): boolean {
+  if (!t.active || t.anchor === 'manual' || skipReason(b)) return false;
+  const at = sendAtFor(t, b), [date, time] = b.createdAt.split(' ');
+  const before = t.anchor === 'arrival' && t.offsetDays < 0 && !hasCode(t); // "see you tomorrow", for a booking made since
+  if (before && parisToUtc(date, (time || '00:00').slice(0, 5)) > at) return false;
+  return now >= at && now < parisToUtc(b.departure, '12:00');
+}
 
 /**
  * Fill {first_name} {guest_name} {arrival} {departure} {checkin} {checkout} {guests}

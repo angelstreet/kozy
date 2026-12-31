@@ -40,7 +40,8 @@ export async function owesGuests(propertyId: number): Promise<boolean> {
   const ago = new Date(Date.now() - 48 * HOUR).toISOString();
   return (await db.execute({
     sql: `SELECT 1 FROM booking_request WHERE property_id = ? AND test = 0 AND (status = 'booking' OR (status IN ('approved', 'lapsed') AND session_id IS NOT NULL AND pay_by > ?)
-          OR (status = 'confirmed' AND (checkout >= ? OR deposit_status IN ('held', 'keeping')))) LIMIT 1`, args: [propertyId, ago, new Date().toISOString().slice(0, 10)],
+          OR (status = 'confirmed' AND (checkout >= ? OR deposit_status IN ('held', 'keeping') OR deposit_old IS NOT NULL OR deposit_trying IS NOT NULL OR deposit_session IS NOT NULL
+          OR (deposit_status = 'refused' AND deposit_id IS NOT NULL AND deposit_until > ?)))) LIMIT 1`, args: [propertyId, ago, new Date().toISOString().slice(0, 10), new Date().toISOString()],
   })).rows.length > 0;
 }
 
@@ -62,7 +63,7 @@ export async function heldStays(propertyId: number, test: boolean, except = ''):
   })).rows as any[];
 }
 
-const FOR_OWNER = new Set<MailKind>(['asked', 'booked', 'unpaid', 'stuck', 'unheld', 'fixed', 'ending', 'lost']);
+const FOR_OWNER = new Set<MailKind>(['asked', 'booked', 'unpaid', 'stuck', 'unheld', 'waiting', 'fixed', 'ending', 'lost']);
 /** Emails about a booking the guest has: their button opens its page. */
 const HAS_PAGE = new Set<MailKind>(['approved', 'confirmed', 'held', 'refused', 'released', 'kept']);
 const LEASE_MS = 2 * 60_000;

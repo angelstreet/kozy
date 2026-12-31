@@ -109,7 +109,7 @@ const view = (r: any, role: string) => {
     signed: !!r.signed_at, paying: !!r.session_id,
     ...(r.status === 'confirmed' && r.deposit > 0 && { held: {
       status: r.deposit_status, kept: r.deposit_kept, reason: r.deposit_reason, photos: JSON.parse(r.deposit_photos ?? '[]'), checking: !!r.deposit_session,
-      ...(role === 'owner' ? { keep: canKeep(r), release: canRelease(r), waive: canWaive(r) } : { retry: canRetry(r) }),
+      ...(role === 'owner' ? { keep: canKeep(r), release: canRelease(r), waive: canWaive(r) && (r.deposit_status === 'refused' || !!r.deposit_told) } : { retry: canRetry(r) }),
     } }),
     ...(role === 'owner' && { last_name: r.last_name, email: r.email, phone: r.phone, message: r.message }),
     ...(role === 'guest' && r.signed_at && { last_name: r.last_name }),
