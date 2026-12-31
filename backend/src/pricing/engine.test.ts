@@ -739,3 +739,10 @@ test('one cheap guest alone sets neither the Christmas weeks, nor an empty month
   // A weekday, so a little under the usual price of the whole week, as for a home that never sold.
   near(base([cheap('2026-06-10', 2)], '2027-06-10'), base([], '2027-06-10'), 1);
 });
+
+test('a home with one long stay a month gives no range of its own, and keeps its prices once it has one', () => {
+  const stays = Array.from({ length: 12 }, (_, m): Stay => { const checkin = `2026-${String(m + 1).padStart(2, '0')}-01`; return { checkin, checkout: plus(checkin, 20), price: 2000, bookedOn: null }; });
+  const model = learn({ today: '2026-12-31', stays }), calendar = open('2027-01-01', 365);
+  assert.equal(railsFromLastYear(calendar, model), null);
+  for (const n of priceNights({ today: '2026-12-31', calendar, model, rails: { base: 100, min: 50, max: 300 } })) assert.ok(n.base >= 80 && n.base <= 150, `${n.date} ${n.base}`);
+});

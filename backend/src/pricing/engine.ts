@@ -569,9 +569,9 @@ export function priceNights(input: { today: string; calendar: CalendarNight[]; m
   });
 }
 
-/** The range last year's prices give by themselves: nothing is held back beyond the 20 % steps. Null with under half a year sold. */
+/** The range last year's prices give by themselves: nothing is held back beyond the 20 % steps. Null with under half a year sold, or when no month had two guests: its price would then be one guest's. */
 export function railsFromLastYear(calendar: CalendarNight[], model: Model): Rails | null {
-  if (model.rates.size < 180) return null;
+  if (model.rates.size < 180 || !model.base) return null;
   const bases = priceNights({ today: calendar[0].date, calendar, model, rails: { base: 1, min: 1, max: 1 } }).map((n) => n.base);
   const room = DEFAULT_RULES.room / 100;
   return { base: round(median(bases)), min: Math.floor(Math.min(...bases) * (1 - room)), max: Math.ceil(Math.max(...bases) * (1 + room)) };
