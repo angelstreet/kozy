@@ -5,6 +5,7 @@ import { parisClock } from '../cleaning/engine.js';
 import { loadCredentials } from '../messaging/access.js';
 import { badContent, isPhotoId, isSlug, photosOf, type SiteContent } from '../sites/content.js';
 import { plusDays, quote, siteNights, type SiteNight } from '../sites/price.js';
+import { stripeKey } from '../sites/stripe.js';
 import { heldStays } from '../sites/requests.js';
 import { ownedProperty, readNights } from './calendar.js';
 
@@ -34,7 +35,7 @@ app.get('/api/properties/:id/site', async (c) => {
 
 /** What a public offer needs: the law wants the registration number in it, and an offer needs a photo. */
 const missingFrom = (content: SiteContent, property: any) =>
-  [!content.registration && 'registration', !content.photos.length && 'photos', !property.smoobu_apartment_id && 'smoobu'].filter(Boolean);
+  [!content.registration && 'registration', !content.photos.length && 'photos', !property.smoobu_apartment_id && 'smoobu', !stripeKey(false) && 'payment'].filter(Boolean);
 
 const count = (min: number, max: number) => (v: unknown) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const SETTINGS: Record<string, (v: unknown) => boolean> = {

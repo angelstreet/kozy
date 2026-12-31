@@ -10,6 +10,7 @@ process.env.TURSO_DATABASE_URL = `file:${path.join(dir, 'test.db')}`;
 delete process.env.TURSO_AUTH_TOKEN;
 delete process.env.CLERK_SECRET_KEY;
 process.env.VERCEL = '1';
+process.env.STRIPE_SECRET_KEY = 'sk_live_fake';
 process.env.ENCRYPTION_KEY ??= '0'.repeat(64);
 const { default: app } = await import('../index.js');
 const { default: db } = await import('../db.js');
