@@ -13,7 +13,7 @@ export function legal({ content: c, deposit }: Pick<Site, 'content' | 'deposit'>
     [T('Hébergeur', 'Hosting'), ['Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, USA, vercel.com']],
     [T('Vos données', 'Your data'), [
       T('Nom, adresse, e-mail, téléphone et message, pour votre demande et le contrat', 'Name, address, email, phone and message, for your request and the contract'),
-      T('Vues par l’hôte et ses prestataires : Kozy, Smoobu, Stripe, Resend, Vercel', 'Seen by the host and their providers: Kozy, Smoobu, Stripe, Resend, Vercel'),
+      T('Vues par l’hôte et ses prestataires : Kozy, Smoobu, Stripe, Resend, Vercel, Turso', 'Seen by the host and their providers: Kozy, Smoobu, Stripe, Resend, Vercel, Turso'),
       T('Demande sans réservation : effacée après 30 jours', 'Request without a booking: deleted after 30 days'),
       T('Réservation : gardée pour le contrat et les impôts', 'Booking: kept for the contract and taxes'),
       T('Carte : saisie chez Stripe, jamais vue par l’hôte', 'Card: entered at Stripe, never seen by the host'),

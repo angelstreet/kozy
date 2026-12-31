@@ -4,6 +4,7 @@ export const config = { matcher: '/' };
 
 export default function middleware(request: Request): Response | undefined {
   const url = new URL(request.url);
-  if (!/^(?!www\.)[a-z0-9-]+\.mykozy\.online$/.test(url.hostname)) return undefined; // the app, as usual
+  const homes = (process.env.KOZY_SITE_HOSTS || '').split(',').map((h) => h.trim()); // same list as backend/src/sites/requests.ts
+  if (!homes.includes(url.hostname)) return undefined; // the app, as usual
   return new Response(null, { headers: { 'x-middleware-rewrite': new URL('/site.html', url).toString() } });
 }
