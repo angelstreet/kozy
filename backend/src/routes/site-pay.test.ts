@@ -151,7 +151,8 @@ test('dates sold meanwhile, or refused by Smoobu: the card is released', async (
   taken = [day(41)];
   assert.equal((await post(A, 'check')).body.request.status, 'gone');
   assert.deepEqual(log, ['release']);
-  assert.match(mails[0].text, /Nothing was charged/);
+  assert.match(mails.find((m) => m.to[0].startsWith('claire')).text, /Nothing was charged/);
+  assert.ok(mails.some((m) => m.subject === 'Booking failed, Claire Martin'));
   taken = []; log = []; smoobu = 'refused';
   await approved(B);
   await pay(B);
@@ -209,6 +210,18 @@ test('the owner cancels a stuck booking in Smoobu: the guest never pays', async 
     assert.equal((await row(A)).status, 'failed');
     assert.deepEqual(log, ['book', 'capture', taken ? 'refund' : 'release']);
   }
+});
+
+test('Smoobu’s answer is lost and the owner cancels there: not booked again, not charged', async () => {
+  await approved(A);
+  await pay(A);
+  smoobu = 'lost';
+  await post(A, 'check');
+  reservations[0].type = 'cancellation';
+  await later();
+  await runPayments();
+  assert.equal((await row(A)).status, 'failed');
+  assert.deepEqual(log, ['book', 'release']);
 });
 
 test('a test that stopped after the payment is still confirmed when the nights are sold', async () => {

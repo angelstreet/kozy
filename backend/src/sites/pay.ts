@@ -15,12 +15,14 @@ const call = (creds: SmoobuCredentials, path: string, method = 'GET', body?: unk
 /** In the note of the reservation, to find it again when Smoobu made it but its answer got lost. */
 const mark = (id: string) => `Kozy ${id}`;
 
-async function findReservation(creds: SmoobuCredentials, r: any): Promise<number | null> {
-  const query = new URLSearchParams({ from: r.checkin, to: r.checkout, 'apartments[]': String(r.smoobu_apartment_id), pageSize: '100' });
+async function findReservation(creds: SmoobuCredentials, r: any): Promise<{ id: number; cancelled: boolean } | null> {
+  const query = new URLSearchParams({ from: r.checkin, to: r.checkout, 'apartments[]': String(r.smoobu_apartment_id), pageSize: '100', showCancellation: 'true' });
   const res = await call(creds, `/api/reservations?${query}`);
   if (!res.ok) throw new Error(`Smoobu ${res.status}`);
-  const found = ((await res.json()) as any)?.bookings?.find((b: any) => b.type !== 'cancellation' && String(b.notice ?? '').trim().split('\n').at(-1) === mark(r.id));
-  return found ? Number(found.id) : null;
+  // At the end only: the guest's own message comes before it.
+  const mine = (((await res.json()) as any)?.bookings ?? []).filter((b: any) => String(b.notice ?? '').trim().endsWith(mark(r.id)));
+  const found = mine.find((b: any) => b.type !== 'cancellation') ?? mine[0];
+  return found ? { id: Number(found.id), cancelled: found.type === 'cancellation' } : null;
 }
 
 /** Are the nights of a request still free, asked from Smoobu now? Null: no answer. */
@@ -53,7 +55,7 @@ async function reserve(creds: SmoobuCredentials, r: any): Promise<number | null>
 
 const finish = (id: string, status: 'confirmed' | 'gone' | 'failed') => db.execute({
   sql: `UPDATE booking_request SET status = ?, mail_due = ?, mail_tried = NULL, owner_due = ?, owner_tried = NULL, paid_at = ? WHERE id = ? AND status = 'booking'`,
-  args: [status, status, { confirmed: 'booked', failed: 'unpaid', gone: null }[status], status === 'confirmed' ? new Date().toISOString() : null, id],
+  args: [status, status, { confirmed: 'booked', failed: 'unpaid', gone: 'unpaid' }[status], status === 'confirmed' ? new Date().toISOString() : null, id],
 });
 
 const paymentOf = (r: any) => stripe(!!r.test, 'GET', `/payment_intents/${r.payment_id}`);
@@ -80,7 +82,7 @@ async function stillBooked(creds: SmoobuCredentials, id: number): Promise<boolea
 /** The guest pays nothing and the nights are free again. The money first: a released card can never be charged by a later try. */
 async function undo(creds: SmoobuCredentials | null, r: any): Promise<void> {
   await release(r);
-  const reservation = creds && (r.smoobu_id ?? await findReservation(creds, r));
+  const reservation = creds && (r.smoobu_id ?? (await findReservation(creds, r))?.id);
   if (reservation && await stillBooked(creds, reservation)) {
     const gone = await call(creds, `/api/reservations/${reservation}`, 'DELETE');
     if (!gone.ok && gone.status !== 404) throw new Error(`Smoobu ${gone.status}`);
@@ -100,7 +102,9 @@ async function complete(r: any): Promise<void> {
   if (creds && r.smoobu_id && !await stillBooked(creds, r.smoobu_id)) return undo(creds, r);
   if (status === 'succeeded') { await finish(r.id, 'confirmed'); return; }
   if (!r.smoobu_id) {
-    let reservation = creds && await findReservation(creds, r);
+    const made = creds && await findReservation(creds, r);
+    if (made?.cancelled) return undo(creds, r); // the owner stopped it
+    let reservation = made && made.id;
     if (!reservation) {
       const open = await nightsFree(r);
       if (open === null) throw new Error('Smoobu gives no dates');

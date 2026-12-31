@@ -54,7 +54,7 @@ export default function Answer({ slug, request, onChange, lang }: { slug: string
       {error && <p className="bad" role="alert">{error}</p>}
       {owner && r.status === 'pending' && <div className="two">{link.asks === 'decline' ? buttons.reverse() : buttons}</div>}
       {owner && r.status !== 'pending' && <p className="mut">{unsent ? T('L’e-mail au client partira un peu plus tard', 'The email to the guest will go out a little later') : T('Le client est prévenu par e-mail', 'The guest is told by email')}</p>}
-      {!owner && r.status !== 'pending' && <p className="mut">{T('Rien n’a été débité', 'Nothing was charged')}</p>}
+      {!owner && r.status !== 'pending' && <p className="mut">{r.status === 'failed' ? T('Vous ne payez rien', 'You pay nothing') : T('Rien n’a été débité', 'Nothing was charged')}</p>}
     </div></div>
   );
 }

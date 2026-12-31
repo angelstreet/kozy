@@ -44,7 +44,7 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
       title: T(`${guest} a payé`, `${guest} has paid`), rows: [...dates, [T('Voyageurs', 'Guests'), people], [T('Payé', 'Paid'), euros(r.total, lang)], [T('Téléphone', 'Phone'), r.phone]],
       note: r.test ? T('Un test : rien n’est réservé dans Smoobu.', 'A test: nothing is booked in Smoobu.') : T('La réservation est dans Smoobu.', 'The booking is in Smoobu.'), buttons: see,
     },
-    unpaid: { title: T(`Réservation non aboutie, ${guest}`, `Booking failed, ${guest}`), rows: [...dates, total], note: T('Smoobu ou la carte l’a refusée, ou elle a été annulée dans Smoobu. Le voyageur ne paie rien.', 'Smoobu or the card refused it, or it was cancelled in Smoobu. The guest pays nothing.'), buttons: see },
+    unpaid: { title: T(`Réservation non aboutie, ${guest}`, `Booking failed, ${guest}`), rows: [...dates, total], note: T('Dates prises, refus de Smoobu ou de la carte, ou annulation dans Smoobu. Le voyageur ne paie rien.', 'Dates taken, refused by Smoobu or the card, or cancelled in Smoobu. The guest pays nothing.'), buttons: see },
     stuck: {
       title: T(`Réservation à vérifier, ${guest}`, `Booking to check, ${guest}`), rows: [...dates, total],
       note: T('La carte est bloquée, mais la réservation n’aboutit pas. Kozy réessaie. Pour tout arrêter, annulez-la dans Smoobu : le voyageur ne paiera rien.', 'The card is blocked, but the booking does not go through. Kozy keeps trying. To stop it, cancel it in Smoobu: the guest will pay nothing.'), buttons: see,
