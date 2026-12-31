@@ -25,19 +25,25 @@ export interface Night { date: string; price: number; min: number; free: boolean
 
 /** The page of one request, opened from an email. `token` is its key; the owner's differs from the guest's. */
 export interface StayRequest {
-  role: 'owner' | 'guest'; status: 'pending' | 'approved' | 'declined' | 'expired' | 'lapsed'; test: boolean;
+  role: 'owner' | 'guest'; status: 'pending' | 'approved' | 'declined' | 'expired' | 'lapsed' | 'booking' | 'confirmed' | 'gone' | 'failed'; test: boolean;
   home: string; photo: string | null; from: string; to: string; adults: number; children: number;
   rent: number; cleaning: number; total: number; deposit: number; first_name: string; answer_by: string; pay_by: string | null;
+  signed: boolean; paying: boolean;
   last_name?: string; email?: string; phone?: string; message?: string;
 }
 
+export interface Contract { title: string; rows: [string, string][]; name: string }
+
 const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 const preview = params.get('preview');
-export const link = { token: params.get('request'), asks: params.get('do') };
+export const link = { token: params.get('request'), asks: params.get('do'), paid: params.has('paid') };
 const query = preview ? `?preview=${encodeURIComponent(preview)}` : '';
 const base = (slug: string) => `${API_BASE}/site/${slug}`;
 
 export const photoUrl = (slug: string, id: string) => `${base(slug)}/photo/${id}${query}`;
+
+/** The signed contract, as a file. */
+export const contractUrl = (slug: string) => `${base(slug)}/requests/${link.token}/contract${query ? `${query}&` : '?'}pdf`;
 
 export async function load<T>(slug: string, path = ''): Promise<T> {
   const res = await fetch(`${base(slug)}${path}${query}`);

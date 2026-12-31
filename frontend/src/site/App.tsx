@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Answer from './Answer';
 import { link, load, type Lang, type Night, type Site, type StayRequest } from './api';
+import Pay from './Pay';
 import Home from './Home';
 import Icon from './icons';
 import Request from './Request';
@@ -55,7 +56,8 @@ export default function App() {
       <button className="ib" title={fr ? 'Thème' : 'Theme'} aria-label={fr ? 'Thème' : 'Theme'}
         onClick={() => { setDark(!dark); remember('site_dark', dark ? '0' : '1'); }}><Icon name={dark ? 'sun' : 'moon'} /></button>
     </div></header>
-    <main>{request ? <Answer slug={slug} request={request} onChange={setRequest} lang={lang} />
+    <main>{request?.role === 'guest' && ['approved', 'booking', 'confirmed'].includes(request.status) ? <Pay slug={slug} request={request} onChange={setRequest} lang={lang} />
+      : request ? <Answer slug={slug} request={request} onChange={setRequest} lang={lang} />
       : asking && nights instanceof Map ? <Request site={site!} nights={nights} stay={stay} setStay={setStay} lang={lang} onBack={() => history.back()} onStale={readNights} />
         : <Home site={site!} nights={nights} stay={stay} setStay={setStay} lang={lang} onRequest={() => { history.pushState(null, ''); setAsking(true); scrollTo(0, 0); }} />}</main>
   </>;

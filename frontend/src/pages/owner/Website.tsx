@@ -65,6 +65,8 @@ interface Asked { id: string; status: keyof typeof STATES; test: boolean; name: 
 const STATES = {
   pending: { fr: 'À répondre', en: 'To answer', icon: Clock }, approved: { fr: 'Acceptée', en: 'Approved', icon: Check },
   declined: { fr: 'Refusée', en: 'Declined', icon: X }, expired: { fr: 'Sans réponse', en: 'Not answered', icon: X }, lapsed: { fr: 'Non payée', en: 'Not paid', icon: X },
+  booking: { fr: 'Paiement', en: 'Paying', icon: Clock }, confirmed: { fr: 'Payée', en: 'Paid', icon: Check },
+  gone: { fr: 'Dates prises', en: 'Dates taken', icon: X }, failed: { fr: 'Non aboutie', en: 'Failed', icon: X },
 };
 
 /** Who asked to stay; a row opens the same page as the email. */
@@ -145,7 +147,7 @@ function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
   const LABELS: Record<string, string> = {
     slug: T('adresse', 'address'), title: T('titre', 'title'), name: T('nom', 'name'), town: T('ville', 'town'), region: T('région', 'region'), intro: T('présentation', 'introduction'),
     more: T('description', 'description'), rules: T('règlement', 'house rules'), arrival: T('arrivée', 'arrival'), safety: T('sécurité', 'safety'), host: T('hôte', 'host'),
-    registration: T('numéro d’enregistrement', 'registration number'), photos: 'photos', smoobu: 'Smoobu', discount: T('remise', 'discount'), cleaning_fee: T('ménage', 'cleaning fee'),
+    registration: T('numéro d’enregistrement', 'registration number'), photos: 'photos', smoobu: 'Smoobu', payment: T('compte Stripe', 'Stripe account'), discount: T('remise', 'discount'), cleaning_fee: T('ménage', 'cleaning fee'),
     deposit: T('caution', 'deposit'), min_nights: T('nuits minimum', 'minimum nights'), adults: T('adultes', 'adults'), children: T('enfants', 'children'),
   };
   const names = (fields: string[] = []) => fields.map((f) => LABELS[f] ?? f).join(', ');

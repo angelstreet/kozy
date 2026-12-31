@@ -31,8 +31,9 @@ export function useProperties() {
 
 
   const deleteProperty = useCallback(async (id: number) => {
-    await apiFetch(`/properties/${id}`, { method: 'DELETE' });
-    await refresh();
+    const res = await apiFetch(`/properties/${id}`, { method: 'DELETE' });
+    if (res.ok) await refresh();
+    return res.status;
   }, [refresh]);
 
   const updateProperty = useCallback(async (id: number, data: Partial<Property>) => {

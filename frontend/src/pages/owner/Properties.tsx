@@ -27,6 +27,7 @@ export default function Properties() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Property | null>(null);
+  const [notDeleted, setNotDeleted] = useState('');
 
   const { data: bookings } = useData<Stay[]>('/bookings');
   const stays = useMemo(() => (Array.isArray(bookings) ? bookings.filter(b => !isBlock(b) && !/^cancell?ed$/i.test(b.status || '')) : null), [bookings]);
@@ -74,8 +75,10 @@ export default function Properties() {
   };
 
   const handleDelete = async (p: Property) => {
-    await deleteProperty(p.id);
+    const status = await deleteProperty(p.id).catch(() => 0);
     setConfirmDelete(null);
+    setNotDeleted(status === 200 ? '' : status === 409 ? (fr ? `${p.name} : un voyageur a payé ou est en train de payer.` : `${p.name}: a guest has paid or is paying.`)
+      : (fr ? `${p.name} n’a pas été supprimé. Réessayez.` : `${p.name} was not deleted. Try again.`));
   };
 
   const handleToggle = async (p: Property) => {
@@ -94,6 +97,7 @@ export default function Properties() {
           <Plus size={20} aria-hidden />
         </Link>
       </div>
+      {notDeleted && <p className="text-sm text-danger" role="alert">{notDeleted}</p>}
 
       <div className="card divide-y divide-line">
         {properties.map(p => {

@@ -1,6 +1,6 @@
 import type { Mail } from '../alerts/email.js';
 
-export type MailKind = 'asked' | 'approved' | 'declined' | 'expired' | 'lapsed';
+export type MailKind = 'asked' | 'approved' | 'declined' | 'expired' | 'lapsed' | 'confirmed' | 'gone' | 'failed' | 'booked' | 'unpaid' | 'stuck';
 type Lang = 'fr' | 'en';
 
 const day = (date: string, lang: Lang) =>
@@ -19,6 +19,7 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
   const people = `${r.adults} ${T(r.adults > 1 ? 'adultes' : 'adulte', r.adults > 1 ? 'adults' : 'adult')}${r.children ? ` + ${r.children} ${T(r.children > 1 ? 'enfants' : 'enfant', r.children > 1 ? 'children' : 'child')}` : ''}`;
   const free = T('Rien n’a été débité.', 'Nothing was charged.');
   const other = [{ label: T('Choisir d’autres dates', 'Choose other dates'), url: link }];
+  const see = [{ label: T('Voir la demande', 'See the request'), url: link }];
   const parts: Record<MailKind, { title: string; rows: [string, string][]; note?: string; buttons: { label: string; url: string }[] }> = {
     asked: {
       title: T(`Nouvelle demande de ${guest}`, `New request from ${guest}`),
@@ -32,9 +33,25 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
     declined: { title: T('Votre demande est refusée', 'Your request is declined'), rows: dates, note: free, buttons: other },
     expired: { title: T('Votre demande est restée sans réponse', 'Your request was not answered in time'), rows: dates, note: free, buttons: other },
     lapsed: { title: T('Le délai de paiement est passé', 'The time to pay is over'), rows: dates, note: `${T('Les dates sont de nouveau libres.', 'The dates are free again.')} ${free}`, buttons: other },
+    confirmed: {
+      title: T('Réservation confirmée', 'Booking confirmed'), rows: [...dates, [T('Voyageurs', 'Guests'), people], [T('Payé', 'Paid'), euros(r.total, lang)]],
+      note: T('Votre contrat signé est joint à cet e-mail.', 'Your signed contract is attached to this email.'), buttons: [{ label: T('Voir la réservation', 'See the booking'), url: link }],
+    },
+    gone: { title: T('Ces dates ne sont plus libres', 'These dates are no longer free'), rows: dates, note: free, buttons: other },
+    failed: { title: T('La réservation n’a pas abouti', 'The booking did not go through'), rows: dates, note: T('Vous ne payez rien.', 'You pay nothing.'), buttons: other },
+    // The owner's.
+    booked: {
+      title: T(`${guest} a payé`, `${guest} has paid`), rows: [...dates, [T('Voyageurs', 'Guests'), people], [T('Payé', 'Paid'), euros(r.total, lang)], [T('Téléphone', 'Phone'), r.phone]],
+      note: r.test ? T('Un test : rien n’est réservé dans Smoobu.', 'A test: nothing is booked in Smoobu.') : T('La réservation est dans Smoobu.', 'The booking is in Smoobu.'), buttons: see,
+    },
+    unpaid: { title: T(`Réservation non aboutie, ${guest}`, `Booking failed, ${guest}`), rows: [...dates, total], note: T('Dates prises, refus de Smoobu ou de la carte, ou annulation dans Smoobu. Le voyageur ne paie rien.', 'Dates taken, refused by Smoobu or the card, or cancelled in Smoobu. The guest pays nothing.'), buttons: see },
+    stuck: {
+      title: T(`Réservation à vérifier, ${guest}`, `Booking to check, ${guest}`), rows: [...dates, total],
+      note: T('La carte est bloquée, mais la réservation n’aboutit pas. Kozy réessaie. Pour tout arrêter, annulez-la dans Smoobu : le voyageur ne paiera rien.', 'The card is blocked, but the booking does not go through. Kozy keeps trying. To stop it, cancel it in Smoobu: the guest will pay nothing.'), buttons: see,
+    },
   };
   const { title, rows, note, buttons } = parts[kind];
-  const subject = `${r.test ? 'TEST · ' : ''}${kind === 'asked' ? title : `${title} · ${home}`}`;
+  const subject = `${r.test ? 'TEST · ' : ''}${title.includes(guest) ? title : `${title} · ${home}`}`;
   return {
     subject,
     text: `${title}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n${note ? `\n${note}\n` : ''}\n${buttons.map((b) => `${b.label}: ${b.url}`).join('\n')}\n`,

@@ -5,7 +5,9 @@ import { pushTo } from '../alerts/push.js';
 import { parisClock } from '../cleaning/engine.js';
 import type { SiteContent } from '../sites/content.js';
 import { isDay, quote } from '../sites/price.js';
-import { deadline, readToken, requestById, requestPath, sendDue, statusOf } from '../sites/requests.js';
+import { contractOf, contractPdf } from '../sites/contract.js';
+import { nightsFree, payPage, settle } from '../sites/pay.js';
+import { deadline, holding, readToken, requestById, requestPath, sendDue, statusOf } from '../sites/requests.js';
 import { ownedProperty } from './calendar.js';
 import { nightsFor, publicSite } from './sites.js';
 
@@ -101,7 +103,9 @@ const view = (r: any, role: string) => {
   return {
     role, status: statusOf(r), test: !!r.test, home: content.name, photo: content.photos[0] ?? null, from: r.checkin, to: r.checkout, adults: r.adults, children: r.children,
     rent: r.rent, cleaning: r.cleaning, total: r.total, deposit: r.deposit, first_name: r.first_name, answer_by: r.answer_by, pay_by: r.pay_by,
+    signed: !!r.signed_at, paying: !!r.session_id,
     ...(role === 'owner' && { last_name: r.last_name, email: r.email, phone: r.phone, message: r.message }),
+    ...(role === 'guest' && r.signed_at && { last_name: r.last_name }),
   };
 };
 
@@ -127,19 +131,17 @@ app.post('/api/site/:slug/requests/:token/answer', async (c) => {
   const now = new Date().toISOString();
   if (statusOf(r, now) !== 'pending') return c.json({ error: 'answered', request: view(r, 'owner') }, 409);
   if (approve) {
-    const site = (await db.execute({ sql: 'SELECT s.*, p.user_id, p.smoobu_apartment_id FROM booking_site s JOIN property p ON p.id = s.property_id WHERE s.property_id = ?', args: [r.property_id] })).rows[0] as any;
-    const nights = await nightsFor(site, true, r.id, !!r.test);
-    if (!nights) return c.json({ error: 'unavailable' }, 503);
-    const stay = nights.filter((n) => n.date >= r.checkin && n.date < r.checkout);
-    if (stay.length !== (Date.parse(r.checkout) - Date.parse(r.checkin)) / 86_400_000 || stay.some((n) => !n.free)) return c.json({ error: 'taken' }, 409);
+    const free = await nightsFree(r);
+    if (free === null) return c.json({ error: 'unavailable' }, 503);
+    if (!free) return c.json({ error: 'taken' }, 409);
   }
   const to = approve ? 'approved' : 'declined';
   // One statement decides: two answers at once, or two requests for the same nights, cannot both win.
   const done = await db.execute({
-    sql: `UPDATE booking_request SET status = ?, mail_due = ?, answered_at = ?, pay_by = ? WHERE id = ? AND status = 'pending' AND answer_by > ?
+    sql: `UPDATE booking_request SET status = ?, mail_due = ?, mail_tried = NULL, answered_at = ?, pay_by = ? WHERE id = ? AND status = 'pending' AND answer_by > ?
           ${approve ? `AND NOT EXISTS (SELECT 1 FROM booking_request o WHERE o.property_id = booking_request.property_id AND o.id != booking_request.id
-            AND o.test <= booking_request.test AND o.status = 'approved' AND o.pay_by > ? AND o.checkin < booking_request.checkout AND o.checkout > booking_request.checkin)` : ''}`,
-    args: [to, to, now, approve ? deadline(r.checkin) : null, r.id, now, ...(approve ? [now] : [])],
+            AND o.test <= booking_request.test AND ${holding('o')} AND o.checkin < booking_request.checkout AND o.checkout > booking_request.checkin)` : ''}`,
+    args: [to, to, now, approve ? deadline(r.checkin) : null, r.id, now],
   });
   if (!done.rowsAffected) {
     const latest = await requestById(r.id);
@@ -147,6 +149,60 @@ app.post('/api/site/:slug/requests/:token/answer', async (c) => {
   }
   const emailed = await sendDue(r.id).catch(() => false);
   return c.json({ request: view(await requestById(r.id), 'owner'), emailed });
+});
+
+/** What the guest signs. Their own copy once signed. */
+const contractFor = (r: any) => (r.contract ? JSON.parse(r.contract) : contractOf(r, JSON.parse(r.content), r.lang, parisClock(new Date()).date));
+
+app.get('/api/site/:slug/requests/:token/contract', async (c) => {
+  const o = await opened(c);
+  c.header('Cache-Control', 'no-store');
+  if (!o || (!o.request.contract && statusOf(o.request) !== 'approved')) return c.json({ error: 'not_found' }, 404);
+  if (c.req.query('pdf') === undefined) return c.json({ ...contractFor(o.request), name: `${o.request.first_name} ${o.request.last_name}` });
+  if (!o.request.signed_at) return c.json({ error: 'not_found' }, 404);
+  c.header('Content-Type', 'application/pdf');
+  c.header('Content-Disposition', `attachment; filename="${o.request.lang === 'fr' ? 'contrat' : 'contract'}.pdf"`);
+  return c.body(contractPdf(o.request) as any);
+});
+
+/** The guest signs the text they saw: when it changed since, they read it again first. */
+app.post('/api/site/:slug/requests/:token/sign', async (c) => {
+  const o = await opened(c);
+  if (o?.role !== 'guest') return c.json({ error: 'not_found' }, 404);
+  const contract = contractFor(o.request);
+  const body = await c.req.json().catch(() => null) as any;
+  if (JSON.stringify(body?.rows) !== JSON.stringify(contract.rows)) return c.json({ error: 'contract_changed' }, 409);
+  const now = new Date().toISOString();
+  await db.execute({
+    sql: "UPDATE booking_request SET contract = ?, signed_at = ? WHERE id = ? AND signed_at IS NULL AND status = 'approved' AND pay_by > ?", args: [JSON.stringify(contract), now, o.request.id, now],
+  });
+  const latest = await requestById(o.request.id);
+  return latest.signed_at ? c.json({ request: view(latest, 'guest') }) : c.json({ error: 'closed', request: view(latest, 'guest') }, 409);
+});
+
+/** The address of the payment page at Stripe, for a signed contract. */
+app.post('/api/site/:slug/requests/:token/pay', async (c) => {
+  const o = await opened(c);
+  if (o?.role !== 'guest') return c.json({ error: 'not_found' }, 404);
+  const r = o.request;
+  if (!r.signed_at || statusOf(r) !== 'approved') return c.json({ error: 'closed', request: view(r, 'guest') }, 409);
+  const free = r.session_id ? true : await nightsFree(r);
+  if (free === null) return c.json({ error: 'unavailable' }, 503);
+  if (!free) return c.json({ error: 'taken' }, 409);
+  try {
+    return c.json({ url: await payPage(r, JSON.parse(r.content).name) }); // null: paid already, the page checks it
+  } catch (e: any) {
+    console.error(`payment page: ${e?.message}`);
+    return c.json({ error: 'payment_off' }, 503);
+  }
+});
+
+/** The guest is back from Stripe. Stripe itself is asked whether it is paid: the visitor's word counts for nothing. */
+app.post('/api/site/:slug/requests/:token/check', async (c) => {
+  const o = await opened(c);
+  if (o?.role !== 'guest') return c.json({ error: 'not_found' }, 404);
+  await settle(o.request.id).catch((e) => console.error(`booking payment ${o.request.id}: ${e?.message}`)); // the next run goes on
+  return c.json({ request: view(await requestById(o.request.id), 'guest') });
 });
 
 app.get('/api/properties/:id/site/requests', async (c) => {

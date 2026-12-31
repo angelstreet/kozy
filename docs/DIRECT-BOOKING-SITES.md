@@ -105,9 +105,15 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
    to confirm, so a mail program that opens links answers nothing. Approved nights are held in Kozy for 24 hours (less when arrival is near). The ten-minute
    messaging run closes late requests and sends again an email that failed. Requests that led to nothing are deleted after 30 days.
 4. **Contract and payment (Stripe test mode).** Sign, block the card, check the dates again, create the Smoobu booking, then take
-   the money. If the dates are gone, the card is released: nobody pays for a taken home. Contract PDF and receipt.
+   the money. **Built** (`backend/src/sites/pay.ts`). If the dates are gone or Smoobu refuses, the card is released and nothing is charged.
+   A request made from the preview of a site that is off uses Stripe's test key and books nothing in Smoobu.
+   Kozy asks Stripe for the result when the guest comes back and every ten minutes, so there is no webhook to set up.
+   Real payments need the owner's user id in `STRIPE_OWNERS`: all the money goes to one Stripe account until step 7.
+   A booking that stays stuck can be stopped by cancelling it in Smoobu: the card is released, or the money paid back.
+   Not built: refunds and cancellations of a confirmed booking. For now the owner does them in Stripe and in Smoobu.
 5. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner.
-6. **Go live.** Real Stripe account, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
+6. **Go live.** Real Stripe account and `STRIPE_OWNERS`, the pool's safety text and the home's address in the contract, guest messages
+   for Smoobu's "Direct booking" channel only once the door code waits for the deposit, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
 7. **Later, other Kozy owners.** Stripe Connect, so each owner is paid directly. Kozy then has the legal duties of a platform (L324-2-1).
 
 ### Technical notes
@@ -117,7 +123,7 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
 - Reuse the checks in `create()` of `routes/calendar.ts` (live dates, then Smoobu). Move them to a shared function.
 - The buttons in the owner's email open a Kozy page that asks to confirm: mail programs open links by themselves, so a link alone must
   never approve or decline. Links are single use, tied to one request and expire.
-- The server calculates the price; the browser's amount is never trusted. Stripe events are verified and safe to receive twice.
+- The server calculates the price; the browser's amount is never trusted. The result of a payment is read from Stripe, never from the browser, and handling it twice books once.
 - If the payment fails after Smoobu accepted, cancel that booking and alert the owner.
 - Photos are in the database, at most 80 per home and 1.5 MB each, like the cleaning photos. Move them to file storage if many owners join.
 - Refuse a second booking of the same nights in Kozy itself, for two guests paying at the same moment.

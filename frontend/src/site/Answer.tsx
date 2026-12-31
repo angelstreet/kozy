@@ -23,7 +23,9 @@ export default function Answer({ slug, request, onChange, lang }: { slug: string
 
   const title = {
     pending: owner ? `${T('Demande de', 'Request from')} ${r.first_name} ${r.last_name}` : T('Votre demande est chez l’hôte', 'Your request is with the host'),
-    approved: owner ? T('Demande acceptée', 'Request approved') : T('Votre demande est acceptée', 'Your request is approved'),
+    approved: T('Demande acceptée', 'Request approved'), // the guest has another page from here: Pay
+    booking: T('Paiement en cours', 'Payment in progress'), confirmed: T('Réservation payée', 'Booking paid'),
+    gone: T('Ces dates ne sont plus libres', 'These dates are no longer free'), failed: T('La réservation n’a pas abouti', 'The booking did not go through'),
     declined: owner ? T('Demande refusée', 'Request declined') : T('Votre demande est refusée', 'Your request is declined'),
     expired: T('Demande restée sans réponse', 'Request not answered in time'),
     lapsed: T('Le délai de paiement est passé', 'The time to pay is over'),
@@ -52,7 +54,7 @@ export default function Answer({ slug, request, onChange, lang }: { slug: string
       {error && <p className="bad" role="alert">{error}</p>}
       {owner && r.status === 'pending' && <div className="two">{link.asks === 'decline' ? buttons.reverse() : buttons}</div>}
       {owner && r.status !== 'pending' && <p className="mut">{unsent ? T('L’e-mail au client partira un peu plus tard', 'The email to the guest will go out a little later') : T('Le client est prévenu par e-mail', 'The guest is told by email')}</p>}
-      {!owner && r.status !== 'pending' && r.status !== 'approved' && <p className="mut">{T('Rien n’a été débité', 'Nothing was charged')}</p>}
+      {!owner && r.status !== 'pending' && <p className="mut">{r.status === 'failed' ? T('Vous ne payez rien', 'You pay nothing') : T('Rien n’a été débité', 'Nothing was charged')}</p>}
     </div></div>
   );
 }
