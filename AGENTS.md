@@ -71,6 +71,8 @@ Before saying a change is done: `npm test` and `npm run build`, and look at the 
 - `frontend/src/demo/`: the demo (`?demo=1` host, `?demo=cleaner`). It runs the real `backend/src` in the browser on made-up data. See
   [docs/DEMO.md](docs/DEMO.md), above all when the backend starts using a new Node module or outside service.
 - `frontend/src/clerk.ts`: `clerkEnabled`. Use it instead of reading the key: it is false in the demo.
+- `frontend/app-version.ts` and `src/lib/appVersion.ts`: the version shown in More, and the update. The last number is the latest merged pull request.
+- `frontend/public/kozy.apk`: the Android app, a shell around the live site. See [docs/ANDROID.md](docs/ANDROID.md).
 - `frontend/src/i18n/`: texts in English and French. Always change both files.
 - `api/index.ts` and `vercel.json`: production entry point. `scripts/openclaw/`: the owner's own scheduled jobs.
 - `scripts/whatsapp/`: the WhatsApp sender (QR link, runs on an always-on machine). See its README.

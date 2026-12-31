@@ -5,6 +5,7 @@ import { apiFetch } from '@/api';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
 import FormField from '@/components/FormField';
+import VersionRow from '@/components/VersionRow';
 import WhatsAppLink from '@/components/WhatsAppLink';
 import { isDemo } from '@/demo/mode';
 import { REPO_URL } from '@/lib/repo';
@@ -214,6 +215,11 @@ export default function More() {
             </div>
           )}
         </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="section-title">{fr ? 'Application' : 'App'}</h2>
+        <VersionRow />
       </section>
 
       {/* The sidebar carries this link on large screens. */}

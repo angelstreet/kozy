@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { clerkEnabled } from './clerk';
 import App from './App';
 import { isDemo, leaveDemo } from './demo/mode';
+import { startUpdateChecks } from './lib/appVersion';
 import './index.css';
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
@@ -51,3 +52,4 @@ async function render() {
 }
 
 render();
+if (import.meta.env.PROD) startUpdateChecks();

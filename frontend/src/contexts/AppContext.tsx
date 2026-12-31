@@ -25,6 +25,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.documentElement.classList.toggle('dark', dark);
   }, []);
 
+  // Android's status bar follows the theme chosen in the app, not only the phone's.
+  useEffect(() => {
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute('content', dark ? '#181A1F' : '#FFFFFF'));
+  }, [dark]);
+
   const setLang = (l: string) => { setLangState(l); localStorage.setItem('kozy_lang', l); };
 
   const toggleDark = () => setDark(d => {
