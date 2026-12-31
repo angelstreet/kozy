@@ -582,7 +582,7 @@ test('last year: "Weekend" is given only where the weekends of those weeks were 
 });
 
 test('last year: a night that sold starts from exactly its price; a night that did not, from the nights around it', () => {
-  const price = (d: string) => (d === '2026-08-14' ? null : d === '2026-08-13' ? 385 : weekend(d) ? 350 : 300);
+  const price = (d: string) => (d === '2026-08-14' ? null : d === '2026-08-13' ? 385 : d === '2026-08-15' ? 420 : weekend(d) ? 350 : 300);
   const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, price) });
   const at = (d: string) => priceNights({ today: '2026-12-31', calendar: open(d, 1), model, rails: { base: 1, min: 1, max: 999 } })[0];
   assert.deepEqual([at('2027-08-12').base, at('2027-08-12').last_year], [385, 385]);
@@ -590,7 +590,7 @@ test('last year: a night that sold starts from exactly its price; a night that d
   near(at('2027-08-13').base, 350, 12);
   // Sold on a public holiday: the holiday is in the price already, and is not added again.
   const assumption = at('2027-08-14');
-  assert.equal(assumption.base, 350);
+  assert.equal(assumption.base, 420);
   assert.ok(!assumption.reasons.includes('holiday'));
 });
 
@@ -605,23 +605,23 @@ test('last year: a quiet month and slow bookings far ahead do not go under a pri
   assert.ok(priced.some((n) => n.date < '2027-03-01' && n.reasons.includes('behind')));
 });
 
-test('last year: one stay let go at under half of its neighbours is not the starting price', () => {
+test('last year: one cheap stay is not the starting price, nor one far dearer than its neighbours', () => {
   const base = (cheap: number) => {
     const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (d === '2026-09-09' ? cheap : 100)) });
     const [n] = priceNights({ today: '2026-12-31', calendar: open('2027-09-08', 1), model, rails: { base: 1, min: 1, max: 999 } });
     return [n.base, n.last_year];
   };
-  assert.deepEqual([base(60), base(40)], [[60, 60], [100, 40]]);
+  assert.deepEqual([base(60), base(99), base(130), base(300)], [[100, 60], [100, 99], [130, 130], [150, 300]]);
 });
 
-test('last year: an odd cheap weekend is not called dear, an early booking then is not a cut now, half euros are kept', () => {
+test('last year: a cheap weekend stay starts from the weekends around it, an early booking then is not a cut now, half euros are kept', () => {
   const one = (stays: Stay[], today: string, date: string) =>
     priceNights({ today, calendar: open(date, 1), model: learn({ today: '2026-12-31', stays }), rails: { base: 1, min: 1, max: 999 } })[0];
   const cheap = one(nightly('2026-01-01', 364, (d) => (d === '2026-08-21' ? 150 : weekend(d) ? 260 : 200)), '2026-12-31', '2027-08-20');
-  assert.deepEqual([cheap.base, cheap.reasons.includes('weekend')], [150, false]);
+  assert.ok(cheap.base > 230 && cheap.reasons.includes('weekend'), JSON.stringify(cheap));
   const early = one(nightly('2026-01-01', 364, () => 200, 120), '2027-05-01', '2027-06-16');
   assert.ok(early.price >= 200, JSON.stringify(early));
-  const half = one(nightly('2026-01-01', 364, (d) => (d === '2026-08-15' ? 104.5 : 100)), '2026-12-31', '2027-08-14');
+  const half = one(nightly('2026-01-01', 364, (d) => (d === '2026-08-29' ? 104.5 : 100)), '2026-12-31', '2027-08-28');
   assert.equal(half.base, half.last_year);
 });
 
@@ -645,9 +645,11 @@ test('Christmas weeks kept by the owner last year start from the Christmases tha
   assert.equal(priced(nightly('2024-12-27', 2, () => 100))('2027-12-28').from_year_end, false);
   // A fourth winter back no longer counts.
   near(priced([...nightly('2023-12-20', 14, () => 50), ...nightly('2024-12-20', 14, () => 100)])('2027-12-28').base, 100, 3);
-  // The same night sold last year still comes first.
+  // The same night sold last year for less does not pull it down; for more, it comes first.
+  const dear = priced([...nightly('2024-12-20', 14, () => 100), ...nightly('2026-12-29', 1, () => 120)]);
+  assert.deepEqual([dear('2027-12-28').base, dear('2027-12-28').from_year_end], [120, false]);
   const again = priced([...nightly('2024-12-20', 14, () => 100), ...nightly('2026-12-29', 1, () => 80)]);
-  assert.deepEqual([again('2027-12-28').base, again('2027-12-28').from_year_end], [80, false]);
+  assert.deepEqual([again('2027-12-28').base > 90, again('2027-12-28').from_year_end], [true, true]);
 });
 
 test('a long stay sold at a long-stay price does not pull its nights down; a dear one still holds them up', () => {
@@ -665,8 +667,8 @@ test('a long stay sold at a long-stay price does not pull its nights down; a dea
   assert.equal(cheap('2027-05-03').last_year, 57);
   // The nights beside it do not feel it either.
   near(cheap('2027-05-10').base, 80, 3);
-  // A short stay is what one night was worth, and a long one that paid more stays the start.
-  near(priced(3, 57)('2027-05-01').base, 57, 1);
+  // Nor does a short one, and a long one that paid more stays the start.
+  near(priced(3, 57)('2027-05-01').base, 78, 4);
   near(priced(8, 120)('2027-05-03').base, 120, 1);
 });
 
@@ -685,4 +687,31 @@ test('long stays: no price is borrowed from another season, and Christmas is not
     ? [...nightly('2026-01-01', 364, (d) => (d >= '2026-04-28' && d < '2026-05-06' ? null : 80)), { checkin: '2026-04-28', checkout: '2026-05-06', price: 640, bookedOn: '2026-03-01' }]
     : nightly('2026-01-01', 364, () => 80);
   assert.ok(at(spring(true), '2027-04-30').price >= at(spring(false), '2027-04-30').price - 1);
+});
+
+test('Ascension and Whitsun weekends start from the same weekend last year, on its other date', () => {
+  // Ascension: 14 May 2026, 6 May 2027. Whit Monday: 25 May 2026, 17 May 2027.
+  const feast = (d: string) => (d >= '2026-05-13' && d <= '2026-05-16') || (d >= '2026-05-22' && d <= '2026-05-25');
+  const model = learn({ today: '2026-12-31', stays: nightly('2026-01-01', 364, (d) => (feast(d) ? 140 : 100)) });
+  const out = priceNights({ today: '2026-12-31', calendar: open('2027-05-01', 31), model, rails: { base: 1, min: 1, max: 999 } });
+  const on = (day: number) => out[day - 1];
+  for (const day of [5, 6, 7, 8, 14, 15, 16, 17]) assert.ok(on(day).base >= 135, JSON.stringify(on(day)));
+  for (const day of [3, 4, 10, 11]) assert.ok(on(day).base < 125, JSON.stringify(on(day)));
+  // Paid on the holiday itself: it is in the price already.
+  assert.ok(!on(6).reasons.includes('holiday'));
+});
+
+test('no night goes under the price Smoobu showed, beyond the 20 % too, until the last month', () => {
+  const calendar = open('2027-03-01', 60);
+  const price = (over: Partial<Parameters<typeof priceNights>[0]> = {}) => priceNights({ today: '2027-03-01', calendar, model: flat(), rails,
+    shown: new Map(calendar.map((n) => [n.date, 200])), ...over });
+  const all = price();
+  // 14 days ahead nothing is held, 22 days half of the way, from 30 days on all of it.
+  assert.deepEqual([14, 22, 30, 59].map((d) => all[d].price), [95, 150, 200, 200]);
+  assert.ok(all[59].reasons.includes('shown') && !all[14].reasons.includes('shown'));
+  for (const n of all) assert.equal(n.base + n.steps.reduce((s, [, e]) => s + e, 0), n.price);
+  // A lower one changes nothing, the highest price still holds, and the owner's own dates win.
+  assert.equal(price({ shown: new Map(calendar.map((n) => [n.date, 60])) })[59].price, 100);
+  assert.equal(price({ rails: { ...rails, max: 150 } })[59].price, 150);
+  assert.equal(price({ dates: [{ from: calendar[59].date, to: calendar[59].date, price: null, percent: -10 } as any] })[59].price, 90);
 });

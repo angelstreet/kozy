@@ -10,7 +10,7 @@ export interface Settings extends Rails { own_range: boolean; cleaning_fee: numb
 /** What was edited and not saved. `own_range` false = back to the range Kozy works out by itself, true = this range is kept even where it equals that one. */
 export type Patch = Partial<Omit<Settings, 'rules' | 'stays' | 'own_range'>> & { own_range?: boolean; rules?: Partial<Rules>; stays?: Partial<Stays> };
 
-export type StepKey = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'floor' | 'ceiling'
+export type StepKey = 'weekend' | 'full_month' | 'quiet_month' | 'ahead' | 'behind' | 'holiday' | 'last_minute' | 'far_out' | 'in_time' | 'gap' | 'busy' | 'shown' | 'floor' | 'ceiling'
   | 'own_price' | 'own_percent' | 'weekend_extra' | 'room';
 export interface Priced { price: number; min_stay: number | null; base: number; from_last_year: boolean; from_year_end: boolean; steps: Array<[StepKey, number]> }
 export interface Night { date: string; free: boolean; sold: boolean; shown_min_stay: number | null; last_year: number | null; now: Priced; next?: Priced }

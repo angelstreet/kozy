@@ -612,3 +612,17 @@ test('live home: dates gone by, dropped at the next save, leave nothing to appro
   await put({ dates: [{ ...ahead, price: 118 }] });
   assert.equal((await planNow()).new_rules, true);
 });
+
+test('the price Smoobu showed before Kozy is the floor, not the one Kozy sent; a price set by hand since is', async () => {
+  const { shownBefore } = await import('../pricing/shadow.js');
+  const sent = (day: number, old: number, price: number, result = 'sent', property = 1, apartment = 77) => db.execute({
+    sql: 'INSERT INTO pricing_send_log (run_id, property_id, apartment, stay_date, old_price, new_price, result) VALUES (1, ?, ?, ?, ?, ?, ?)', args: [property, apartment, plus(day), old, price, result] });
+  await sent(40, 120, 90); await sent(40, 90, 73);   // two sends: 120 was there first
+  await sent(41, 120, 73);                           // changed by hand to 85 since
+  await sent(42, 120, 90); await sent(42, 110, 95);  // changed by hand to 110 between two sends
+  await sent(43, 120, 73, 'held');                   // never left
+  await sent(44, 120, 73, 'sent', 2, 78);            // another home
+  const now = [73, 85, 95, 100, 73, null];
+  const floor = await shownBefore(1, now.map((price, i) => ({ date: plus(40 + i), price })));
+  assert.deepEqual(now.map((_, i) => floor.get(plus(40 + i)) ?? null), [120, 85, 110, 100, 73, null]);
+});

@@ -43,12 +43,12 @@ export type PublicSettings = ReturnType<typeof publicSettings>;
 type Inputs = Awaited<ReturnType<typeof storedInputs>>;
 /** Every night under `settings`, from the day's inputs. */
 export function priceWith(inputs: Inputs, settings: SavedSettings, shadow: Pick<Shadow, 'rails' | 'rails_source'>) {
-  const { today, calendar, stays } = inputs;
+  const { today, calendar, stays, shown } = inputs;
   const model = learn({ today, cleaningFee: settings.cleaningFee, ...stays });
   // Without a range of the owner's own it follows last year's prices, so the cleaning fee too: as when the day's prices are made.
   // The day's range is no help when it is the owner's: these settings may be the ones without it.
   const rails = settings.rails ?? railsFromLastYear(calendar, model) ?? (shadow.rails_source === 'saved' ? inputs.starting : null) ?? shadow.rails;
-  const nights = priceNights({ today, calendar, model, rails, seasons: settings.seasons, rules: settings.rules, dates: settings.dates });
+  const nights = priceNights({ today, calendar, model, rails, seasons: settings.seasons, rules: settings.rules, dates: settings.dates, shown });
   const stay = minStays(calendar, today, settings);
   return { model, rails, nights: nights.map((n) => ({ ...n, min_stay: stay.get(n.date)! })) };
 }
