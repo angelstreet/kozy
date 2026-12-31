@@ -5,6 +5,7 @@ import {
   getSettings, loadPlaceholders, loadTemplates, previewMessages, replyToBooking, runMessaging, runMessagingForAll,
   savePlaceholder, saveSettings, type MessagingMode,
 } from '../messaging/engine.js';
+import { runDeposits } from '../sites/deposit.js';
 import { runPayments } from '../sites/pay.js';
 import { runRequests } from '../sites/requests.js';
 import { MessagingError } from '../messaging/access.js';
@@ -31,7 +32,7 @@ router.post('/api/messaging/run', async (c) => {
   // The scheduler's ten-minute tick also serves the requests of the booking websites; neither may stop the other.
   // The guest messages go first: a slow email service must not use up their time.
   const messages = await runMessagingForAll().then((results) => ({ results }), (error) => ({ error }));
-  const requests = await runPayments().then(runRequests).catch((e) => { console.error(`booking requests: ${e?.name}`); return null; });
+  const requests = await runPayments().then(() => runDeposits()).then(runRequests).catch((e) => { console.error(`booking requests: ${e?.name}`); return null; });
   if ('error' in messages) throw messages.error;
   return c.json({ results: messages.results, requests });
 });

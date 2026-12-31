@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { link, photoUrl, send, type Lang, type StayRequest } from './api';
+import Deposit, { depositLine } from './Deposit';
 import Icon from './icons';
 import { day, euros, moment } from './stay';
 
@@ -45,6 +46,7 @@ export default function Answer({ slug, request, onChange, lang }: { slug: string
         {row('calendar', r.home, `${day(r.from, lang)} – ${day(r.to, lang)}`)}
         {row('card', 'Total', euros(r.total, lang))}
         {row('users', T('Voyageurs', 'Guests'), people)}
+        {r.held && row('shield', `${T('Caution', 'Deposit')} · ${euros(r.deposit, lang)}`, depositLine(r, lang))}
         {owner && row('phone', T('Téléphone', 'Phone'), r.phone!)}
         {owner && row('mail', 'E-mail', r.email!)}
         {r.status === 'pending' && row('clock', owner ? T('Répondre avant', 'Answer before') : T('Réponse avant', 'Answer before'), moment(r.answer_by, lang))}
@@ -53,7 +55,8 @@ export default function Answer({ slug, request, onChange, lang }: { slug: string
       {owner && r.message && <p className="said">{r.message}</p>}
       {error && <p className="bad" role="alert">{error}</p>}
       {owner && r.status === 'pending' && <div className="two">{link.asks === 'decline' ? buttons.reverse() : buttons}</div>}
-      {owner && r.status !== 'pending' && <p className="mut">{unsent ? T('L’e-mail au client partira un peu plus tard', 'The email to the guest will go out a little later') : T('Le client est prévenu par e-mail', 'The guest is told by email')}</p>}
+      {owner && <Deposit slug={slug} request={r} onChange={onChange} lang={lang} />}
+      {owner && r.status !== 'pending' && !r.held && <p className="mut">{unsent ? T('L’e-mail au client partira un peu plus tard', 'The email to the guest will go out a little later') : T('Le client est prévenu par e-mail', 'The guest is told by email')}</p>}
       {!owner && r.status !== 'pending' && <p className="mut">{r.status === 'failed' ? T('Vous ne payez rien', 'You pay nothing') : T('Rien n’a été débité', 'Nothing was charged')}</p>}
     </div></div>
   );

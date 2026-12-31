@@ -197,6 +197,8 @@ export async function migrate() {
   await migrateBookingRequest();
   const { migrateBookingPayment } = await import('./migrations/add_booking_payment.js');
   await migrateBookingPayment();
+  const { migrateBookingDeposit } = await import('./migrations/add_booking_deposit.js');
+  await migrateBookingDeposit();
 
   // Each API token belongs to one owner
   const tokenCols = (await db.execute('PRAGMA table_info(api_token)')).rows.map((c: any) => c.name ?? c[1]);
