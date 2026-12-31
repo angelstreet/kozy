@@ -29,6 +29,11 @@ export interface StayRequest {
   home: string; photo: string | null; from: string; to: string; adults: number; children: number;
   rent: number; cleaning: number; total: number; deposit: number; first_name: string; answer_by: string; pay_by: string | null;
   signed: boolean; paying: boolean;
+  /** The deposit of a paid booking. `status` empty: not blocked yet. The rest says what this visitor can do now. */
+  held?: {
+    status: null | 'held' | 'refused' | 'released' | 'waived' | 'keeping' | 'kept' | 'skipped' | 'lost' | 'ended';
+    kept: number | null; reason: string | null; photos: number[]; checking: boolean; keep?: boolean; release?: boolean; waive?: boolean; retry?: boolean;
+  };
   last_name?: string; email?: string; phone?: string; message?: string;
 }
 
@@ -41,6 +46,9 @@ const query = preview ? `?preview=${encodeURIComponent(preview)}` : '';
 const base = (slug: string) => `${API_BASE}/site/${slug}`;
 
 export const photoUrl = (slug: string, id: string) => `${base(slug)}/photo/${id}${query}`;
+
+/** A photo of damage, for the owner and the guest of this request. */
+export const requestPhotoUrl = (slug: string, id: number) => `${base(slug)}/requests/${link.token}/photos/${id}${query}`;
 
 /** The signed contract, as a file. */
 export const contractUrl = (slug: string) => `${base(slug)}/requests/${link.token}/contract${query ? `${query}&` : '?'}pdf`;

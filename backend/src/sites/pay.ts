@@ -72,7 +72,7 @@ async function release(r: any): Promise<void> {
 }
 
 /** Is the reservation still in Smoobu? The owner may have cancelled it while the booking was stuck. */
-async function stillBooked(creds: SmoobuCredentials, id: number): Promise<boolean> {
+export async function stillBooked(creds: SmoobuCredentials, id: number): Promise<boolean> {
   const res = await call(creds, `/api/reservations/${id}`);
   if (res.status === 404) return false;
   if (!res.ok) throw new Error(`Smoobu ${res.status}`);

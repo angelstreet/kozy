@@ -61,11 +61,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="card p-4 space-y-4"><h2 className="section-title">{title}</h2>{children}</section>;
 }
 
-interface Asked { id: string; status: keyof typeof STATES; test: boolean; name: string; from: string; to: string; total: number; page: string }
+interface Asked { id: string; status: Exclude<keyof typeof STATES, 'refused'>; test: boolean; name: string; from: string; to: string; total: number; deposit: string | null; page: string }
 const STATES = {
   pending: { fr: 'À répondre', en: 'To answer', icon: Clock }, approved: { fr: 'Acceptée', en: 'Approved', icon: Check },
   declined: { fr: 'Refusée', en: 'Declined', icon: X }, expired: { fr: 'Sans réponse', en: 'Not answered', icon: X }, lapsed: { fr: 'Non payée', en: 'Not paid', icon: X },
   booking: { fr: 'Paiement', en: 'Paying', icon: Clock }, confirmed: { fr: 'Payée', en: 'Paid', icon: Check },
+  refused: { fr: 'Sans caution', en: 'No deposit', icon: X },
   gone: { fr: 'Dates prises', en: 'Dates taken', icon: X }, failed: { fr: 'Non aboutie', en: 'Failed', icon: X },
 };
 
@@ -82,13 +83,13 @@ function Requests({ id, fr }: { id: number; fr: boolean }) {
   return (
     <Section title={fr ? 'Demandes' : 'Requests'}>
       <ul className="divide-y divide-line">{asked.map((r) => {
-        const state = STATES[r.status], Shape = state.icon;
+        const state = STATES[r.deposit === 'refused' ? 'refused' : r.status], Shape = state.icon;
         return (
           <li key={r.id}><a href={`${root}${r.page}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 min-h-[44px] text-sm whitespace-nowrap">
             <span className="flex-1 min-w-0 truncate font-semibold" title={r.name}>{r.name}{r.test && <span className="text-muted font-normal"> · test</span>}</span>
             <span className="text-muted">{day(r.from)} – {day(r.to)}</span>
             <span className="hidden sm:inline tabular-nums w-16 text-right">{r.total} €</span>
-            <span className={`flex items-center gap-1 sm:w-28 ${r.status === 'pending' ? 'text-accent font-semibold' : 'text-muted'}`}><Shape size={16} aria-hidden />{state[fr ? 'fr' : 'en']}</span>
+            <span className={`flex items-center gap-1 sm:w-28 ${r.status === 'pending' ? 'text-accent font-semibold' : r.deposit === 'refused' ? 'text-danger' : 'text-muted'}`}><Shape size={16} aria-hidden />{state[fr ? 'fr' : 'en']}</span>
           </a></li>
         );
       })}</ul>

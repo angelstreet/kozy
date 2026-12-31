@@ -40,7 +40,7 @@ export async function owesGuests(propertyId: number): Promise<boolean> {
   const ago = new Date(Date.now() - 48 * HOUR).toISOString();
   return (await db.execute({
     sql: `SELECT 1 FROM booking_request WHERE property_id = ? AND test = 0 AND (status = 'booking' OR (status IN ('approved', 'lapsed') AND session_id IS NOT NULL AND pay_by > ?)
-          OR (status = 'confirmed' AND checkout >= ?)) LIMIT 1`, args: [propertyId, ago, new Date().toISOString().slice(0, 10)],
+          OR (status = 'confirmed' AND (checkout >= ? OR deposit_status IN ('held', 'keeping')))) LIMIT 1`, args: [propertyId, ago, new Date().toISOString().slice(0, 10)],
   })).rows.length > 0;
 }
 
@@ -62,14 +62,16 @@ export async function heldStays(propertyId: number, test: boolean, except = ''):
   })).rows as any[];
 }
 
-const FOR_OWNER = new Set<MailKind>(['asked', 'booked', 'unpaid', 'stuck']);
+const FOR_OWNER = new Set<MailKind>(['asked', 'booked', 'unpaid', 'stuck', 'unheld', 'fixed', 'ending', 'lost']);
+/** Emails about a booking the guest has: their button opens its page. */
+const HAS_PAGE = new Set<MailKind>(['approved', 'confirmed', 'held', 'refused', 'released', 'kept']);
 const LEASE_MS = 2 * 60_000;
 
 /**
  * Sends one email a request still owes. It stays due until it is sent, so a server that stops halfway loses none; two runs at once
  * do not both take it, and the email service drops the same one sent twice within a day.
  */
-async function sendOne(id: string, due: 'mail_due' | 'owner_due', tried: 'mail_tried' | 'owner_tried'): Promise<boolean> {
+async function sendOne(id: string, [due, tried]: readonly [string, string]): Promise<boolean> {
   const r = await requestById(id);
   const kind = r?.[due] as MailKind | null;
   if (!kind) return false;
@@ -86,7 +88,7 @@ async function sendOne(id: string, due: 'mail_due' | 'owner_due', tried: 'mail_t
       sent = await emailTo(r.user_id, requestMail(kind, r, home, APP_URL + requestPath(r, 'owner'), await ownerLanguage(r.user_id)), once);
     } else {
       // After a refusal the guest goes back to the home page of the site, to look at other dates.
-      const link = APP_URL + (kind === 'approved' || kind === 'confirmed' ? requestPath(r, 'guest') : `/site/${r.slug}${r.test && !r.enabled ? `?preview=${r.preview_token}` : ''}`);
+      const link = APP_URL + (HAS_PAGE.has(kind) ? requestPath(r, 'guest') : `/site/${r.slug}${r.test && !r.enabled ? `?preview=${r.preview_token}` : ''}`);
       sent = await sendEmail(r.email, {
         ...requestMail(kind, r, home, link, r.lang),
         ...(kind === 'confirmed' && { attachments: [{ filename: `${r.lang === 'fr' ? 'contrat' : 'contract'}.pdf`, content: Buffer.from(contractPdf(r)).toString('base64') }] }),
@@ -100,11 +102,13 @@ async function sendOne(id: string, due: 'mail_due' | 'owner_due', tried: 'mail_t
   return sent === 'sent';
 }
 
-/** The emails a request still owes: the one of its status, and the owner's own after a payment. One that fails holds up no other. */
+const SLOTS = [['mail_due', 'mail_tried'], ['owner_due', 'owner_tried'], ['deposit_due', 'deposit_tried'], ['deposit_owner_due', 'deposit_owner_tried']] as const;
+
+/** The emails a request still owes: to the guest and to the owner, about the booking and about its deposit. One that fails holds up no other. */
 export async function sendDue(id: string): Promise<boolean> {
-  const [first, owner] = await Promise.allSettled([sendOne(id, 'mail_due', 'mail_tried'), sendOne(id, 'owner_due', 'owner_tried')]);
-  for (const x of [first, owner]) if (x.status === 'rejected') throw x.reason;
-  return (first as any).value || (owner as any).value;
+  const all = await Promise.allSettled(SLOTS.map((slot) => sendOne(id, slot)));
+  for (const x of all) if (x.status === 'rejected') throw x.reason;
+  return all.some((x) => x.status === 'fulfilled' && x.value);
 }
 
 /** Every ten minutes: closes what ran out of time, sends the emails still due, forgets old refused guests. */
@@ -119,8 +123,9 @@ export async function runRequests(): Promise<{ closed: number; sent: number }> {
   });
   // An email that failed for four days would only confuse whoever gets it. Those never tried go first: a few that keep failing hold up nobody.
   const due = (await db.execute({
-    sql: 'SELECT id FROM booking_request WHERE (mail_due IS NOT NULL OR owner_due IS NOT NULL) AND COALESCE(claimed_at, created_at) > ? ORDER BY COALESCE(mail_tried, owner_tried), created_at LIMIT 20',
-    args: [new Date(Date.now() - 96 * HOUR).toISOString()],
+    sql: `SELECT id FROM booking_request WHERE ((mail_due IS NOT NULL OR owner_due IS NOT NULL) AND COALESCE(claimed_at, created_at) > ?)
+          OR ((deposit_due IS NOT NULL OR deposit_owner_due IS NOT NULL) AND deposit_at > ?) ORDER BY COALESCE(mail_tried, owner_tried, deposit_tried, deposit_owner_tried), created_at LIMIT 20`,
+    args: Array(2).fill(new Date(Date.now() - 96 * HOUR).toISOString()),
   })).rows;
   let sent = 0;
   const stop = Date.now() + RUN_MS;

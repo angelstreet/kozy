@@ -1,6 +1,8 @@
 import type { Mail } from '../alerts/email.js';
+import { plusDays } from './price.js';
 
-export type MailKind = 'asked' | 'approved' | 'declined' | 'expired' | 'lapsed' | 'confirmed' | 'gone' | 'failed' | 'booked' | 'unpaid' | 'stuck';
+export type MailKind = 'asked' | 'approved' | 'declined' | 'expired' | 'lapsed' | 'confirmed' | 'gone' | 'failed' | 'booked' | 'unpaid' | 'stuck'
+  | 'held' | 'refused' | 'released' | 'kept' | 'unheld' | 'fixed' | 'ending' | 'lost'; // about the deposit
 type Lang = 'fr' | 'en';
 
 const day = (date: string, lang: Lang) =>
@@ -20,6 +22,11 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
   const free = T('Rien n’a été débité.', 'Nothing was charged.');
   const other = [{ label: T('Choisir d’autres dates', 'Choose other dates'), url: link }];
   const see = [{ label: T('Voir la demande', 'See the request'), url: link }];
+  const deposit: [string, string] = [T('Caution', 'Deposit'), euros(r.deposit, lang)];
+  const back: [string, string] = [T('Libérée le', 'Released on'), day(plusDays(r.checkout, 1), lang)];
+  const untouched = T('Rien n’est débité.', 'Nothing is charged.');
+  const inside = !!r.deposit_id; // a first block was made: this is about renewing it on a long stay
+  const booking = [{ label: T('Voir la réservation', 'See the booking'), url: link }];
   const parts: Record<MailKind, { title: string; rows: [string, string][]; note?: string; buttons: { label: string; url: string }[] }> = {
     asked: {
       title: T(`Nouvelle demande de ${guest}`, `New request from ${guest}`),
@@ -39,7 +46,28 @@ export function requestMail(kind: MailKind, r: any, home: string, link: string, 
     },
     gone: { title: T('Ces dates ne sont plus libres', 'These dates are no longer free'), rows: dates, note: free, buttons: other },
     failed: { title: T('La réservation n’a pas abouti', 'The booking did not go through'), rows: dates, note: T('Vous ne payez rien.', 'You pay nothing.'), buttons: other },
+    held: { title: T('Votre caution est bloquée', 'Your deposit is held'), rows: [...dates, deposit, back], note: untouched, buttons: booking },
+    refused: {
+      title: T('Votre carte a refusé la caution', 'Your card refused the deposit'), rows: [...dates, deposit],
+      note: `${inside ? '' : T('Les infos d’arrivée arrivent une fois la caution bloquée. ', 'The arrival details come once the deposit is held. ')}${untouched}`, buttons: [{ label: T('Bloquer la caution', 'Hold the deposit'), url: link }],
+    },
+    released: { title: T('Votre caution est libérée', 'Your deposit is released'), rows: [...dates, deposit], note: T('Votre banque peut mettre quelques jours à l’afficher.', 'Your bank may take a few days to show it.'), buttons: booking },
+    kept: {
+      title: T('Une partie de votre caution est retenue', 'Part of your deposit is kept'),
+      rows: [...dates, deposit, [T('Retenu', 'Kept'), euros(r.deposit_kept ?? 0, lang)], [T('Libéré', 'Released'), euros(r.deposit - (r.deposit_kept ?? 0), lang)], [T('Raison', 'Reason'), r.deposit_reason ?? '']],
+      buttons: [{ label: T('Voir les photos', 'See the photos'), url: link }],
+    },
     // The owner's.
+    unheld: {
+      title: T(`Caution refusée, ${guest}`, `Deposit refused, ${guest}`), rows: [...dates, deposit, [T('Téléphone', 'Phone'), r.phone]],
+      note: `${T('Le voyageur peut utiliser une autre carte.', 'The guest can use another card.')}${inside ? '' : T(' Le code de la porte attend, sauf si vous l’envoyez sans caution.', ' The door code waits, unless you send it without a deposit.')}`, buttons: booking,
+    },
+    fixed: { title: T(`Caution bloquée, ${guest}`, `Deposit held, ${guest}`), rows: [...dates, deposit], note: T('Avec une autre carte. Rien à faire.', 'With another card. Nothing to do.'), buttons: booking },
+    ending: {
+      title: T(`Caution libérée demain, ${guest}`, `Deposit released tomorrow, ${guest}`), rows: [...dates, deposit],
+      note: T('Un dégât ? Gardez une partie avant demain 18 h.', 'Any damage? Keep a part before 18:00 tomorrow.'), buttons: [{ label: T('Voir la caution', 'See the deposit'), url: link }],
+    },
+    lost: { title: T(`Caution non retenue, ${guest}`, `Deposit not kept, ${guest}`), rows: [...dates, deposit], note: T('Le blocage était terminé : rien n’a été pris sur la carte.', 'The hold had ended: nothing was taken from the card.'), buttons: booking },
     booked: {
       title: T(`${guest} a payé`, `${guest} has paid`), rows: [...dates, [T('Voyageurs', 'Guests'), people], [T('Payé', 'Paid'), euros(r.total, lang)], [T('Téléphone', 'Phone'), r.phone]],
       note: r.test ? T('Un test : rien n’est réservé dans Smoobu.', 'A test: nothing is booked in Smoobu.') : T('La réservation est dans Smoobu.', 'The booking is in Smoobu.'), buttons: see,

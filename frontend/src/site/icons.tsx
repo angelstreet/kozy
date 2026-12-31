@@ -1,7 +1,7 @@
 import {
   Accessibility, ArrowUpDown, Baby, BedDouble, CalendarDays, CalendarX2, Car, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, CookingPot, CreditCard,
   DoorOpen, FileText, Flame, Globe, Mail, MapPin, Moon, Pause, Play, ShieldCheck, Snowflake, Star, Sun, Trees, Tv, Users, Utensils, WashingMachine, Waves,
-  Wifi, X, Monitor, KeyRound, Lock, Phone, MessageSquare, type LucideIcon,
+  Wifi, X, Camera, Monitor, KeyRound, Lock, Phone, MessageSquare, type LucideIcon,
 } from 'lucide-react';
 
 /** Names a site's content can use (highlights, features) and those of the page itself. */
@@ -10,7 +10,7 @@ const ICONS: Record<string, LucideIcon> = {
   grill: Flame, bed: BedDouble, lift: ArrowUpDown, pot: CookingPot, access: Accessibility,
   clock: Clock, door: DoorOpen, rules: ClipboardList, calendar: CalendarDays, cancel: CalendarX2, x: X, globe: Globe, sun: Sun, moon: Moon, star: Star, shield: ShieldCheck,
   card: CreditCard, file: FileText, left: ChevronLeft, right: ChevronRight, check: Check, pin: MapPin, pause: Pause, play: Play, users: Users, mail: Mail,
-  key: KeyRound, lock: Lock, phone: Phone, message: MessageSquare,
+  key: KeyRound, lock: Lock, phone: Phone, message: MessageSquare, camera: Camera,
 };
 
 export default function Icon({ name }: { name: string }) {

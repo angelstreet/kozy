@@ -4,7 +4,7 @@ import { smoobuFetch, type SmoobuCredentials } from '../smoobu-client.js';
 import { fetchSmoobuBookings, type SmoobuReservation } from '../smoobu-sync.js';
 import { loadCredentials, ownedReservation, requireCredentials, resolveBookingId } from './access.js';
 import {
-  isDue, langFor, render, sendAtFor, skipReason,
+  isDue, isDueLate, langFor, opensDoor, render, sendAtFor, skipReason,
   type BookingForMessaging, type Lang, type MessageTemplate,
 } from './schedule.js';
 
@@ -101,7 +101,16 @@ export interface PlannedMessage {
   body: string;
 }
 
-/** Every message the templates produce for current bookings whose send time falls in [from, to]. */
+/** Bookings paid on a home's own website with a deposit: true once the guest may get the door code. */
+async function depositsOf(userId: string): Promise<Map<number, boolean>> {
+  const { rows } = await db.execute({
+    sql: `SELECT r.smoobu_id, r.status, r.deposit_status FROM booking_request r JOIN property p ON p.id = r.property_id
+          WHERE p.user_id = ? AND r.smoobu_id IS NOT NULL AND r.deposit > 0 AND r.test = 0`, args: [userId],
+  });
+  return new Map((rows as any[]).map((r) => [Number(r.smoobu_id), r.status === 'confirmed' && r.deposit_status !== null && r.deposit_status !== 'refused']));
+}
+
+/** Every message the templates produce for current bookings whose send time falls in [from, to]. `deposits`: see depositsOf. */
 export function planMessages(
   bookings: BookingForMessaging[],
   templates: MessageTemplate[],
@@ -109,6 +118,7 @@ export function planMessages(
   now: Date,
   from: Date,
   to: Date,
+  deposits: Map<number, boolean> = new Map(),
 ): PlannedMessage[] {
   const out: PlannedMessage[] = [];
   for (const b of bookings) {
@@ -116,7 +126,8 @@ export function planMessages(
     for (const t of templates) {
       if (!t.active || t.anchor === 'manual') continue;
       const at = sendAtFor(t, b);
-      const due = isDue(t, b, now);
+      const deposit = opensDoor(t) ? deposits.get(b.id) : undefined; // false: not blocked yet
+      const due = deposit === undefined ? isDue(t, b, now) : deposit && isDueLate(t, b, now);
       if (!due && (at < from || at > to)) continue;
       if (!due && at <= now) continue; // past and not due: skipped by the rules
       const lang = langFor(b);
@@ -188,10 +199,11 @@ async function loggedMessages(userId: string, status: 'sent' | 'dry_run'): Promi
 export async function previewMessages(userId: string, days = 7, now = new Date()) {
   const creds = await loadCredentials(userId);
   if (!creds) throw new Error('Smoobu API key not configured');
-  const [bookings, templates, placeholders, settings] = await Promise.all([
+  const [deposits, bookings, templates, placeholders, settings] = await Promise.all([
+    depositsOf(userId),
     currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId), getSettings(userId),
   ]);
-  const planned = planMessages(bookings, templates, placeholders, now, now, new Date(now.getTime() + days * 86400000));
+  const planned = planMessages(bookings, templates, placeholders, now, now, new Date(now.getTime() + days * 86400000), deposits);
   const [sent, tested] = await Promise.all([loggedMessages(userId, 'sent'), loggedMessages(userId, 'dry_run')]);
   const messages = planned
     .filter((m) => !sent.has(messageKey(m.bookingId, m.templateKey)))
@@ -209,10 +221,10 @@ export async function runMessaging(userId: string, now = new Date()) {
   const creds = await loadCredentials(userId);
   if (!creds) return { userId, mode: settings.mode, error: 'no Smoobu key', due: 0, sent: 0, recorded: 0, failed: 0 };
 
-  const [bookings, templates, placeholders] = await Promise.all([
-    currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId),
+  const [deposits, bookings, templates, placeholders] = await Promise.all([
+    depositsOf(userId), currentBookings(creds), loadTemplates(userId), loadPlaceholders(userId),
   ]);
-  const due = planMessages(bookings, templates, placeholders, now, now, now).filter((m) => m.due);
+  const due = planMessages(bookings, templates, placeholders, now, now, now, deposits).filter((m) => m.due);
   const alreadySent = await loggedMessages(userId, 'sent');
 
   let sent = 0, recorded = 0, failed = 0;

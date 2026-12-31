@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { contractUrl, link, load, photoUrl, send, type Contract, type Lang, type StayRequest } from './api';
+import { depositLine, Kept } from './Deposit';
 import Icon from './icons';
 import Sheet from './Sheet';
 import { day, euros, plus } from './stay';
@@ -14,7 +15,7 @@ export default function Pay({ slug, request, onChange, lang }: { slug: string; r
   const [inking, setInking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [checking, setChecking] = useState((link.paid && r.paying && r.status === 'approved') || r.status === 'booking');
+  const [checking, setChecking] = useState((link.paid && r.paying && r.status === 'approved') || r.status === 'booking' || (link.paid && !!r.held?.checking && !!r.held.retry));
 
   const path = `/requests/${link.token}`;
   const read = () => load<Contract>(slug, `${path}/contract`).then(setContract).catch(() => setError(T('Le contrat ne s’affiche pas. Rechargez la page.', 'The contract does not load. Reload the page.')));
@@ -62,6 +63,16 @@ export default function Pay({ slug, request, onChange, lang }: { slug: string; r
     if (done.request) onChange(done.request);
   };
 
+  const block = async () => {
+    setBusy(true); setError('');
+    const a = await send(slug, `${path}/deposit/pay`, {});
+    if (a.url) { location.href = a.url; return; }
+    setBusy(false);
+    if (a.error) { fail(a); return; }
+    const done = await send(slug, `${path}/check`, {});
+    if (done.request) onChange(done.request);
+  };
+
   const row = (icon: string, what: string, detail: string) => <li key={what}><Icon name={icon} /><span>{what}</span><span>{detail}</span></li>;
   const signature = <div><span className={`sig ${inking ? 'ink' : ''}`} aria-hidden="true">{contract?.name}</span></div>;
   const sheet = open && contract && (
@@ -78,19 +89,26 @@ export default function Pay({ slug, request, onChange, lang }: { slug: string; r
       <p className="mut" style={{ marginTop: 8 }}>{T('Quelques secondes, gardez cette page ouverte', 'A few seconds, keep this page open')}</p></div>;
   }
   if (r.status !== 'approved') {
-    const done = r.status === 'confirmed';
+    const done = r.status === 'confirmed', retry = !!r.held?.retry;
     return (
-      <div className="wrap narrow enter" role="status"><div className="tile"><Icon name={done ? 'check' : 'clock'} /></div>
-        <h1>{done ? `${T('Réservation confirmée', 'Booking confirmed')}, ${r.first_name}` : T('Votre réservation est en cours', 'Your booking is in progress')}</h1>
+      <div className="wrap narrow enter" role="status"><div className="tile"><Icon name={retry ? 'shield' : done ? 'check' : 'clock'} /></div>
+        <h1>{retry ? T('Il reste la caution à bloquer', 'One step left: the deposit') : done ? `${T('Réservation confirmée', 'Booking confirmed')}, ${r.first_name}` : T('Votre réservation est en cours', 'Your booking is in progress')}</h1>
         <p className="mut" style={{ marginTop: 8 }}>{r.home} · {dates} · {euros(r.total, lang)}</p>
+        {retry && <div className="card">
+          <h2>{T('Caution', 'Deposit')} · {euros(r.deposit, lang)}</h2>
+          <p className="mut">{T('Votre carte l’a refusée. Bloquée, pas débitée.', 'Your card refused it. Held, not charged.')}</p>
+          <button className="btn" disabled={busy} onClick={block}><Icon name="lock" />{T('Bloquer avec une autre carte', 'Hold with another card')}</button>
+          {error && <p className="bad" role="alert">{error}</p>}
+        </div>}
         <div className="card">{done ? <>
           <h2>{T('La suite', 'What happens next')}</h2>
           <ul className="rows">
             {row('mail', T('Contrat et confirmation', 'Contract and confirmation'), T('par e-mail', 'by email'))}
-            {r.deposit > 0 && row('shield', `${T('Caution bloquée', 'Deposit held')} · ${euros(r.deposit, lang)}`, day(plus(r.from, -1), lang))}
+            {r.deposit > 0 && row('shield', `${T('Caution', 'Deposit')} · ${euros(r.deposit, lang)}`, depositLine(r, lang))}
             {row('key', T('Infos d’arrivée', 'Arrival details'), T('avant l’arrivée', 'before arrival'))}
-            {r.deposit > 0 && row('check', T('Caution libérée', 'Deposit released'), day(plus(r.to, 1), lang))}
+            {r.held?.status === null && row('check', T('Caution libérée', 'Deposit released'), day(plus(r.to, 1), lang))}
           </ul>
+          <Kept slug={slug} request={r} lang={lang} />
           <a className="btn sec" href={contractUrl(slug)}><Icon name="file" />{T('Télécharger le contrat', 'Download the contract')}</a>
         </> : <p>{T('La confirmation arrive par e-mail', 'The confirmation comes by email')}</p>}</div>
       </div>

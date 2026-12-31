@@ -1,7 +1,7 @@
 # Booking sites: one website per home (plan, 2026-12-31)
 
 **Goal (owner):** each home gets its own Kozy website where guests book and pay without Airbnb or Booking.com.
-**Status:** deposit, contract, price, approval step and refund rule agreed by the owner. Only the mockup exists; nothing is built, bought or connected.
+**Status:** deposit, contract, price, approval step and refund rule agreed by the owner. Steps 1 to 5 are built, with Stripe test payments. Both sites are still off.
 
 ## How it works
 
@@ -111,9 +111,13 @@ Each step is its own pull request. Steps 4 and 5 touch payments: independent rev
    Real payments need the owner's user id in `STRIPE_OWNERS`: all the money goes to one Stripe account until step 7.
    A booking that stays stuck can be stopped by cancelling it in Smoobu: the card is released, or the money paid back.
    Not built: refunds and cancellations of a confirmed booking. For now the owner does them in Stripe and in Smoobu.
-5. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner.
+5. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner. **Built** (`backend/src/sites/deposit.ts`), in the
+   ten-minute run. Paris time: blocked the day before arrival at 08:00, owner reminded on departure day at 18:00, released the day after at 18:00. A block is
+   made again in its last 24 hours; for a short time both blocks are on the card. If the card refuses, the guest can use another card, and the
+   owner can send the door code without a deposit. A message with the door code waits, then goes out late. A kept part is taken once; Stripe frees the rest.
+   Not built: a booking cancelled or moved in Smoobu after the block is only seen when the block is renewed (release it by hand), and paying back a kept part (by hand in Stripe).
 6. **Go live.** Real Stripe account and `STRIPE_OWNERS`, the pool's safety text and the home's address in the contract, guest messages
-   for Smoobu's "Direct booking" channel only once the door code waits for the deposit, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
+   for Smoobu's "Direct booking" channel (the door code now waits for the deposit), one real booking by the owner, then refund it. Then Leboncoin, the flat first.
 7. **Later, other Kozy owners.** Stripe Connect, so each owner is paid directly. Kozy then has the legal duties of a platform (L324-2-1).
 
 ### Technical notes

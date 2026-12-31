@@ -133,6 +133,13 @@ export function formatTime(time: string, lang: Lang): string {
   return `${Number(h)}h${m && m !== '00' ? m : ''}`;
 }
 
+/** Does this message let the guest in? Then it waits for the deposit of a booking made on the home's own website. */
+export const opensDoor = (t: MessageTemplate) => t.anchor === 'arrival' || /\[k_access\]/.test(`${t.body.fr}${t.body.en}`);
+
+/** Such a message once the deposit is there: however late, until the day of departure. */
+export const isDueLate = (t: MessageTemplate, b: BookingForMessaging, now: Date) =>
+  t.active && t.anchor !== 'manual' && !skipReason(b) && now >= sendAtFor(t, b) && now < parisToUtc(b.departure, '12:00');
+
 /**
  * Fill {first_name} {guest_name} {arrival} {departure} {checkin} {checkout} {guests}
  * {adults} {children} {nights} and the
