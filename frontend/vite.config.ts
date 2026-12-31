@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { VitePWA } from 'vite-plugin-pwa';
 import { demoBackend } from './demo-backend';
+import { appVersion } from './app-version';
+
+const base = process.env.VITE_BASE_PATH || '/kozy/';
 
 // The dev server proxies to the API, which has no sign-in without CLERK_SECRET_KEY: stay on this machine then.
 // A config hook, so that it also wins over `--host` on the command line.
@@ -41,6 +44,7 @@ export default defineConfig({
     localOnlyWithoutClerk(),
     demoBackend(),
     react(),
+    appVersion(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.svg', 'favicon.png', 'apple-touch-icon.png', 'pwa-icon-192.png', 'pwa-icon-512.png'],
@@ -48,12 +52,13 @@ export default defineConfig({
         name: 'Kozy - Property Management',
         short_name: 'Kozy',
         description: 'Property management dashboard',
-        theme_color: '#0D7A68',
+        theme_color: '#FFFFFF', // Android's top and bottom bars: the colour of the page, like index.html
         background_color: '#FFFFFF',
         display: 'standalone',
         orientation: 'portrait',
-        start_url: '/kozy/',
-        scope: '/kozy/',
+        start_url: '/kozy/', // also the installed app's identity: a change would make it another app
+        // Must cover every page: Android shows a browser bar on any address outside it. Online, the pages are at the root.
+        scope: base,
         icons: [
           { src: 'pwa-icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
@@ -63,7 +68,7 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         globIgnores: ['**/demo-*', '**/site-*', 'site.html'], // only downloaded by those who open them
-        navigateFallbackDenylist: [/\/site\//, /\/api\//], // a booking website is not a page of the app
+        navigateFallbackDenylist: [/\/site\//, /\/api\//, /\/kozy\.apk$/, /\/\.well-known\//], // not pages of the app
         // No API answers here: this cache does not know who is signed in. See src/lib/dataCache.ts.
       }
     }),
@@ -78,7 +83,7 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },
   },
-  base: process.env.VITE_BASE_PATH || '/kozy/',
+  base,
   server: {
     port: 3002,
     host: true,

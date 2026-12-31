@@ -2,11 +2,13 @@ import { NavLink } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useApp } from '@/contexts/AppContext';
 import { t } from '@/i18n';
+import { useUpdateStatus } from '@/lib/appVersion';
 import { ownerNav, cleanerNav } from './navItems';
 
 export default function BottomNav() {
   const { role } = useAuth();
   const { lang } = useApp();
+  const update = useUpdateStatus() === 'available';
   const tabs = (role === 'owner' ? ownerNav : cleanerNav).filter(i => !i.desktopOnly);
 
   return (
@@ -17,6 +19,9 @@ export default function BottomNav() {
         }>
           <span className="relative">
             <Icon size={20} strokeWidth={1.75} aria-hidden />
+            {update && to === '/more' && (
+              <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-accent" role="img" aria-label={lang === 'fr' ? 'Mise à jour disponible' : 'Update available'} />
+            )}
           </span>
           {t(label, lang)}
         </NavLink>

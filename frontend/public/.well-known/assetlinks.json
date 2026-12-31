@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.angelstreet.kozy",
+      "sha256_cert_fingerprints": ["63:47:9B:97:27:23:76:66:80:9C:1C:2D:06:17:9B:33:83:D4:D5:B4:6B:E1:2F:D0:E0:5B:FC:F0:1F:43:E8:CF"]
+    }
+  }
+]
