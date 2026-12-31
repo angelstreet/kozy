@@ -107,7 +107,7 @@ export async function priceDetails(userId: string, home: Home, input: Record<str
     result: {
       property: home.name, currency: 'EUR', sending_to_smoobu: await pushMode(home.id), settings: settingsText(p),
       nights: all.slice(0, MAX_NIGHTS).map((n) => ({
-        date: n.date, state: state(n), price: n.now.price, starts_from: n.now.base, start_is: n.now.from_last_year ? 'last year’s price that night' : 'the usual price of this home',
+        date: n.date, state: state(n), price: n.now.price, starts_from: n.now.base, start_is: n.now.from_year_end ? 'what the Christmas weeks sold for over the last three years' : n.now.from_last_year ? 'last year’s price that night' : 'the usual price of this home',
         steps: Object.fromEntries(n.now.steps), paid_last_year: n.last_year, min_stay: n.now.min_stay ?? n.shown_min_stay,
       })),
       ...(all.length > MAX_NIGHTS ? { note: `Only the first ${MAX_NIGHTS} nights are shown.` } : {}),

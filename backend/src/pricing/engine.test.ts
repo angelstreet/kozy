@@ -18,7 +18,7 @@ const nightly = (from: string, count: number, price: (date: string) => number | 
 const rails = { base: 100, min: 50, max: 300 };
 const open = (from: string, count: number): CalendarNight[] => days(from, count).map((date) => ({ date, available: true }));
 const flat = (over: Partial<Model> = {}): Model => ({
-  base: Array(12).fill(100), weekend: 1, rates: new Map(), paidWeekend: 1, filling: Array(12).fill(null), distance: { late: 0.15, early: 0.05 }, nights: 400, uses: new Map(), lost: new Map(), ...over,
+  base: Array(12).fill(100), weekend: 1, rates: new Map(), yearEnd: new Map(), paidWeekend: 1, filling: Array(12).fill(null), distance: { late: 0.15, early: 0.05 }, nights: 400, uses: new Map(), lost: new Map(), ...over,
 });
 const only = (index: number, value: number, rest: number | null) => Array.from({ length: 12 }, (_, m) => (m === index ? value : rest)) as any[];
 
@@ -623,4 +623,29 @@ test('last year: an odd cheap weekend is not called dear, an early booking then 
   assert.ok(early.price >= 200, JSON.stringify(early));
   const half = one(nightly('2026-01-01', 364, (d) => (d === '2026-08-15' ? 104.5 : 100)), '2026-12-31', '2027-08-14');
   assert.equal(half.base, half.last_year);
+});
+
+test('Christmas weeks kept by the owner last year start from the Christmases that sold, not from ordinary December', () => {
+  const today = '2026-12-31';
+  // December sells at 55. Christmas 2024 sold at 100; those of 2025 and 2026 were blocked.
+  const ordinary = nightly('2024-11-01', 780, (d) => (d.slice(5) >= '12-20' || d.slice(5) <= '01-02' ? null : 55));
+  const blocks = [{ checkin: '2025-12-20', checkout: '2026-01-03', price: 0 }, { checkin: '2026-12-20', checkout: '2027-01-03', price: 0 }];
+  const priced = (extra: Stay[]) => {
+    const nights = priceNights({ today, calendar: open(today, 365), model: learn({ today, stays: [...ordinary, ...blocks, ...extra] }), rails });
+    return (d: string) => nights.find((n) => n.date === d)!;
+  };
+  const without = priced([]), sold = priced(nightly('2024-12-20', 14, () => 100));
+  assert.equal(without('2027-12-28').from_year_end, false);
+  near(without('2027-12-28').base, 55, 2);
+  assert.equal(sold('2027-12-28').from_year_end, true);
+  near(sold('2027-12-28').base, 100, 3);
+  // Nothing else of the year moves.
+  assert.deepEqual([sold('2027-12-19').price, sold('2027-06-15').price], [without('2027-12-19').price, without('2027-06-15').price]);
+  // Two nights are no Christmas season.
+  assert.equal(priced(nightly('2024-12-27', 2, () => 100))('2027-12-28').from_year_end, false);
+  // A fourth winter back no longer counts.
+  near(priced([...nightly('2023-12-20', 14, () => 50), ...nightly('2024-12-20', 14, () => 100)])('2027-12-28').base, 100, 3);
+  // The same night sold last year still comes first.
+  const again = priced([...nightly('2024-12-20', 14, () => 100), ...nightly('2026-12-29', 1, () => 80)]);
+  assert.deepEqual([again('2027-12-28').base, again('2027-12-28').from_year_end], [80, false]);
 });

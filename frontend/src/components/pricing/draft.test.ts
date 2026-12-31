@@ -9,9 +9,9 @@ const saved: Settings = {
   rules: { room: 20, month: 10, pace: 8, busy: 8, holiday: 10, weekend: 0, late: null, early: null, gap: 10 }, dates: [], stays: { weekend: null, gaps: 0, late: false },
 };
 const night = (date: string, over: Partial<Night> = {}, price = 100): Night => ({
-  date, free: true, sold: false, shown_min_stay: 3, last_year: null, now: { price, min_stay: 3, base: price, from_last_year: true, steps: [] }, ...over,
+  date, free: true, sold: false, shown_min_stay: 3, last_year: null, now: { price, min_stay: 3, base: price, from_last_year: true, from_year_end: false, steps: [] }, ...over,
 });
-const to = (price: number, min_stay = 3) => ({ price, min_stay, base: 100, from_last_year: true, steps: [] });
+const to = (price: number, min_stay = 3) => ({ price, min_stay, base: 100, from_last_year: true, from_year_end: false, steps: [] });
 
 test('only what differs is saved; a value put back leaves nothing', () => {
   assert.equal(changesOf(saved, {}), null);

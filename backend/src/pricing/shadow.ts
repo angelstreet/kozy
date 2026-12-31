@@ -3,7 +3,7 @@ import { decryptApiKey } from '../encryption.js';
 import { loadCredentials } from '../messaging/access.js';
 import { readNights } from '../routes/calendar.js';
 import { BOOKING_HISTORY_MS, fetchBookingHistory, type BookingHistory } from '../smoobu-sync.js';
-import { HISTORY_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
+import { YEAR_END_DAYS, learn, priceNights, railsFromLastYear, railsFromPrices, type CalendarNight, type CancelledStay, type Rails, type Reason, type Season, type Stay } from './engine.js';
 import type { DateRule } from './dates.js';
 import { readRules, type Rules } from './rules.js';
 import { readStays, type Stays } from './stays.js';
@@ -149,7 +149,7 @@ async function readPriceLabs(userId: string, apartment: number, today: string, u
  * ahead of last year's at the same distance is the pace.
  */
 async function staysOf(propertyId: number, today: string, history: BookingHistory | null): Promise<{ stays: Stay[]; cancelled?: CancelledStay[] }> {
-  const from = addDays(today, -HISTORY_DAYS), until = addDays(today, HORIZON_NIGHTS);
+  const from = addDays(today, -YEAR_END_DAYS), until = addDays(today, HORIZON_NIGHTS);
   const rows = (await db.execute({
     sql: `SELECT reference_id, checkin_date, checkout_date, price FROM booking
           WHERE property_id = ? AND (status IS NULL OR status != 'cancelled') AND checkout_date > ? AND checkin_date < ?
@@ -207,7 +207,7 @@ export async function buildShadow(userId: string, property: { id: number; smoobu
   if (calendar instanceof Response) throw new ShadowError('smoobu_refused', 502);
   if (!calendar.length) throw new ShadowError('no_prices', 409);
 
-  const from = addDays(today, -HISTORY_DAYS);
+  const from = addDays(today, -YEAR_END_DAYS);
   // The booking table does not keep the day a stay was booked, and can miss stays, future ones above all: both are read
   // from Smoobu here. When that fails, what was read earlier the same day is used again: it is the reservations that are
   // kept, not the prices, so that a new range or fee still counts. With neither, the prices still come out from the
