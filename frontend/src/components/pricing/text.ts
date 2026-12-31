@@ -6,7 +6,7 @@ const STEPS: Record<StepKey, [string, string]> = {
   weekend: ['Weekend', 'Week-end'], full_month: ['Full month last year', 'Mois rempli l’an dernier'], quiet_month: ['Quiet month last year', 'Mois calme l’an dernier'],
   ahead: ['Selling fast', 'Se vend vite'], behind: ['Selling slowly', 'Se vend lentement'], holiday: ['Public holiday', 'Jour férié'],
   last_minute: ['Last minute', 'Dernière minute'], far_out: ['Far ahead', 'Longtemps avant'], in_time: ['No last-minute cut', 'Sans rabais de dernière minute'],
-  gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'], floor: ['At your lowest', 'À votre plus bas'], ceiling: ['At your highest', 'À votre plus haut'],
+  gap: ['Short gap', 'Petit creux'], busy: ['Busy weeks', 'Semaines chargées'], shown: ['Not under Smoobu’s price', 'Pas sous le prix de Smoobu'], floor: ['At your lowest', 'À votre plus bas'], ceiling: ['At your highest', 'À votre plus haut'],
   own_price: ['Your own price', 'Votre prix'], own_percent: ['Your dates', 'Vos dates'], weekend_extra: ['Weekend extra', 'Supplément week-end'], room: ['Kept near last year', 'Gardé près de l’an dernier'],
 };
 

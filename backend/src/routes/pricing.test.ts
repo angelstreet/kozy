@@ -233,8 +233,8 @@ test('the history shapes the price: a dear month stays dear', async () => {
   const year = Number(today.slice(0, 4)) - 1;
   for (let m = 1; m <= 12; m++) {
     const mm = String(m).padStart(2, '0');
-    await db.execute({ sql: 'INSERT INTO booking (property_id, checkin_date, checkout_date, price, status) VALUES (1, ?, ?, ?, NULL)',
-      args: [`${year}-${mm}-01`, `${year}-${mm}-21`, m === 7 ? 4000 : 2000] });
+    for (const [from, to] of [['01', '11'], ['11', '21']]) await db.execute({ sql: 'INSERT INTO booking (property_id, checkin_date, checkout_date, price, status) VALUES (1, ?, ?, ?, NULL)',
+      args: [`${year}-${mm}-${from}`, `${year}-${mm}-${to}`, m === 7 ? 2000 : 1000] });
   }
   await db.execute({ sql: "INSERT INTO booking (property_id, checkin_date, checkout_date, price, status) VALUES (1, ?, ?, 90000, 'cancelled')",
     args: [`${year}-03-01`, `${year}-03-21`] });
