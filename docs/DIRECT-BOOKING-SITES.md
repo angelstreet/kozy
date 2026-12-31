@@ -1,16 +1,20 @@
 # Booking sites: one website per home (plan, 2026-12-31)
 
 **Goal (owner):** each home gets its own Kozy website where guests book and pay without Airbnb or Booking.com.
-**Status:** deposit, contract and price agreed by the owner; the request step below is proposed. Only the mockup exists; nothing is built, bought or connected.
+**Status:** deposit, contract, price, approval step and refund rule agreed by the owner. Only the mockup exists; nothing is built, bought or connected.
 
 ## How it works
 
 1. A guest opens `<home>.mykozy.online`, picks free dates and sees the full price.
-2. They read and sign the contract in two clicks, then enter their card. The amount is blocked, not taken.
-3. The owner accepts within 24 hours, as on Airbnb. Kozy then takes the money and creates the booking in Smoobu, which closes the dates on Airbnb and Booking.com.
-4. The signed contract and receipt go out by email.
-5. The day before arrival, the deposit is blocked on the card. The door code is sent only once it is.
-6. After departure, the cleaner's photos show any damage. The owner releases the deposit or keeps a part.
+2. They send a request with their details. **Nothing is paid and no card is asked.** The page says the owner answers within 24 hours.
+3. The owner gets an email with the guest, dates and total, and two buttons: approve or decline.
+4. The guest gets the answer by email. Declined: nothing was charged. Approved: a link to sign the contract (two clicks) and pay.
+5. Once paid, Kozy creates the booking in Smoobu, which closes the dates on Airbnb and Booking.com, and emails the contract and receipt.
+6. The day before arrival, the deposit is blocked on the card. The door code is sent only once it is.
+7. After departure, the cleaner's photos show any damage. The owner releases the deposit or keeps a part.
+
+No answer after 24 hours: the request ends and the guest is told by email (proposed). After approval the guest has 24 hours to pay, then the
+link ends (proposed). Until payment, Airbnb or Booking.com can still sell the dates, so Kozy checks them again before taking the money.
 
 The home page follows Airbnb's order: photos, facts, score, highlights, bedrooms, amenities, map, host, things to know.
 One page design serves every home. Only the photos, texts, amenities, rules and prices change.
@@ -91,21 +95,24 @@ longer stays, make a new block before the old one ends, or ask Stripe for 30-day
 
 ## Build order
 
-Each step is its own pull request. Steps 3 and 4 touch payments: independent review first.
+Each step is its own pull request. Steps 4 and 5 touch payments: independent review first.
 
 1. **Site content.** Tables for the site, photos and rules; Airbnb import; "Website" page in Kozy to edit, preview and turn on.
-2. **Public site.** Address to home, listing page, live prices and free dates. Read only: guests can look, not book.
-3. **Booking and payment (Stripe test mode).** Block the card, check the dates again, create the Smoobu booking, then take the
-   money. If the dates are gone, the card is released: nobody pays for a taken home. Contract PDF and emails.
-4. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner.
-5. **Go live.** Real Stripe account, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
-6. **Later, other Kozy owners.** Stripe Connect, so each owner is paid directly. Kozy then has the legal duties of a platform (L324-2-1).
+2. **Public site.** Address to home, listing page, live prices and free dates. Read only: guests can look, not book. Light by default; the guest can switch to dark and the choice is kept.
+3. **Requests.** Request form, email to the owner, approve or decline page, answer to the guest, 24-hour limit. No payment yet.
+4. **Contract and payment (Stripe test mode).** Sign, block the card, check the dates again, create the Smoobu booking, then take
+   the money. If the dates are gone, the card is released: nobody pays for a taken home. Contract PDF and receipt.
+5. **Deposit.** Block, renew, release, keep a part; door code waits for it; screen for the owner.
+6. **Go live.** Real Stripe account, one real booking by the owner, then refund it. Then Leboncoin, the flat first.
+7. **Later, other Kozy owners.** Stripe Connect, so each owner is paid directly. Kozy then has the legal duties of a platform (L324-2-1).
 
 ### Technical notes
 
 - New code in `backend/src/sites/` and `backend/src/routes/sites.ts`; `/api/site/*` is public, limited in rate, and never returns the exact
   address, the door code or another guest's data.
 - Reuse the checks in `create()` of `routes/calendar.ts` (live dates, then Smoobu). Move them to a shared function.
+- The buttons in the owner's email open a Kozy page that asks to confirm: mail programs open links by themselves, so a link alone must
+  never approve or decline. Links are single use, tied to one request and expire.
 - The server calculates the price; the browser's amount is never trusted. Stripe events are verified and safe to receive twice.
 - If the payment fails after Smoobu accepted, cancel that booking and alert the owner.
 - Photos: file storage, not the database (cleaning photos are in it today and are much smaller in number).
@@ -115,13 +122,14 @@ Each step is its own pull request. Steps 3 and 4 touch payments: independent rev
 
 | Question | Proposed |
 |---|---|
+| Websites | Agreed: one separate website per home |
 | Address | `villa-miami` and `t2-balcon` on `mykozy.online` |
 | Deposit | Agreed: 500 euros villa, 150 euros flat, from the day before arrival to the day after departure |
 | Direct price | Agreed: 10 % under Smoobu |
 | Contract | Agreed: signed on the page before the card, in two clicks |
-| Accepting guests | Proposed: the owner accepts each request within 24 hours |
-| Payment | In full when the owner accepts |
-| Cancellation | Full refund until 30 days before, then none |
+| Accepting guests | Agreed: the owner approves or declines by email within 24 hours |
+| Payment | Agreed: only after approval. Proposed: in full, within 24 hours |
+| Cancellation | Agreed: full refund only until 1 month before arrival |
 | Stripe | The owner opens the account: identity and bank details needed |
 
 ## Sources
