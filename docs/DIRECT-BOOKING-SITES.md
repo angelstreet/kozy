@@ -1,17 +1,18 @@
 # Booking sites: one website per home (plan, 2026-12-31)
 
 **Goal (owner):** each home gets its own Kozy website where guests book and pay without Airbnb or Booking.com.
-**Status:** proposed. Only the mockup exists; nothing is built, bought or connected.
+**Status:** deposit, contract and price agreed by the owner; the request step below is proposed. Only the mockup exists; nothing is built, bought or connected.
 
 ## How it works
 
 1. A guest opens `<home>.mykozy.online`, picks free dates and sees the full price.
-2. They read and sign the contract, then pay by card.
-3. Kozy creates the booking in Smoobu, which closes the dates on Airbnb and Booking.com.
+2. They read and sign the contract in two clicks, then enter their card. The amount is blocked, not taken.
+3. The owner accepts within 24 hours, as on Airbnb. Kozy then takes the money and creates the booking in Smoobu, which closes the dates on Airbnb and Booking.com.
 4. The signed contract and receipt go out by email.
 5. The day before arrival, the deposit is blocked on the card. The door code is sent only once it is.
 6. After departure, the cleaner's photos show any damage. The owner releases the deposit or keeps a part.
 
+The home page follows Airbnb's order: photos, facts, score, highlights, bedrooms, amenities, map, host, things to know.
 One page design serves every home. Only the photos, texts, amenities, rules and prices change.
 
 ## Address
@@ -33,7 +34,7 @@ One page design serves every home. Only the photos, texts, amenities, rules and 
 - Import only the owner's own listings. Original photo files are better when available.
 - Leave out photos with maps, QR codes, screenshots or people.
 - Show the Airbnb score with its source. Do not copy guests' reviews.
-- **To correct first:** the two sources disagree on the villa's capacity (9 on Airbnb, 13 in Smoobu). Smoobu says both homes are
+- **To correct first:** the villa takes 9 adults and 3 children (owner). Airbnb says 9 guests and Smoobu 13: align both. Smoobu says both homes are
   wheelchair accessible, and Airbnb lists a shared pool and beach access for the villa: check all three.
 
 ## Deposit
@@ -49,7 +50,8 @@ One page design serves every home. Only the photos, texts, amenities, rules and 
 longer stays, make a new block before the old one ends, or ask Stripe for 30-day holds: they need special pricing [3].
 
 - No block, no door code: Kozy already sends that message, so it can wait for the deposit.
-- Released automatically 2 days after departure, unless the owner acts. Reminder to the owner before that.
+- Amounts (owner): 500 euros villa, 150 euros flat.
+- Released automatically 1 day after departure, unless the owner acts. Reminder to the owner before that.
 - Keeping a part needs an amount, a reason and photos. The guest receives them.
 - Damage above the deposit is claimed with the contract. The contract can also require the guest's own insurance [4].
 - Airbnb's host cover does not apply to these bookings.
@@ -61,6 +63,8 @@ longer stays, make a new block before the old one ends, or ask Stripe for 30-day
 - French law wants every holiday let offer and contract in writing, with the price and a description of the home (Code du tourisme, L324-2).
 - Content [5]: both parties, address, dates and times, price and payment, deposit (amount, method, return date), tourist tax,
   registration number, maximum guests, pets, cancellation, inventory. We add house rules, parties, noise and pool safety.
+- **Two clicks (owner: fewer than three):** "Read and sign" opens one page with every term, "Sign" at the bottom signs it. The name comes
+  from the booking form. No account, no download, no outside signing service.
 - Kozy fills it in, records the acceptance (name, time, version of the text) and emails the PDF. Have the template checked once by a professional.
 
 ## Before the first site goes live
@@ -112,9 +116,11 @@ Each step is its own pull request. Steps 3 and 4 touch payments: independent rev
 | Question | Proposed |
 |---|---|
 | Address | `villa-miami` and `t2-balcon` on `mykozy.online` |
-| Deposit | 800 euros villa, 300 euros flat |
-| Direct price | 10 % under Smoobu |
-| Payment | In full at booking |
+| Deposit | Agreed: 500 euros villa, 150 euros flat, from the day before arrival to the day after departure |
+| Direct price | Agreed: 10 % under Smoobu |
+| Contract | Agreed: signed on the page before the card, in two clicks |
+| Accepting guests | Proposed: the owner accepts each request within 24 hours |
+| Payment | In full when the owner accepts |
 | Cancellation | Full refund until 30 days before, then none |
 | Stripe | The owner opens the account: identity and bank details needed |
 
