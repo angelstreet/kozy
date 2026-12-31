@@ -47,8 +47,8 @@ export function contractOf(r: any, content: SiteContent, lang: Lang, today: stri
         [T('Dégâts', 'Damage'), T('Retenus sur la caution, avec photos', 'Taken from the deposit, with photos')]] as [string, string][] : []),
       [T('Annulation', 'Cancellation'), free ? T(`Remboursement total jusqu’au ${day(free)}, aucun ensuite`, `Full refund until ${day(free)}, none after`)
         : T('Arrivée dans moins d’un mois : aucun remboursement', 'Arrival within a month: no refund')],
-      ...(content.pool && content.pool !== 'none' ? [[T('Piscine', 'Pool'), T(`Sécurité : ${POOL[content.pool][0]}, à remettre en service après chaque baignade. Un adulte surveille les enfants en permanence.`,
-        `Safety: ${POOL[content.pool][1]}, to be put back in use after each swim. An adult watches children at all times.`)] as [string, string]] : []),
+      ...(content.pool && content.pool !== 'none' ? [[T('Piscine', 'Pool'), T(`Sécurité : ${POOL[content.pool][0]}, à refermer ou réactiver après chaque baignade. Un adulte surveille les enfants en permanence.`,
+        `Safety: ${POOL[content.pool][1]}, to be closed or switched back on after each swim. An adult watches children at all times.`)] as [string, string]] : []),
       ...(content.rules.length ? [[T('Règlement', 'House rules'), content.rules.map((x) => x[lang]).join(', ')] as [string, string]] : []),
     ],
   };
