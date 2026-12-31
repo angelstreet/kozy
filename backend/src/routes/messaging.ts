@@ -5,6 +5,7 @@ import {
   getSettings, loadPlaceholders, loadTemplates, previewMessages, replyToBooking, runMessaging, runMessagingForAll,
   savePlaceholder, saveSettings, type MessagingMode,
 } from '../messaging/engine.js';
+import { runRequests } from '../sites/requests.js';
 import { MessagingError } from '../messaging/access.js';
 import { getThread, listConversations, sendManualReply } from '../messaging/inbox.js';
 
@@ -26,7 +27,9 @@ function hasCronSecret(provided: string | undefined): boolean {
 
 router.post('/api/messaging/run', async (c) => {
   if (!hasCronSecret(c.req.header('Authorization')?.replace(/^Bearer /, ''))) return c.json({ error: 'Unauthorized' }, 401);
-  return c.json({ results: await runMessagingForAll() });
+  // The scheduler's ten-minute tick also serves the requests of the booking websites; neither may stop the other.
+  const requests = await runRequests().catch((e) => { console.error(`booking requests: ${e?.name}`); return null; });
+  return c.json({ results: await runMessagingForAll(), requests });
 });
 
 // Smoobu webhook (newReservation, updateReservation, cancelReservation, newMessage, ...).

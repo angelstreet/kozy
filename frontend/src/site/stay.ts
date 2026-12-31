@@ -45,6 +45,10 @@ export const euros = (n: number, lang: Lang) =>
 export const day = (date: string, lang: Lang, o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
   new Intl.DateTimeFormat(LOCALE[lang], { timeZone: 'UTC', ...o }).format(new Date(date));
 
+/** A deadline, on the clock of the home. */
+export const moment = (iso: string, lang: Lang) =>
+  new Intl.DateTimeFormat(LOCALE[lang], { timeZone: 'Europe/Paris', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+
 /** villa-miami.mykozy.online, or /site/villa-miami on any other address. */
 export function slugOf({ hostname, pathname }: { hostname: string; pathname: string }): string {
   return pathname.match(/\/site\/([a-z0-9-]+)/)?.[1] ?? hostname.match(/^([a-z0-9-]+)\.mykozy\.online$/)?.[1] ?? '';

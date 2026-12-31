@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, ChevronLeft, ExternalLink, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, Clock, ExternalLink, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import { apiFetch } from '@/api';
 import { API_BASE } from '@/apiBase';
 import FormField from '@/components/FormField';
@@ -59,6 +59,39 @@ export default function WebsitePage() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="card p-4 space-y-4"><h2 className="section-title">{title}</h2>{children}</section>;
+}
+
+interface Asked { id: string; status: keyof typeof STATES; test: boolean; name: string; from: string; to: string; total: number; page: string }
+const STATES = {
+  pending: { fr: 'À répondre', en: 'To answer', icon: Clock }, approved: { fr: 'Acceptée', en: 'Approved', icon: Check },
+  declined: { fr: 'Refusée', en: 'Declined', icon: X }, expired: { fr: 'Sans réponse', en: 'Not answered', icon: X }, lapsed: { fr: 'Non payée', en: 'Not paid', icon: X },
+};
+
+/** Who asked to stay; a row opens the same page as the email. */
+function Requests({ id, fr }: { id: number; fr: boolean }) {
+  const [asked, setAsked] = useState<Asked[] | null | 'failed'>(null);
+  useEffect(() => {
+    apiFetch(`/properties/${id}/site/requests`).then(async (r) => { if (!r.ok) throw new Error(); setAsked((await r.json()).requests); }).catch(() => setAsked('failed'));
+  }, [id]);
+  if (asked === 'failed') return <p className="text-sm text-danger">{fr ? 'Les demandes n’ont pas pu être chargées.' : 'The requests could not be loaded.'}</p>;
+  if (!asked?.length) return null;
+  const root = API_BASE.replace(/\/api$/, '');
+  const day = (d: string) => new Date(d).toLocaleDateString(fr ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return (
+    <Section title={fr ? 'Demandes' : 'Requests'}>
+      <ul className="divide-y divide-line">{asked.map((r) => {
+        const state = STATES[r.status], Shape = state.icon;
+        return (
+          <li key={r.id}><a href={`${root}${r.page}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 min-h-[44px] text-sm whitespace-nowrap">
+            <span className="flex-1 min-w-0 truncate font-semibold" title={r.name}>{r.name}{r.test && <span className="text-muted font-normal"> · test</span>}</span>
+            <span className="text-muted">{day(r.from)} – {day(r.to)}</span>
+            <span className="hidden sm:inline tabular-nums w-16 text-right">{r.total} €</span>
+            <span className={`flex items-center gap-1 sm:w-28 ${r.status === 'pending' ? 'text-accent font-semibold' : 'text-muted'}`}><Shape size={16} aria-hidden />{state[fr ? 'fr' : 'en']}</span>
+          </a></li>
+        );
+      })}</ul>
+    </Section>
+  );
 }
 
 function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
@@ -199,6 +232,7 @@ function Editor({ id, name, fr }: { id: number; name: string; fr: boolean }) {
         <button className="btn-secondary" disabled={!!busy} onClick={turn}>{saved.enabled ? T('Mettre hors ligne', 'Take offline') : changed ? T('Enregistrer et mettre en ligne', 'Save and put online') : T('Mettre en ligne', 'Put online')}</button>
       </section>
     )}
+    {saved && <Requests id={id} fr={fr} />}
     <fieldset disabled={busy === 'save'} className="space-y-4 min-w-0">
     <Section title={T('Adresse et prix', 'Address and prices')}>
       <FormField label={T('Adresse du site', 'Website address')} value={draft.slug} maxLength={40} onValue={(v) => set({ slug: v.toLowerCase() })} />
