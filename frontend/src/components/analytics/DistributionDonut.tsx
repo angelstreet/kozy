@@ -1,5 +1,6 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { DistributionDatum } from './types';
+import { tooltipLine, tooltipProps } from './chartTooltip';
 
 type Props = {
   data: DistributionDatum[];
@@ -32,8 +33,9 @@ export default function DistributionDonut({ data, total, fmt }: Props) {
               ))}
             </Pie>
             <Tooltip
-              formatter={(value?: number, name?: string) => [fmt(value ?? 0), name ?? '']}
-              contentStyle={{ background: '#111827', border: '1px solid #374151', borderRadius: 8, fontSize: 12 }}
+              {...tooltipProps}
+              formatter={(value?: number, name?: string, item?: { payload?: { color?: string } }) =>
+                [tooltipLine(name, fmt(value ?? 0), item?.payload?.color), null]}
             />
           </PieChart>
         </ResponsiveContainer>

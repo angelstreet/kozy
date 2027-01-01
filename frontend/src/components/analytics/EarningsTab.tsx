@@ -9,6 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import DistributionDonut from './DistributionDonut';
+import { tooltipLine, tooltipProps } from './chartTooltip';
 import { DistributionDatum, RevenueHistogramRow } from './types';
 
 type PropertyOption = {
@@ -63,7 +64,12 @@ export default function EarningsTab({
                 <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
                 <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} />
                 <YAxis width={48} tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} />
-                <Tooltip formatter={(value?: number, name?: string) => [fmt(value ?? 0), name ?? '']} />
+                <Tooltip
+                  {...tooltipProps}
+                  cursor={{ fill: 'rgb(var(--line) / 0.5)' }}
+                  formatter={(value?: number, name?: string, item?: { color?: string }) =>
+                    [tooltipLine(name, fmt(value ?? 0), item?.color), null]}
+                />
                 <Legend formatter={(name: string) => <span className="text-ink">{name}</span>} />
                 {visibleProperties.map(property => (
                   <Bar
