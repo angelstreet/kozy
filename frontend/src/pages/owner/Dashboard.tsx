@@ -52,8 +52,10 @@ function shortName(name: string) {
 function Kpi({ label, period, value, tone }: { label: string; period?: string; value: string; tone?: string }) {
   return (
     <div className="card p-3 text-center">
-      <div className="text-xs text-muted truncate" title={label}>{label}</div>
-      {period && <div className="text-[11px] text-muted">{period}</div>}
+      <div className="text-xs text-muted truncate" title={period ? `${label} · ${period}` : label}>
+        {label}
+        {period && <span className="hidden sm:inline"> · {period}</span>}
+      </div>
       <div className={`text-xl font-semibold mt-1 tabular-nums ${tone || ''}`}>{value}</div>
     </div>
   );
@@ -180,7 +182,7 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <Kpi label={fr ? 'Occupation' : 'Occupancy'} period={fr ? '30 prochains jours' : 'next 30 days'} value={`${view.occupancy} %`} />
+        <Kpi label={fr ? 'Occupation' : 'Occupancy'} period={fr ? '30 j' : '30 d'} value={`${view.occupancy} %`} />
         <Kpi label={fr ? 'Ce mois-ci' : 'This month'} value={money(view.revenue)} />
         <Kpi label={fr ? 'Arrivées 7 j' : 'Arrivals, 7 d'} value={String(view.weekArrivals)} />
       </div>
